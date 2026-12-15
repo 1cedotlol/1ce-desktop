@@ -1,5 +1,7 @@
 # Development and merge workflow
 
+For the latest verified Windows installation, see [November 2026 local release](LOCAL-RELEASE-2026-11.md).
+
 Keep changes manageable without unnecessary PR overhead.
 
 - Work in coherent batches on a separate branch. Never commit directly to `main`; merge or deploy only with user authorization.
