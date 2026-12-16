@@ -767,6 +767,10 @@ pub fn production_timer_open_history(app: AppHandle) -> Result<(), String> {
     let main = app
         .get_webview_window("main")
         .ok_or("Main window unavailable")?;
+    if crate::studio::showing(&app) {
+        // The history lives on the classic screen.
+        return crate::studio::open_classic(&app, Some("timer"));
+    }
     main.show().map_err(|e| e.to_string())?;
     main.set_focus().map_err(|e| e.to_string())?;
     main.emit("open-production-history", ())

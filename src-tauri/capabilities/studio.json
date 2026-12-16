@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "studio",
+  "description": "The bundled 1CE Studio, served only on this PC at 127.0.0.1:8795, shown in the main window.",
+  "windows": ["main"],
+  "remote": { "urls": ["http://127.0.0.1:8795"] },
+  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-confirm", "desktop-commands"]
+}

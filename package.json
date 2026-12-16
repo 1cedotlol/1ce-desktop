@@ -1,11 +1,12 @@
 {
   "name": "1ce-desktop",
   "private": true,
-  "version": "0.2.0-alpha.3",
+  "version": "0.2.0-alpha.5",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "studio:sync": "node scripts/sync-studio.mjs",
     "preview": "vite preview",
     "tauri": "tauri"
   },

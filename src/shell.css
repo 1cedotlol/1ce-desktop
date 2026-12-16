@@ -124,3 +124,8 @@ html.timer-view .timer-queue-add{background:rgba(255,255,255,.06);border:0;color
 .m-seg-item.on{background:rgba(185,161,255,.22);color:#f1edff}
 .m-seg-item:disabled{opacity:.45;cursor:default}
 .m-seg-item.on:disabled{opacity:.8}
+.m-studio{margin-top:10px;border:1px solid rgba(255,255,255,.08)}
+.m-studio:disabled{opacity:.6}
+.m-studio-error{margin:8px 2px 0;padding:8px 10px;border-radius:8px;background:rgba(220,90,90,.1);color:#e2a3a3;font-size:11px;line-height:1.4;white-space:normal}
+.m-studio-loading{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#111114;color:#9d9bab;font-size:13px}
+.m-studio-loading img{width:56px;height:56px;opacity:.9}

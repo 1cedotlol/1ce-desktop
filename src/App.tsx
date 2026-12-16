@@ -13,6 +13,7 @@ import { BEAT_QUEUE_EVENT, QUEUE_ACTION, QUEUE_ACTION_STATE, analyzableBeat, exp
 import { reviewedKey, type KeyAnalysis, type AudioStatus, type AudioRenameResult } from './audio-queue';
 import { beatStatus } from './beat-status';
 import { DropDisc, FilaRow } from './FilaView';
+import { StudioSwitch, openedOnPurpose } from './StudioSwitch';
 import { UPLOAD_DESTINATIONS, queueUploadItem, readQueueMode, uploadJobLabel, writeQueueMode, type QueueMode, type UploadDraft, type UploadJob } from './queue-upload';
 import {
   CircleHelp, CloudUpload, FolderClosed,
@@ -23,6 +24,8 @@ type Section = 'organize' | 'timer' | 'review' | 'settings';
 const sectionIds: Section[] = ['organize', 'timer', 'review', 'settings'];
 // Reopen the last section; the queue is the first-run default.
 function readLastSection(): Section {
+  const asked = new URLSearchParams(window.location.search).get('section') as Section | null;
+  if (asked && sectionIds.includes(asked)) return asked;
   try {
     const value = window.localStorage.getItem('onece.lastSection') as Section | null;
     return value && sectionIds.includes(value) ? value : 'organize';
@@ -151,12 +154,27 @@ export default function App() {
     if (browserPreview) return;
     let disposed = false;
     let stop: (() => void) | undefined;
-    void listen('explorer-request', () => setExplorerSignal(value => value + 1)).then(unlisten => {
+    let stopStudio: (() => void) | undefined;
+    const bump = () => { if (!disposed) setExplorerSignal(value => value + 1); };
+    // While the Studio is starting or open, it takes the Explorer requests; this screen only takes them
+    // when it was opened on purpose or the Studio could not start.
+    const bumpUnlessStudio = () => {
+      if (openedOnPurpose) { bump(); return; }
+      void invoke<{ state: string }>('studio_status')
+        .then(status => { if (status.state === 'failed' || status.state === 'off') bump(); })
+        .catch(bump);
+    };
+    void listen('explorer-request', bumpUnlessStudio).then(unlisten => {
       if (disposed) { unlisten(); return; }
       stop = unlisten;
-      setExplorerSignal(value => value + 1);
+      bumpUnlessStudio();
     }).catch(() => setError('The Explorer menu is unavailable.'));
-    return () => { disposed = true; stop?.(); };
+    if (!openedOnPurpose) {
+      void listen<{ state: string }>('studio-status', ({ payload }) => { if (payload.state === 'failed') bump(); })
+        .then(unlisten => { if (disposed) unlisten(); else stopStudio = unlisten; })
+        .catch(() => {});
+    }
+    return () => { disposed = true; stop?.(); stopStudio?.(); };
   }, []);
 
   const processedExplorerSignal = useRef(0);
@@ -739,10 +757,11 @@ export default function App() {
               <Icon size={16} strokeWidth={1.8} aria-hidden="true" />{label}
             </button>
           ))}
+          <StudioSwitch enabled={!browserPreview} />
         </nav>
         <div className="m-side-bottom">
           <span><span className={`m-dot${accountId ? '' : ' off'}`} />{accountId ? 'Account connected' : 'Account not connected'}</span>
-          <span>Version {status?.version || '0.2.0-alpha.3'}</span>
+          <span>Version {status?.version || '0.2.0-alpha.5'}</span>
         </div>
       </aside>
 
@@ -865,7 +884,7 @@ export default function App() {
                 void invoke<ExportConfig>('save_export_config', { config: { ...exportConfig, compatibilityMode: !exportConfig.compatibilityMode } }).then(setExportConfig).catch(cause => setError(String(cause)));
               }}><span /></button></div>
               <div className="setting-row"><div className="setting-icon"><FolderClosed size={19} /></div><div className="setting-copy"><strong>Delivery recovery</strong><span>Verify or resume an export from its private recovery records. Music destinations remain unchanged.</span><DeliveryRecovery disabled={browserPreview || busy || exportBusy} onBusy={deliveryBusy} defaultPath={exportConfig.stemsFolder} /></div></div>
-              <div className="setting-row"><div className="setting-icon"><CircleHelp size={19} /></div><div className="setting-copy"><strong>About 1CE Desktop</strong><span>{status?.version || '0.2.0-alpha.3'} · Windows-first · Local by design</span></div><span className="setting-state">Alpha</span></div>
+              <div className="setting-row"><div className="setting-icon"><CircleHelp size={19} /></div><div className="setting-copy"><strong>About 1CE Desktop</strong><span>{status?.version || '0.2.0-alpha.5'} · Windows-first · Local by design</span></div><span className="setting-state">Alpha</span></div>
             </section>
             {error && <div className="error-banner" role="alert">{error}</div>}
           </div>
