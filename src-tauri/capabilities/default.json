@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Native folder picker and explicit rename confirmation dialogs.",
   "windows": ["main", "production-timer", "task-overlay"],
-  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-confirm"]
+  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-confirm", "desktop-commands"]
 }

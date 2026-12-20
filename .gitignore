@@ -9,3 +9,5 @@ src-tauri/gen/
 .DS_Store
 .vscode/
 .idea/
+src-tauri/studio/*
+!src-tauri/studio/README.md

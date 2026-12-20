@@ -193,20 +193,22 @@ export function TaskStrip() {
     </div>
     {expanded && <section ref={panelRef} className="task-dock-panel" aria-label="Today's tasks">
       <header className="task-dock-heading" onPointerDown={event => { if (!(event.target as HTMLElement).closest('button, input')) startDrag(event); }} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}>
-        <div><strong>Today's tasks</strong><span>Daily rhythm · resets at midnight</span></div>
-        <span className="task-dock-count" aria-label={done + ' of ' + tasks.length + ' tasks completed'}>{done}/{tasks.length}</span>
+        <div><span className="task-dock-kicker">1CE · Daily rhythm</span><strong>Today</strong></div>
+        <span className="task-dock-count" aria-label={done + ' of ' + tasks.length + ' tasks completed'}><b>{done}</b>/{tasks.length}</span>
         <button className="task-dock-collapse" type="button" aria-label="Collapse Tasks" onClick={() => resize(false)}><ChevronUp size={13} /></button>
       </header>
+      <p className="task-dock-sub">{done === tasks.length && tasks.length ? 'All done for today' : 'Resets at midnight'}</p>
       <div className="task-dock-progress" role="progressbar" aria-label="Daily task progress" aria-valuemin={0} aria-valuemax={tasks.length} aria-valuenow={done}><i style={{ width: (done / Math.max(1, tasks.length) * 100) + '%' }} /></div>
       <div className="task-dock-list">
         {tasks.map(task => <label className={'task-dock-row' + (day.completed.includes(task.id) ? ' is-done' : '')} key={task.id}>
           <input type="checkbox" checked={day.completed.includes(task.id)} onChange={() => toggleTask(task)} />
           <span className="task-dock-checkbox" aria-hidden="true">{day.completed.includes(task.id) && <Check size={10} />}</span>
           <span className="task-dock-task-title">{task.title}</span>
+          <span className={'task-dock-category ' + task.category} aria-hidden="true" />
         </label>)}
       </div>
       <form className="task-dock-add" onSubmit={event => { event.preventDefault(); addTask(); }}>
-        <input aria-label="Add a custom task for today" placeholder="Add a custom task for today" value={draft} maxLength={160}
+        <input aria-label="Add a task for today" placeholder="Add a task for today" value={draft} maxLength={160}
           disabled={day.custom.length >= 50} onChange={event => setDraft(event.target.value)} />
         <button type="submit" aria-label="Add task" disabled={!draft.trim() || day.custom.length >= 50}><Plus size={14} /></button>
       </form>

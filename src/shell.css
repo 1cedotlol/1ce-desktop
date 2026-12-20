@@ -77,45 +77,63 @@ button.m-chip:hover:not(:disabled){background:rgba(255,255,255,.08)}
 .m-main.samples button:disabled{cursor:default}
 .m-main.samples .m-chip:disabled,.m-main.samples .m-btn-quiet:disabled,.m-main.samples .m-btn-sm:disabled{opacity:1}
 
-/* T109c: external timer and compact Beat Queue in the new app style (mockup 07). */
-html.timer-view,html.timer-view body,html.timer-view #root{background:#111216;font-family:"InterLocal",Inter,"Segoe UI",system-ui,sans-serif}
-html.timer-view .timer-popover{color:#e9e9ed;font-family:"InterLocal",Inter,"Segoe UI",system-ui,sans-serif;background:radial-gradient(240px 140px at 100% 0%,rgba(167,139,250,.14),transparent 70%),#15161b;border:0;box-shadow:none;border-radius:18px}
+/* Compact timer and compact Beat Queue in the 1CE Studio look (the app's defined visual). */
+@font-face{font-family:"1CE Condensed";src:url("/fonts/BarlowCondensed-Bold-latin.woff2") format("woff2");font-weight:700;font-display:block}
+html.timer-view{--t-cond:"1CE Condensed","Barlow Condensed","Arial Narrow",sans-serif}
+html.timer-view,html.timer-view body,html.timer-view #root{background:#0a0a0b;font-family:"InterLocal",Inter,"Segoe UI",system-ui,sans-serif}
+html.timer-view .timer-popover{color:#f5f3ff;font-family:"InterLocal",Inter,"Segoe UI",system-ui,sans-serif;background:radial-gradient(260px 150px at 100% -10%,#a78bfa24,transparent 70%),#0a0a0b;border:1px solid #ffffff0d;box-shadow:none;border-radius:18px}
 html.timer-view .timer-popover::before{display:none}
-html.timer-view .timer-drag,html.timer-view .timer-popover-head strong{font-size:9px;font-weight:580;letter-spacing:.17em;text-transform:uppercase;color:#8f909b}
-html.timer-view .timer-clock{background:rgba(255,255,255,.035);box-shadow:none;border-radius:12px}
-html.timer-view .timer-clock>span{color:#7f8290;letter-spacing:.17em}
-html.timer-view .timer-clock>strong{background:none;-webkit-background-clip:border-box;background-clip:border-box;-webkit-text-fill-color:#f3f3f5;color:#f3f3f5;font-weight:300;letter-spacing:-.04em;filter:none}
-html.timer-view .timer-controls button{border:0;border-radius:9px;background:rgba(255,255,255,.07);color:#e9e9ed;font-weight:560}
-html.timer-view .timer-controls button:not(.timer-primary):hover:not(:disabled){background:rgba(255,255,255,.11)}
-html.timer-view .timer-controls button.timer-primary{background:#a78bfa;color:#140f1f;box-shadow:none}
-html.timer-view .timer-controls button.timer-primary:hover{background:#b9a1ff}
-html.timer-view .timer-metrics section{background:rgba(255,255,255,.035);box-shadow:none;border-radius:10px}
-html.timer-view .timer-metrics section>span{color:#7f8290}
-html.timer-view .timer-metrics b{color:#e9e9ed}
-html.timer-view .metric-dot.beat{background:#a78bfa;box-shadow:none}
-html.timer-view .metric-dot.loop{background:#9fbba9;box-shadow:none}
-html.timer-view .timer-popover .timer-records-link{background:transparent;border:0;color:#9d9bab;letter-spacing:.02em}
-html.timer-view .timer-popover .timer-records-link:hover{background:rgba(255,255,255,.06);color:#e9e9ed}
-html.timer-view .timer-window-actions button[aria-pressed=true]{color:#b9a1ff}
-html.timer-view .timer-live-dot[data-state=running]{background:#9fbba9;box-shadow:0 0 0 2px rgba(159,187,169,.18)}
+html.timer-view .timer-drag,html.timer-view .timer-popover-head strong{gap:7px;font:700 12px/1 var(--t-cond);letter-spacing:.14em;text-transform:uppercase;color:#a1a1a6}
+html.timer-view .timer-live-dot{width:6px;height:6px;background:#6e6a75;box-shadow:none}
+html.timer-view .timer-live-dot[data-state=running]{background:#86efac;box-shadow:0 0 0 3px #86efac26,0 0 8px #86efac99;animation:tl-pulse 1.6s ease-in-out infinite}
+html.timer-view .timer-live-dot[data-state=paused]{background:#fbbf24;box-shadow:0 0 0 3px #fbbf2426}
+@keyframes tl-pulse{50%{box-shadow:0 0 0 5px #86efac10,0 0 12px #86efaccc}}
+html.timer-view .timer-window-actions button{width:20px;border-radius:999px;color:#6e6a75}
+html.timer-view .timer-window-actions button:hover{background:#ffffff0f;color:#f5f3ff}
+html.timer-view .timer-window-actions button[aria-pressed=true]{color:#a78bfa}
+html.timer-view .timer-clock{background:#111113;box-shadow:inset 0 0 0 1px #ffffff0d;border-radius:14px}
+html.timer-view .timer-clock>span{color:#6e6a75;font-size:7.5px;letter-spacing:.16em}
+html.timer-view .timer-clock>strong{margin:6px 0 2px;font:700 38px/1 var(--t-cond);letter-spacing:.01em;background:linear-gradient(112deg,#cfd3d9 0%,#f8f9fb 16%,#a3a9b2 31%,#eef0f3 47%,#8a9099 62%,#e9ebee 79%,#b8bdc4 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;filter:none}
+html.timer-view .timer-controls{gap:5px}
+html.timer-view .timer-controls button{border:1.5px solid #ffffff26;border-radius:999px;background:transparent;color:#f5f3ff;font-size:10px;font-weight:600}
+html.timer-view .timer-controls button:not(.timer-primary):hover:not(:disabled){border-color:#ffffff4d;background:#ffffff08}
+html.timer-view .timer-controls button.timer-primary{background:#a78bfa;border-color:#a78bfa;color:#0a0a0b;font-weight:700;box-shadow:0 0 14px #a78bfa33}
+html.timer-view .timer-controls button.timer-primary:hover:not(:disabled){background:#c4b5fd;border-color:#c4b5fd}
+html.timer-view .timer-metrics section{background:#111113;box-shadow:inset 0 0 0 1px #ffffff0d;border-radius:12px}
+html.timer-view .timer-metrics section>span{color:#6e6a75;font-size:6.5px;letter-spacing:.14em}
+html.timer-view .timer-metrics p{color:#a1a1a6}
+html.timer-view .timer-metrics b{font:700 15px/1 var(--t-cond);letter-spacing:.02em;color:#f5f3ff}
+html.timer-view .metric-dot{width:5px;height:5px}
+html.timer-view .metric-dot.beat{background:#a78bfa;box-shadow:0 0 6px #a78bfa99}
+html.timer-view .metric-dot.loop{background:#25f4ee;box-shadow:0 0 6px #25f4ee80}
+html.timer-view .timer-popover .timer-records-link{background:transparent;border:0;border-radius:999px;color:#a1a1a6;font-size:8.5px;letter-spacing:.14em}
+html.timer-view .timer-popover .timer-records-link svg{color:#a78bfa;opacity:1}
+html.timer-view .timer-popover .timer-records-link:hover{background:#ffffff0a;color:#f5f3ff}
+html.timer-view .timer-error{color:#ff6b70}
 /* compact Beat Queue */
-html.timer-view .timer-popover.queue-mode{background:#15161b}
-html.timer-view .timer-popover.queue-mode .timer-beat-queue{background:rgba(255,255,255,.035);border:0;border-radius:14px}
+html.timer-view .timer-popover.queue-mode{background:radial-gradient(200px 160px at 100% -10%,#a78bfa24,transparent 70%),#0a0a0b}
+html.timer-view .timer-popover.queue-mode .timer-beat-queue{background:#111113;border:1px solid #ffffff0d;border-radius:14px}
+html.timer-view .timer-popover.queue-mode .timer-beat-queue.is-dragging{outline:2px solid #a78bfa;outline-offset:2px;background:#a78bfa14}
 html.timer-view .timer-popover.queue-mode .queue-heading{border:0}
-html.timer-view .timer-popover.queue-mode .queue-heading-title .panel-overline{color:#8f909b;letter-spacing:.17em;font-weight:580}
-html.timer-view .timer-popover.queue-mode .queue-heading-title h2{font-weight:600;color:#f3f3f5}
-html.timer-view .timer-popover.queue-mode .count-pill{background:rgba(255,255,255,.06);color:#9d9bab}
-html.timer-view .timer-popover.queue-mode .queue-ready-count strong{font-weight:300;color:#f3f3f5}
-html.timer-view .timer-popover.queue-mode .queue-row{border-bottom:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
-html.timer-view .timer-popover.queue-mode .queue-file-symbol{background:rgba(255,255,255,.05);border:0;color:#b5a8cf;border-radius:7px}
-html.timer-view .timer-popover.queue-mode .queue-item-top strong{color:#f3f3f5;font-weight:560}
-html.timer-view .timer-popover.queue-mode .queue-meta{color:#7f8290}
+html.timer-view .timer-popover.queue-mode .queue-heading-title .panel-overline{color:#6e6a75;letter-spacing:.16em;font-weight:600}
+html.timer-view .timer-popover.queue-mode .queue-heading-title h2{font:700 15px/1 var(--t-cond);letter-spacing:.04em;text-transform:uppercase;color:#f5f3ff}
+html.timer-view .timer-popover.queue-mode .count-pill{border-radius:999px;background:#a78bfa1f;color:#c4b5fd;font-family:"InterLocal",Inter,sans-serif}
+html.timer-view .timer-popover.queue-mode .queue-ready-count strong{font:700 18px/1 var(--t-cond);letter-spacing:.02em;color:#f5f3ff}
+html.timer-view .timer-popover.queue-mode .queue-ready-count span{color:#6e6a75}
+html.timer-view .timer-popover.queue-mode .queue-row{border-bottom:0;box-shadow:inset 0 1px 0 #ffffff0a}
+html.timer-view .timer-popover.queue-mode .queue-row:hover{background:#18181b}
+html.timer-view .timer-popover.queue-mode .queue-file-symbol{background:#a78bfa14;border:0;color:#a78bfa;border-radius:7px}
+html.timer-view .timer-popover.queue-mode .queue-item-top strong{color:#f5f3ff;font-weight:600}
+html.timer-view .timer-popover.queue-mode .queue-meta{color:#6e6a75}
 html.timer-view .timer-popover.queue-mode .beat-status{margin:3px 0 0;font-size:8px;padding:2px 7px;width:fit-content;display:inline-flex}
+html.timer-view .timer-popover.queue-mode .queue-empty>span{color:#6e6a75}
 html.timer-view .timer-popover.queue-mode .queue-footer{border:0;background:transparent}
-html.timer-view .timer-popover.queue-mode .primary-button{background:#a78bfa;border:0;color:#140f1f;border-radius:9px}
-html.timer-view .timer-popover.queue-mode .primary-button:hover{background:#b9a1ff}
-html.timer-view .timer-popover.queue-mode .queue-footer-actions button:not(.primary-button){background:rgba(255,255,255,.06);border:0;color:#e9e9ed;border-radius:9px}
-html.timer-view .timer-queue-add{background:rgba(255,255,255,.06);border:0;color:#cdbfff;border-radius:8px}
+html.timer-view .timer-popover.queue-mode .primary-button{background:#a78bfa;border:0;color:#0a0a0b;border-radius:999px;font-weight:700}
+html.timer-view .timer-popover.queue-mode .primary-button:hover:not(:disabled){background:#c4b5fd}
+html.timer-view .timer-popover.queue-mode .queue-footer-actions button:not(.primary-button){background:transparent;border:1.5px solid #ffffff26;color:#f5f3ff;border-radius:999px}
+html.timer-view .timer-popover.queue-mode .queue-footer-actions button:not(.primary-button):hover:not(:disabled){border-color:#ffffff4d;background:#ffffff08}
+html.timer-view .timer-queue-add{background:transparent;border:1.5px solid #ffffff26;color:#c4b5fd;border-radius:999px}
+@media(prefers-reduced-motion:reduce){html.timer-view .timer-live-dot{animation:none}}
 
 /* T116 queue mode switch */
 .m-seg{display:inline-flex;gap:2px;padding:2px;border-radius:999px;background:rgba(255,255,255,.05)}

@@ -56,6 +56,10 @@ impl Drop for BatchReset {
         self.running.store(false, Ordering::Release);
     }
 }
+fn same_folder(a: &str, b: &str) -> bool {
+    let key = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    key(a) == key(b)
+}
 fn update(jobs: &Mutex<Vec<ExportJob>>, index: usize, stage: &str, message: &str) {
     if let Ok(mut list) = jobs.lock() {
         if let Some(job) = list.get_mut(index) {
@@ -224,6 +228,13 @@ pub fn start_export(
             return Err(e.to_string());
         }
     };
+    // New rows come first so the worker can address them by index; finished rows of other
+    // beats stay after them, so exporting one beat keeps earlier results visible.
+    let earlier: Vec<ExportJob> = std::mem::take(&mut *guard)
+        .into_iter()
+        .filter(|job| !inputs.iter().any(|i| same_folder(&i.folder, &job.folder)))
+        .take(250)
+        .collect();
     *guard = inputs
         .iter()
         .map(|i| ExportJob {
@@ -237,6 +248,7 @@ pub fn start_export(
             key_progress: None,
             delivery: None,
         })
+        .chain(earlier)
         .collect();
     drop(guard);
     let worker = std::thread::Builder::new()

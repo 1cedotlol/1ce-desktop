@@ -2,7 +2,13 @@
 
 Windows-first local workflow for FL Studio producers, built with Tauri 2, Rust, React and TypeScript.
 
-**Version: 0.2.0-alpha.2.** Local organization, beat review, and export are available. Musical key detection is experimental. Samply requires its own connection. 1CE Library, licensing, and automatic updates are pending.
+**Version: 0.2.0-alpha.7.** The main window is the 1CE Studio: real beats from the folders you choose, beat review, export, and the production Timer in one place. Musical key detection is experimental. Samply and other storage providers are added by the user. 1CE Library, licensing, and automatic updates are pending.
+
+## 1CE Studio
+
+- The Studio source lives in `studio/` (Python standard library plus one `index.html`). `npm run studio:sync` copies it into the installer; `npm run tauri build` does this automatically.
+- The app starts it with `pythonw.exe` (Python 3.10 or newer, or the path in `ONECE_STUDIO_PYTHON`) on `127.0.0.1:8795` and shows it in the main window. Studio data stays in the user's profile, never in the repo.
+- New installs start with no beat folders; choose them in the Studio settings.
 
 ## Beat Review
 

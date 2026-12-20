@@ -23,6 +23,8 @@ type Section = 'organize' | 'timer' | 'review' | 'settings';
 const sectionIds: Section[] = ['organize', 'timer', 'review', 'settings'];
 // Reopen the last section; the queue is the first-run default.
 function readLastSection(): Section {
+  const asked = new URLSearchParams(window.location.search).get('section') as Section | null;
+  if (asked && sectionIds.includes(asked)) return asked;
   try {
     const value = window.localStorage.getItem('onece.lastSection') as Section | null;
     return value && sectionIds.includes(value) ? value : 'organize';
@@ -151,10 +153,11 @@ export default function App() {
     if (browserPreview) return;
     let disposed = false;
     let stop: (() => void) | undefined;
-    void listen('explorer-request', () => setExplorerSignal(value => value + 1)).then(unlisten => {
+    const bump = () => { if (!disposed) setExplorerSignal(value => value + 1); };
+    void listen('explorer-request', bump).then(unlisten => {
       if (disposed) { unlisten(); return; }
       stop = unlisten;
-      setExplorerSignal(value => value + 1);
+      bump();
     }).catch(() => setError('The Explorer menu is unavailable.'));
     return () => { disposed = true; stop?.(); };
   }, []);
@@ -742,7 +745,7 @@ export default function App() {
         </nav>
         <div className="m-side-bottom">
           <span><span className={`m-dot${accountId ? '' : ' off'}`} />{accountId ? 'Account connected' : 'Account not connected'}</span>
-          <span>Version {status?.version || '0.2.0-alpha.3'}</span>
+          <span>Version {status?.version || '0.2.0-alpha.7'}</span>
         </div>
       </aside>
 
@@ -865,7 +868,7 @@ export default function App() {
                 void invoke<ExportConfig>('save_export_config', { config: { ...exportConfig, compatibilityMode: !exportConfig.compatibilityMode } }).then(setExportConfig).catch(cause => setError(String(cause)));
               }}><span /></button></div>
               <div className="setting-row"><div className="setting-icon"><FolderClosed size={19} /></div><div className="setting-copy"><strong>Delivery recovery</strong><span>Verify or resume an export from its private recovery records. Music destinations remain unchanged.</span><DeliveryRecovery disabled={browserPreview || busy || exportBusy} onBusy={deliveryBusy} defaultPath={exportConfig.stemsFolder} /></div></div>
-              <div className="setting-row"><div className="setting-icon"><CircleHelp size={19} /></div><div className="setting-copy"><strong>About 1CE Desktop</strong><span>{status?.version || '0.2.0-alpha.3'} · Windows-first · Local by design</span></div><span className="setting-state">Alpha</span></div>
+              <div className="setting-row"><div className="setting-icon"><CircleHelp size={19} /></div><div className="setting-copy"><strong>About 1CE Desktop</strong><span>{status?.version || '0.2.0-alpha.7'} · Windows-first · Local by design</span></div><span className="setting-state">Alpha</span></div>
             </section>
             {error && <div className="error-banner" role="alert">{error}</div>}
           </div>

@@ -60,6 +60,7 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
         .visible(false)
         .build()
         .map_err(|error| error.to_string())?;
+    keep_off_taskbar(&window);
     let target = window.clone();
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -120,8 +121,29 @@ fn place_and_show(app: &AppHandle) -> Result<(), String> {
     // Hover and notifications never explicitly request focus. Typing can focus by user click.
     if !window.is_visible().map_err(|error| error.to_string())? {
         window.show().map_err(|error| error.to_string())?;
+        keep_off_taskbar(&window);
     }
     Ok(())
+}
+
+// Windows re-adds a taskbar button when a hidden window is shown, so the builder's
+// skip_taskbar alone is not enough. A tool window never gets a taskbar or Alt+Tab entry.
+pub(crate) fn keep_off_taskbar(window: &WebviewWindow) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+        };
+        let hwnd = hwnd.0 as windows_sys::Win32::Foundation::HWND;
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let next = (style | WS_EX_TOOLWINDOW as isize) & !(WS_EX_APPWINDOW as isize);
+            if next != style {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+            }
+        }
+    }
+    let _ = window.set_skip_taskbar(true);
 }
 
 pub fn show_collapsed(app: &AppHandle) -> Result<(), String> {
