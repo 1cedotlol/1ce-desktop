@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # roda com python -I, que não põe a pasta do script no caminho
 
 import biblioteca as bib
-import acervo, contas, gdrive, gdrive_conta, migracao, nomes, sessao, stems
+import acervo, contas, gdrive, gdrive_conta, migracao, musica, nomes, sessao, stems
 import servicos as sv
 
 PORT = int(os.environ.get("STUDIO_PORT", "8795"))  # 8787 continua sendo a prévia do James
@@ -181,12 +181,21 @@ class H(BaseHTTPRequestHandler):
                 return self.stream(p, MEDIA[ext])
             return self.send(404, {"erro": "not found"})
         if path == "/audio":
+            if q.get("r"):
+                # outro render da mesma pasta (a música com voz ou a versão em dúvida); só nomes que o app achou nela
+                p = bib.render_de(q.get("id", ""), q["r"])
+                if not p:
+                    return self.send(404, {"erro": "no audio"})
+                return self.stream(p)
             b = bib.beats().get(q.get("id", ""))
             if not b or not b["audio"] or not os.path.isfile(b["audio"]):
                 return self.send(404, {"erro": "no audio"})
             return self.stream(b["audio"])
         if path == "/api/beats":
-            return self.send(200, {"beats": [bib.publico(b) for b in bib.beats(q.get("rescan") == "1").values()]})
+            bs = bib.beats(q.get("rescan") == "1")
+            return self.send(200, {"beats": [bib.publico(b) for b in bs.values()], "musicas_pendentes": musica.pendentes()})
+        if path == "/api/musicas":
+            return self.send(200, musica.fila())
         if path == "/api/acervo":
             return self.send(200, acervo.lista())
         if path == "/api/acervo/ouvir":
@@ -332,6 +341,15 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/nomes/ligar":
             nomes.ligar(str(body["fid"]), body.get("local") or "")
             return self.send(200, {"ok": True})
+        if path == "/api/musicas/decidir":
+            r = body.get("r")
+            extras = body.get("extras") or []
+            if not isinstance(extras, list):
+                raise ValueError("Invalid request.")
+            out = musica.decidir(str(body.get("chave") or ""), r if r is None else str(r),  # None = desfazer
+                                 body.get("base") or None, body.get("artista"), body.get("nome"),
+                                 body.get("confirmar") is True, [str(x) for x in extras])
+            return self.send(200, {"resposta": out, "pendentes": musica.pendentes()})
         if path == "/api/migrar/plano":
             fonte = str(body.get("fonte") or "samply")
             pids = [str(p) for p in body.get("pids") or []]
