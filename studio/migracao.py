@@ -1,5 +1,5 @@
 # Migração para a 1CE a partir de um armazenamento do usuário: "local" (renders das pastas deste PC) ou
-# um provedor que ele adicionou (hoje, o Samply). Monta o plano (o que já está na 1CE, o que falta) e,
+# um provedor que ele adicionou (Google Drive, lido como pastas, ou Samply). Monta o plano (o que já está na 1CE, o que falta) e,
 # depois que o usuário confirma, sobe cada áudio e cria o beat na biblioteca dele na 1CE, um por vez.
 import os, threading, time
 from urllib.parse import unquote, urlsplit
@@ -9,7 +9,8 @@ import servicos as sv
 
 FEITOS = os.path.join(bib.DADOS, "migracao.json")
 OK_EXT = (".wav", ".mp3")
-FONTES = ("local", "samply")
+FONTES = ("local", "drive", "samply")
+PASTAS = ("local", "drive")  # fontes lidas como pastas (o Drive pelo Google Drive para computador)
 _lock = threading.Lock()
 JOB = {"ativo": False, "parar": False, "total": 0, "feitos": 0, "falhas": 0, "atual": None, "itens": {}, "fim": None, "motivo": None}
 
@@ -90,12 +91,12 @@ def _plano_samply(pids, na1ce, ja):
 
 
 def plano(fonte, pids=None):
-    """fonte "local": pids são pastas raiz (vazio = todas). fonte "samply": pids são projetos."""
+    """fontes "local" e "drive": pids são pastas raiz (vazio = todas). fonte "samply": pids são projetos."""
     if fonte not in FONTES:
         raise ValueError("Unknown storage.")
     na1ce, ja = _indice_1ce(), feitos()
     sem = 0
-    if fonte == "local":
+    if fonte in PASTAS:
         itens, sem = _plano_local(pids, na1ce, ja)
     else:
         itens = _plano_samply(pids, na1ce, ja)
@@ -111,7 +112,7 @@ def iniciar(fonte, escolhidos):
     """escolhidos = [{pid, fid}]; só entra o que o plano atual marca como pronto (evita duplicar)."""
     if fonte not in FONTES:
         raise ValueError("Unknown storage.")
-    if fonte != "local":
+    if fonte not in PASTAS:
         sv.chave(fonte)
     sv.chave("onece")
     with _lock:
@@ -119,7 +120,7 @@ def iniciar(fonte, escolhidos):
             raise ValueError("A migration is already running.")
     pids = sorted({e["pid"] for e in escolhidos if e.get("pid")})
     quero = {e["fid"] for e in escolhidos}
-    fila = [i for i in plano(fonte, pids if fonte != "local" else None)["itens"] if i["fid"] in quero and i["status"] == "pronto"]
+    fila = [i for i in plano(fonte, pids if fonte not in PASTAS else None)["itens"] if i["fid"] in quero and i["status"] == "pronto"]
     if not fila:
         raise ValueError("Nothing to migrate: what you picked is already on 1CE or is not WAV/MP3.")
     with _lock:

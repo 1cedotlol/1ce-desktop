@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # roda com python -I, que não põe a pasta do script no caminho
 
 import biblioteca as bib
-import acervo, contas, migracao, nomes, stems
+import acervo, contas, gdrive, migracao, nomes, stems
 import servicos as sv
 
 PORT = int(os.environ.get("STUDIO_PORT", "8795"))  # 8787 continua sendo a prévia do James
@@ -24,15 +24,20 @@ HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
 ORIGENS = {f"http://{h}" for h in HOSTS}
 MIDIA_RE = re.compile(r"^/midia/([0-9a-f]{16}\.[a-z0-9]{2,4})$")
 STEMS_RE = re.compile(r"^/api/stems/([0-9a-f]{10})/(faixas|refs|enviar|voto|a/(\d{1,3}))$")
-CONTA_RE = re.compile(r"^/api/contas/(samply|onece)(/sair)?$")
+CONTA_RE = re.compile(r"^/api/contas/(samply|onece|drive)(/sair)?$")
 TAG_RE = re.compile(r"^@?[\w.]{2,40}$")
 
 
 def _config_publica():
     c = bib.config()
     auto = not c.get("tags")
-    return {"pastas": [{"caminho": p, "existe": os.path.isdir(p)} for p in c["pastas"]],
+    return {"pastas": [{"caminho": p, "existe": os.path.isdir(p)} for p in c["pastas"]], "drive": gdrive.publico(),
             "tags": bib.tags(), "tags_auto": auto, "ffmpeg": bool(stems.FF)}
+
+
+def _contas():
+    """Contas com chave (1CE, Samply) e o Google Drive, que não usa chave: só pastas escolhidas."""
+    return {**contas.resumo(), "drive": gdrive.resumo()}
 
 
 def _salvar_config(body):
@@ -79,7 +84,7 @@ def _conectar(svc, body):
     contas.salvar(svc, chave, info)
     if svc == "onece":
         sv.onece_esquecer()
-    return contas.resumo()
+    return _contas()
 
 
 class H(BaseHTTPRequestHandler):
@@ -185,7 +190,9 @@ class H(BaseHTTPRequestHandler):
                 return self.repassa(sv.onece_audio_stream(int(q["o"]), rng), q.get("n"))
             return self.repassa(sv.samply_audio_stream(q.get("pid", ""), q.get("fid", ""), rng), q.get("n"))
         if path == "/api/contas":
-            return self.send(200, contas.resumo())
+            return self.send(200, _contas())
+        if path == "/api/drive":
+            return self.send(200, {"locais": gdrive.achar(), "pastas": gdrive.publico()})
         if path == "/api/config":
             return self.send(200, _config_publica())
         if path == "/api/samply/projetos":
@@ -244,12 +251,21 @@ class H(BaseHTTPRequestHandler):
         m = CONTA_RE.match(path)
         if m:
             svc = m.group(1)
+            if svc == "drive":
+                # tirar o Drive só esquece as pastas no app; nada muda no Drive
+                if not m.group(2) and not isinstance(body.get("pastas"), list):
+                    raise ValueError("Pick a Google Drive folder.")
+                gdrive.salvar([] if m.group(2) else body["pastas"])
+                return self.send(200, _contas())
             if m.group(2):
                 contas.remover(svc)
                 if svc == "onece":
                     sv.onece_esquecer()
-                return self.send(200, contas.resumo())
+                return self.send(200, _contas())
             return self.send(200, _conectar(svc, body))
+        if path == "/api/drive/baixar":
+            gdrive.abrir_download()
+            return self.send(200, {"ok": True})
         if path == "/api/config":
             return self.send(200, _salvar_config(body))
         if path == "/api/nomes/aplicar":
@@ -268,7 +284,7 @@ class H(BaseHTTPRequestHandler):
             fonte = str(body.get("fonte") or "samply")
             pids = [str(p) for p in body.get("pids") or []]
             if not pids:
-                raise ValueError("Choose at least one folder." if fonte == "local" else "Choose at least one project.")
+                raise ValueError("Choose at least one folder." if fonte in migracao.PASTAS else "Choose at least one project.")
             return self.send(200, migracao.plano(fonte, pids))
         if path == "/api/migrar":
             if body.get("confirmar") is not True:

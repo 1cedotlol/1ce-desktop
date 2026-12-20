@@ -2,7 +2,7 @@
 
 Windows-first local workflow for FL Studio producers, built with Tauri 2, Rust, React and TypeScript.
 
-**Version: 0.2.0-alpha.7.** The main window is the 1CE Studio: real beats from the folders you choose, beat review, export, and the production Timer in one place. Musical key detection is experimental. Samply and other storage providers are added by the user. 1CE Library, licensing, and automatic updates are pending.
+**Version: 0.2.0-alpha.7.** The main window is the 1CE Studio: real beats from the folders you choose, beat review, export, and the production Timer in one place. Musical key detection is experimental. Samply, Google Drive and other storage providers are added by the user. Google Drive is read through the Google Drive for desktop app (Drive mounted as a disk such as `G:`), so it needs no key. 1CE Library, licensing, and automatic updates are pending.
 
 ## 1CE Studio
 

@@ -1445,14 +1445,14 @@ function carregaAcervo(){if(ACV.carr)return;ACV.carr=true;ACV.erro=null;
   ACV.itens.forEach(it=>{if(!podeTocar(it)||(it.local&&it.audio))return;const id=tocId(it);
    REMOTOS.set(id,{id,nome:it.nome,bpm:it.bpm,tom:it.tom,data:it.data,collab:it.collab||[],audio:true,ouvir:it.ouvir||it.ouvir_remoto,remoto:true})})})
  .catch(e=>{ACV.erro=e.message}).finally(()=>{ACV.carr=false;rBeats()})}
-function baseBeats(){return ACV.itens||BEATS.map(b=>({id:b.id,nome:b.nome,bpm:b.bpm,tom:b.tom,data:b.data,collab:b.collab,local:b.id,audio:!!b.audio,stems:b.stems,locais:[{tipo:'pc',lugar:b.lugar||b.origem||''}]}))}
+function baseBeats(){return ACV.itens||BEATS.map(b=>({id:b.id,nome:b.nome,bpm:b.bpm,tom:b.tom,data:b.data,collab:b.collab,local:b.id,audio:!!b.audio,stems:b.stems,locais:[{tipo:b.nuvem||'pc',lugar:b.lugar||b.origem||'',caminho:b.pasta}]}))}
 const temLoc=(it,k)=>it.locais.some(l=>l.tipo===k);
 function listaBeats(){const q=BV.q.trim().toLowerCase();
  return baseBeats().filter(it=>(BV.f==='all'||temLoc(it,BV.f))&&(!q||it.nome.toLowerCase().includes(q)||String(it.bpm||'').startsWith(q)))}
 function selos(it){return it.locais.map(l=>{
  if(l.tipo==='pc')return `<i class="loc" title="${esc(l.caminho||'On this PC')}">PC · ${esc(l.lugar||'')}</i>`;
  if(l.tipo==='onece')return `<i class="loc on" title="In your 1CE library${l.stems?' · with stems':''}">1CE${l.stems?' · stems':''}</i>`;
- const n=LOCN[l.tipo]||l.tipo;return `<i class="loc sv" title="${esc(n)}${l.projeto?' · '+esc(l.projeto):''}">${esc(n)}</i>`}).join('')}
+ const n=LOCN[l.tipo]||l.tipo;return `<i class="loc sv" title="${esc(n)}${l.projeto?' · '+esc(l.projeto):''}${l.caminho?' · '+esc(l.caminho):''}">${esc(n)}${l.tipo==='drive'&&l.lugar?' · '+esc(l.lugar):''}</i>`}).join('')}
 function vBeats(){if(!ACV.itens&&!ACV.carr&&!ACV.erro)setTimeout(carregaAcervo);
  const base=baseBeats(),l=listaBeats(),F=ACV.fontes||{},n=k=>base.filter(it=>temLoc(it,k)).length;
  const ks=['pc',...(F.onece&&F.onece.conectado!==false?['onece']:[]),...Object.keys(F).filter(k=>!['pc','onece'].includes(k))];
@@ -1647,7 +1647,8 @@ let CONTAS=null;
 // fixos: a conta 1CE e o armazenamento Local (pastas deste PC). Os provedores só aparecem depois que o usuário adiciona
 const SVC={onece:{n:'1CE',o:'1CE',d:'from 1CE',qtd:c=>c.beats!=null?c.beats+' beats in the library':'',uso:'Receives the stems and the beats you migrate, and is the reference in review.'},
  samply:{n:'Samply',o:'Samply',d:'from Samply',no:'in Samply',No:'In Samply',pronto:true,revisa:true,qtd:c=>c.projetos!=null?c.projetos+' projects':'',uso:'Checks names against your PC folders, is the master in stems review and migrates your projects to 1CE.'},
- drive:{n:'Google Drive'},dropbox:{n:'Dropbox'},onedrive:{n:'OneDrive'}};
+ drive:{n:'Google Drive',o:'Google Drive',d:'from Google Drive',no:'in Google Drive',No:'In Google Drive',pronto:true,pasta:true,qtd:c=>c.pastas?c.pastas+(c.pastas===1?' folder':' folders'):'',uso:'Reads your beat folders in Google Drive through the Google Drive for desktop app, like the folders on this PC. No key needed.'},
+ dropbox:{n:'Dropbox'},onedrive:{n:'OneDrive'}};
 const PROVS=['samply','drive','dropbox','onedrive'];
 async function carregaContas(){try{CONTAS=await api('/api/contas')}catch(e){CONTAS={onece:{conectado:false}};toast(e.message)}}
 const conectado=s=>!!(CONTAS&&CONTAS[s]&&CONTAS[s].conectado);
@@ -1956,33 +1957,64 @@ function ajConta(s){const d=SVC[s],c=(CONTAS||{})[s]||{},tit=`<div class="nh">${
  if(!CONTAS)return `<div class="card">${tit}${carrHTML('Checking…')}</div>`;
  if(c.conectado)return `<div class="card">${tit}<div class="estado"><i class="sd pub"></i><b>Connected</b><span class="mu sm">${[d.qtd(c),c.desde?'since '+fd(c.desde*1000):''].filter(Boolean).join(' · ')}</span></div><p class="mu sm">${d.uso}</p><p class="mu2 sm">Windows encrypts the key on this PC and it is never shown again.</p><div class="acts"><button class="btn s" onclick="ajSair('${s}')">Disconnect</button></div></div>`;
  return `<div class="card">${tit}<div class="estado"><i class="sd off"></i><b>Not connected</b></div><p class="mu sm">${d.uso}</p><div class="lin"><input type="password" id="ajk-${s}" placeholder="Paste your API key ${d.d}" autocomplete="off" spellcheck="false" aria-label="API key ${d.d}" onkeydown="if(event.key==='Enter')ajConecta('${s}')"><button class="btn pri s" id="ajb-${s}" onclick="ajConecta('${s}')">Connect</button></div><p class="hint" id="aje-${s}">Windows encrypts the key on this PC only and it is never shown again.</p></div>`}
-function ajArmHTML(){const c=AJ.cfg,np=c?c.pastas.filter(p=>p.existe).length:null;
+function ajArmHTML(){const c=AJ.cfg,np=c?c.pastas.filter(p=>p.existe).length:null,nb=BEATS.filter(b=>!b.nuvem).length;
  const t=`<div class="nh">${ic('folder',18)} Storage</div><p class="mu sm">Where your beats come from. Local is always here; others show up when you add them.</p>`;
  if(!CONTAS)return t+carrHTML('Checking…');
- const loc=`<div class="prow arm"><i class="sd pub"></i><span class="ptx"><b>Local</b><span class="mu"> · ${np==null?'folders on this PC':np?np+(np===1?' folder':' folders')+' on this PC':'no folders yet'}${BEATS.length?` · ${BEATS.length} beats`:''}</span></span><span class="pill" style="color:var(--mu2)">built in</span></div>`;
+ const loc=`<div class="prow arm"><i class="sd pub"></i><span class="ptx"><b>Local</b><span class="mu"> · ${np==null?'folders on this PC':np?np+(np===1?' folder':' folders')+' on this PC':'no folders yet'}${nb?` · ${nb} beats`:''}</span></span><span class="pill" style="color:var(--mu2)">built in</span></div>`;
  const pv=provAdd().map(k=>{const d=SVC[k],cc=CONTAS[k]||{},inf=[d.qtd(cc),cc.desde?'since '+fd(cc.desde*1000):''].filter(Boolean).join(' · ');
   return `<div class="prow arm"><i class="sd pub"></i><span class="ptx"><b>${esc(d.n)}</b><span class="mu">${inf?' · '+inf:''}</span></span><button class="btn s gh" onclick="ajSair('${k}')">Remove</button></div>`}).join('');
  return t+`<div class="pastas">${loc}${pv}</div><div class="acts"><button class="btn s" onclick="ajProvModal()">${ic('plus',14)} Add storage</button></div>`}
-// catálogo de provedores: só os prontos dá para adicionar; os outros aparecem como "ainda não disponível"
+// catálogo de provedores: só os prontos dá para adicionar; os outros aparecem como "ainda não disponível".
+// O Google Drive (pasta:true) não usa chave: o usuário escolhe pastas do Google Drive para computador e pode voltar para pôr mais.
 function ajProvModal(k){if(!CONTAS){carregaContas().then(()=>ajProvModal(k));return}
  const m=$('#modal'),ad=provAdd();AJ.prov=k||null;
- const tiles=PROVS.map(p=>{const d=SVC[p],on=ad.includes(p),pode=d.pronto&&!on;
-  return `<button class="prov ${AJ.prov===p?'on':''}" ${pode?`onclick="ajProvModal('${p}')"`:'disabled'} aria-pressed="${AJ.prov===p}"><b>${esc(d.n)}</b><small>${on?'Added':d.pronto?'With your API key':'Not available yet'}</small></button>`}).join('');
- const d=k&&SVC[k],form=d&&d.pronto&&!ad.includes(k)?`<div class="provf"><p class="mu sm" style="margin:0">${d.uso}</p><div class="lin"><input type="password" id="ajk-${k}" placeholder="Paste your API key ${d.d}" autocomplete="off" spellcheck="false" aria-label="API key ${d.d}" onkeydown="if(event.key==='Enter')ajConecta('${k}')"><button class="btn pri s" id="ajb-${k}" onclick="ajConecta('${k}')">Add</button></div><p class="hint" id="aje-${k}">Windows encrypts the key on this PC only and it is never shown again.</p></div>`:'';
+ const tiles=PROVS.map(p=>{const d=SVC[p],on=ad.includes(p),pode=d.pronto&&(!on||d.pasta);
+  return `<button class="prov ${AJ.prov===p?'on':''}" ${pode?`onclick="ajProvModal('${p}')"`:'disabled'} aria-pressed="${AJ.prov===p}"><b>${esc(d.n)}</b><small>${on?(d.pasta?'Added · add a folder':'Added'):d.pronto?(d.pasta?'With Google Drive for desktop':'With your API key'):'Not available yet'}</small></button>`}).join('');
+ const d=k&&SVC[k],form=d&&d.pasta?`<div class="provf"><p class="mu sm" style="margin:0 0 12px">${d.uso}</p><div id="drvf">${drvHTML()}</div></div>`:d&&d.pronto&&!ad.includes(k)?`<div class="provf"><p class="mu sm" style="margin:0">${d.uso}</p><div class="lin"><input type="password" id="ajk-${k}" placeholder="Paste your API key ${d.d}" autocomplete="off" spellcheck="false" aria-label="API key ${d.d}" onkeydown="if(event.key==='Enter')ajConecta('${k}')"><button class="btn pri s" id="ajb-${k}" onclick="ajConecta('${k}')">Add</button></div><p class="hint" id="aje-${k}">Windows encrypts the key on this PC only and it is never shown again.</p></div>`:'';
  m.innerHTML=`<div class="mbox" role="dialog" aria-modal="true" aria-labelledby="pvt"><h3 id="pvt" style="font-size:26px">Add storage</h3><p class="mu" style="margin:10px 0 0">Choose where your beats are. The 1CE account and Local come with the app.</p><div class="provs">${tiles}</div>${form}<div class="acts" style="justify-content:flex-end;margin-top:20px"><button class="btn" id="cfn">Close</button></div></div>`;
  $('#cfn').onclick=()=>m.classList.remove('on');m.classList.add('on');
- (k&&$('#ajk-'+k)||$('#cfn')).focus()}
+ (k&&$('#ajk-'+k)||$('#cfn')).focus();
+ if(k==='drive')drvAcha()}
+// ---------- Google Drive (pelo app Google Drive para computador) ----------
+const DRV={carr:false,lido:false,locais:[],pastas:[],erro:null};
+function drvHTML(){
+ if(DRV.carr||!DRV.lido)return carrHTML('Looking for Google Drive on this PC…');
+ if(DRV.erro)return `<p class="hint bad">${esc(DRV.erro)}</p><div class="acts"><button class="btn s" onclick="drvAcha()">${ic('refresh',14)} Try again</button></div>`;
+ const L=DRV.locais,subs=L.flatMap(l=>l.sub.map(x=>({p:x.caminho,t:l.nome+' › '+x.nome}))).slice(0,40);
+ const ja=DRV.pastas.length?`<div class="pastas" style="margin-bottom:12px">${DRV.pastas.map((p,i)=>`<div class="prow"><i class="sd ${p.existe?'pub':'bad'}"></i><span class="ptx" title="${esc(p.caminho)}">${esc(p.caminho)}</span>${p.existe?'':'<span class="mu2 sm">not found</span>'}<button class="ib" title="Remove from the app (deletes nothing)" aria-label="Remove ${esc(p.caminho)} from the app" onclick="drvTira(${i})">${ic('x',13)}</button></div>`).join('')}</div>`:'';
+ const topo=L.length?`<p class="mu sm" style="margin:0">Found Google Drive at <b>${L.map(l=>esc(l.caminho)).join('</b>, <b>')}</b>. Pick the folder with your beats.</p>${subs.length?`<div class="chips pj">${subs.map(x=>`<button class="chip" data-p="${esc(x.p)}" title="${esc(x.p)}" onclick="drvUsa(this.dataset.p)">${ic('folder',13)} ${esc(x.t)}</button>`).join('')}</div>`:''}`
+  :`<p class="mu sm" style="margin:0">Google Drive for desktop is not on this PC yet. Install it and sign in with your Google account: your Drive shows up as a drive, like <b>G:</b>. Then check again here.</p><div class="acts"><button class="btn s" onclick="drvBaixar()">Get Google Drive for desktop</button><button class="btn s gh" onclick="drvAcha()">${ic('refresh',14)} Check again</button></div>`;
+ const ex=L.length?(L[0].sub[0]||L[0]).caminho:'G:\\My Drive\\beats';
+ return `${ja}${topo}<div class="lin"><input id="ajk-drive" placeholder="Full path, e.g. ${esc(ex)}" spellcheck="false" aria-label="Google Drive folder" onkeydown="if(event.key==='Enter')drvAdd()"><button class="btn pri s" id="ajb-drive" onclick="drvAdd()">Add</button></div><p class="hint" id="aje-drive">The app reads these folders like the ones on this PC. It changes nothing in your Drive unless you rename or export a beat yourself.</p>`}
+function drvRe(){const e=$('#drvf');if(e)e.innerHTML=drvHTML()}
+async function drvAcha(){if(DRV.carr)return;DRV.carr=true;DRV.erro=null;drvRe();
+ try{const j=await api('/api/drive');DRV.locais=j.locais||[];DRV.pastas=j.pastas||[]}
+ catch(e){DRV.erro=e.message}
+ finally{DRV.carr=false;DRV.lido=true;drvRe()}}
+function drvUsa(p){const i=$('#ajk-drive');if(i){i.value=p;i.focus()}}
+async function drvSalva(lista,msg){CONTAS=await api('/api/contas/drive',{pastas:lista});ajTrocouConta('drive');toast(msg);rTudo()}
+async function drvAdd(){const i=$('#ajk-drive'),b=$('#ajb-drive'),e=$('#aje-drive'),v=(i?i.value:'').trim();if(!b)return;
+ if(!v){if(e){e.className='hint warn';e.textContent='Pick or type a folder first.'}return}
+ b.disabled=true;b.textContent='Reading…';
+ try{await drvSalva([...DRV.pastas.map(p=>p.caminho),v],'Google Drive folder added');const m=$('#modal');if(m.contains(b))m.classList.remove('on')}
+ catch(x){b.disabled=false;b.textContent='Add';if(e){e.className='hint bad';e.textContent=x.message}}}
+async function drvTira(i){const ps=DRV.pastas.map(p=>p.caminho);ps.splice(i,1);
+ try{await drvSalva(ps,ps.length?'Folder removed from the app':'Google Drive removed');drvAcha()}catch(e){toast(e.message)}}
+async function drvBaixar(){try{await api('/api/drive/baixar',{});toast('Opening the Google Drive download page in your browser')}catch(e){toast(e.message)}}
 async function ajConecta(s){const i=$('#ajk-'+s),b=$('#ajb-'+s),e=$('#aje-'+s),k=(i?i.value:'').trim();if(!b)return;const rot=b.textContent;
  if(!k){if(e){e.className='hint warn';e.textContent='Paste the key first.'}return}
  b.disabled=true;b.textContent='Checking…';
  try{CONTAS=await api('/api/contas/'+s,{chave:k});ajTrocouConta(s);const m=$('#modal');if(m.contains(b))m.classList.remove('on');
   toast(s==='onece'?'1CE account connected':SVC[s].n+' added');rTudo()}
  catch(x){b.disabled=false;b.textContent=rot;if(e){e.className='hint bad';e.textContent=x.message}}}
-function ajTrocouConta(s){if(s==='onece')SM.fila=null;else Object.assign(RV,{projetos:null,perr:null,d:null,pidD:null,erro:null,carr:false});
+function ajTrocouConta(s){
+ if(s==='drive'){SM.fila=null;Object.assign(RV,{d:null,pidD:null});Object.assign(AJ.mig,{plano:null,perr:null});if(AJ.mig.fonte==='drive')AJ.mig.pids=null;
+  recarregaBeats().then(()=>{if(view==='beats')carregaAcervo()});api('/api/config').then(c=>{AJ.cfg=c;ajCfgRe();rMig()}).catch(()=>{});return}
+ if(s==='onece')SM.fila=null;else Object.assign(RV,{projetos:null,perr:null,d:null,pidD:null,erro:null,carr:false});
  SM.refs={};Object.assign(AJ.mig,{plano:null,perr:null});if(AJ.mig.fonte===s)AJ.mig.pids=null}
 function ajSair(s){const d=SVC[s],pv=s!=='onece';
  confirma({titulo:pv?`Remove ${d.o}?`:'Disconnect the 1CE account?',ok:pv?'Remove':'Disconnect',
-  html:`<p class="mu" style="margin-top:12px">${pv?`${esc(d.n)} is removed from the app and the key saved on this PC is deleted. Nothing changes in your ${esc(d.n)} account. To bring it back, just add it again.`:'The key saved on this PC is deleted. Nothing changes in your 1CE account. To come back, just paste the key again.'}</p>`,
+  html:`<p class="mu" style="margin-top:12px">${d.pasta?`${esc(d.n)} is removed from the app. Your Drive folders and files stay as they are. To bring it back, just add it again.`:pv?`${esc(d.n)} is removed from the app and the key saved on this PC is deleted. Nothing changes in your ${esc(d.n)} account. To bring it back, just add it again.`:'The key saved on this PC is deleted. Nothing changes in your 1CE account. To come back, just paste the key again.'}</p>`,
   fn:async()=>{try{CONTAS=await api(`/api/contas/${s}/sair`,{});ajTrocouConta(s);toast(pv?d.n+' removed':'1CE account disconnected');rTudo()}catch(e){toast(e.message)}}})}
 function ajAssinHTML(){const c=AJ.cfg,t=`<div class="nh">${ic('type',18)} Signature</div><p class="mu sm">Goes into suggested names after the BPM and key, as in <b>TITLE 140 Am @you x partner</b>. The first one in the list is used.</p>`;
  if(!c)return `<div class="card">${t}${AJ.cerr?`<p class="hint bad">${esc(AJ.cerr)}</p>`:carrHTML('Reading…')}</div>`;
@@ -2000,6 +2032,7 @@ async function ajPasta(i){const c=AJ.cfg;if(!c)return;const ps=c.pastas.map(p=>p
 // ---------- migrar do seu armazenamento para a 1CE ----------
 const MST={pronto:['Will migrate','var(--ac2)'],na1ce:['Already on 1CE','var(--ok)'],feito:['Migrated','var(--ok)'],formato:['Format not supported','var(--warn)'],sem_render:['No WAV or MP3 render','var(--mu)']};
 const migNome=f=>f==='local'?'Local':SVC[f].n;
+const arqF=f=>f==='local'||!!(SVC[f]&&SVC[f].pasta);
 function ajMigHTML(){const M=AJ.mig,st=M.st;
  const h=`<div class="nh">${ic('upload',18)} Migrate from your storage</div><p class="mu sm" style="margin:0">Choose where the beats come from. The app shows what is already in your 1CE library and uploads only what is missing, one at a time, as a new beat.</p>`;
  if(!CONTAS)return h+carrHTML('Checking…');
@@ -2007,11 +2040,11 @@ function ajMigHTML(){const M=AJ.mig,st=M.st;
  if(st&&st.total&&(st.ativo||(st.fim&&Date.now()/1e3-st.fim<3600&&!M.visto)))return h+ajMigProg(st);
  const fs=['local',...provAdd()];if(!fs.includes(M.fonte))Object.assign(M,{fonte:'local',pids:null,plano:null,perr:null});
  const seg=`<div class="mfon"><div class="seg" role="tablist" aria-label="Migrate from">${fs.map(f=>`<button role="tab" aria-selected="${M.fonte===f}" class="${M.fonte===f?'on':''}" onclick="ajMigFonte('${f}')">${esc(migNome(f))}</button>`).join('')}</div><button class="lnk" onclick="ajProvModal()">+ Add storage</button></div>`;
- return h+seg+(M.fonte==='local'?ajMigLocal():ajMigProv())}
-function ajMigLocal(){const M=AJ.mig,c=AJ.cfg;
+ return h+seg+(arqF(M.fonte)?ajMigLocal(M.fonte):ajMigProv())}
+function ajMigLocal(f){const M=AJ.mig,c=AJ.cfg,dr=f==='drive';
  if(!c)return AJ.cerr?`<p class="hint bad">${esc(AJ.cerr)}</p>`:carrHTML('Reading folders…');
- const ps=c.pastas.filter(p=>p.existe).map(p=>p.caminho);
- if(!ps.length)return '<p class="empty">No beat folders found. Add one in “Local: beat folders” above.</p>';
+ const ps=(dr?c.drive||[]:c.pastas).filter(p=>p.existe).map(p=>p.caminho);
+ if(!ps.length)return dr?'<p class="empty">Your Google Drive folders are not reachable. Is Google Drive for desktop running and signed in?</p>':'<p class="empty">No beat folders found. Add one in “Local: beat folders” above.</p>';
  if(!M.pids)M.pids=ps.slice();else M.pids=M.pids.filter(p=>ps.includes(p));
  return `<div class="chips pj">${ps.map(p=>`<button class="chip ${M.pids.includes(p)?'on':''}" data-pid="${esc(p)}" title="${esc(p)}" onclick="ajMigPid(this.dataset.pid)">${ic('folder',13)} ${esc(p)}</button>`).join('')}</div>`+ajMigAcoes('Pick at least one folder.')}
 function ajMigProv(){const M=AJ.mig,d=SVC[M.fonte];
@@ -2025,7 +2058,7 @@ function ajMigAcoes(falta){const M=AJ.mig,n=M.pids.length;
  return `<div class="acts"><button class="btn s" onclick="ajMigPlano()" ${n&&!M.pcarr?'':'disabled'}>See what is missing</button>${n?'':`<span class="mu2 sm">${falta}</span>`}</div>${corpo}`}
 function ajMigFonte(f){const M=AJ.mig;if(M.fonte===f)return;Object.assign(M,{fonte:f,pids:null,plano:null,perr:null,pcarr:false,sel:new Set()});lsS('studio-mig-fonte',f);rMig();ajDepois()}
 const ajMigRot=n=>`${ic('upload',15)} Migrate ${n} ${n===1?'beat':'beats'}`;
-function ajPlanoHTML(){const P=AJ.mig.plano,S_=AJ.mig.sel,loc=P.fonte==='local',d=SVC[P.fonte]||{};
+function ajPlanoHTML(){const P=AJ.mig.plano,S_=AJ.mig.sel,loc=arqF(P.fonte),d=SVC[P.fonte]||{};
  const pills=`<div class="mres">${Object.entries(P.resumo).map(([k,n])=>`<span class="pill" style="color:${(MST[k]||MST.pronto)[1]}">${n} · ${(MST[k]||[k])[0]}</span>`).join('')}</div>`;
  if(!P.itens.length)return pills+`<p class="empty">${loc?'No beat with a render in these folders.':'These projects are empty.'}</p>`;
  const pr=P.itens.filter(i=>i.status==='pronto');
@@ -2042,9 +2075,9 @@ async function ajMigPlano(){const M=AJ.mig,f=M.fonte;if(!M.pids||!M.pids.length)
  catch(e){if(M.fonte===f)M.perr=e.message}
  finally{if(M.fonte===f){M.pcarr=false;rMig()}}}
 function ajMigra(){const M=AJ.mig,P=M.plano;if(!P)return;const its=P.itens.filter(i=>i.status==='pronto'&&M.sel.has(i.fid));if(!its.length)return;
- const loc=P.fonte==='local',d=SVC[P.fonte]||{},pj=[...new Set(its.map(i=>i.projeto))],n=its.length;
+ const loc=arqF(P.fonte),d=SVC[P.fonte]||{},pj=[...new Set(its.map(i=>i.projeto))],n=its.length;
  confirma({titulo:`Migrate ${n} ${n===1?'beat':'beats'} to 1CE?`,ok:'Migrate',
-  html:`<p class="mu" style="margin-top:12px">${loc?'Local':esc(d.n)}: ${pj.map(esc).join(', ')}.</p><ul class="cfl">${loc?'<li>The app reads the newest render in each folder and creates a new beat in your 1CE library with the folder name.</li><li>Nothing is deleted, moved or renamed on the PC.</li>':`<li>The app downloads each track ${d.d} and creates a new beat in your 1CE library with the same name.</li><li>Nothing is deleted or renamed ${d.no}.</li>`}<li>You can stop halfway; what was already uploaded stays on 1CE.</li></ul>`,
+  html:`<p class="mu" style="margin-top:12px">${esc(migNome(P.fonte))}: ${pj.map(esc).join(', ')}.</p><ul class="cfl">${loc?'<li>The app reads the newest render in each folder and creates a new beat in your 1CE library with the folder name.</li><li>Nothing is deleted, moved or renamed '+(P.fonte==='drive'?'in your Google Drive':'on the PC')+'.</li>':`<li>The app downloads each track ${d.d} and creates a new beat in your 1CE library with the same name.</li><li>Nothing is deleted or renamed ${d.no}.</li>`}<li>You can stop halfway; what was already uploaded stays on 1CE.</li></ul>`,
   fn:async()=>{try{M.st=await api('/api/migrar',{fonte:P.fonte,itens:its.map(i=>({pid:i.pid,fid:i.fid})),confirmar:true});M.visto=false;rMig();ajMigPoll()}catch(e){aviso('Could not start the migration',e.message)}}})}
 function ajMigPoll(){const M=AJ.mig;if(M.poll)return;M.poll=true;let err=0;
  const t=async()=>{try{M.st=await api('/api/migrar/status');err=0}catch(e){err++}

@@ -1,11 +1,11 @@
 # Lista única da aba Beats: os beats reais do usuário em cada lugar onde estão.
-# Fixos: as pastas deste PC e a conta 1CE. Provedores (Samply e outros) entram quando o usuário conecta.
+# Fixos: as pastas deste PC e a conta 1CE. Provedores (Samply, Google Drive e outros) entram quando o usuário adiciona.
 # Um mesmo beat em vários lugares vira uma linha só, com um selo por lugar. Tudo aqui só lê.
 import os, time
 from urllib.parse import quote
 
 import biblioteca as bib
-import contas
+import contas, gdrive
 import servicos as sv
 
 AUDIO_TIPO = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".flac": "audio/flac", ".m4a": "audio/mp4",
@@ -45,12 +45,12 @@ def lista():
     def acha(chaves):
         return next((por_chave[k] for k in chaves if k and k in por_chave), None)
 
-    # 1. este PC (pastas de Ajustes e a pasta Projects do export)
+    # 1. este PC (pastas de Ajustes e a pasta Projects do export) e as pastas do Google Drive para computador
     pc = list(bib.beats().values())
     pc.sort(key=lambda b: b["data"], reverse=True)
     for b in pc:
         p = bib.publico(b)
-        loc = {"tipo": "pc", "lugar": b.get("lugar") or b["origem"], "caminho": b["pasta"], "id": b["id"]}
+        loc = {"tipo": b.get("nuvem") or "pc", "lugar": b.get("lugar") or b["origem"], "caminho": b["pasta"], "id": b["id"]}
         chaves = [bib.norm(b["nome"]), *[bib.norm(r) for r in b.get("renders") or []]]
         it = acha(chaves[:1])
         if it and it["local"]:
@@ -61,7 +61,11 @@ def lista():
             itens.append(it)
         junta(chaves, it)
         por_local[b["id"]] = it
-    fontes["pc"] = {"n": len(pc), "pastas": len(bib.raizes())}
+    na_nuvem = sum(1 for b in pc if b.get("nuvem") == "drive")
+    fontes["pc"] = {"n": len(pc) - na_nuvem, "pastas": len(bib.raizes())}
+    if gdrive.pastas():
+        fontes["drive"] = {"n": na_nuvem, "pastas": len(gdrive.pastas())} if bib.raizes_drive() else \
+            {"erro": "Your Google Drive folders are not reachable. Is Google Drive for desktop running and signed in?"}
 
     # 2. biblioteca da conta 1CE
     if contas.ler("onece"):
@@ -88,7 +92,7 @@ def lista():
     else:
         fontes["onece"] = {"conectado": False}
 
-    # 3. provedores conectados (hoje: Samply)
+    # 3. provedores com chave (hoje: Samply)
     if contas.ler("samply"):
         try:
             import nomes
