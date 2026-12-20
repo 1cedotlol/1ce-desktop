@@ -11,6 +11,7 @@ FEITOS = os.path.join(bib.DADOS, "migracao.json")
 OK_EXT = (".wav", ".mp3")
 FONTES = ("local", "drive", "samply")
 PASTAS = ("local", "drive")  # fontes lidas como pastas (o Drive pelo Google Drive para computador)
+NUVEM = "gd:arquivos"  # "pasta" do Drive que reúne os arquivos escolhidos pela conta 1CE
 _lock = threading.Lock()
 JOB = {"ativo": False, "parar": False, "total": 0, "feitos": 0, "falhas": 0, "atual": None, "itens": {}, "fim": None, "motivo": None}
 
@@ -67,6 +68,31 @@ def _plano_local(raizes, na1ce, ja):
     return itens, sem
 
 
+def _plano_nuvem(na1ce, ja):
+    """Arquivos de áudio do Google Drive escolhidos pela conta 1CE."""
+    import gdrive_conta
+    itens = []
+    for a in gdrive_conta.arquivos(fresco=True):
+        if not a["audio"]:
+            continue
+        ext = os.path.splitext(a["nome"])[1].lower()
+        titulo = bib.sem_ext(a["nome"])
+        x = na1ce.get(bib.norm(titulo))
+        fid = "gd:" + a["id"]
+        feito = ja.get(_chave_feito("gdrive", fid))  # mesma chave que _rodar grava
+        if feito:
+            st, beat = "feito", feito.get("titulo")
+        elif x:
+            st, beat = "na1ce", x.get("title")
+        elif ext not in OK_EXT:
+            st, beat = "formato", None
+        else:
+            st, beat = "pronto", None
+        itens.append({"fonte": "gdrive", "pid": NUVEM, "fid": fid, "projeto": "Picked files", "nome": a["nome"],
+                      "titulo": titulo, "caminho": "Google Drive › " + a["nome"], "duracao": None, "status": st, "beat": beat})
+    return itens
+
+
 def _plano_samply(pids, na1ce, ja):
     projetos = {p["id"]: p for p in sv.samply_projetos()}
     itens = []
@@ -90,14 +116,33 @@ def _plano_samply(pids, na1ce, ja):
     return itens
 
 
-def plano(fonte, pids=None):
+def _um_por_nome(itens):
+    """Um item por nome de beat: o mesmo beat numa pasta e entre os arquivos escolhidos sobe uma vez só
+    (fica o primeiro, a pasta)."""
+    vistos, fora = set(), []
+    for i in itens:
+        k = bib.norm(i["titulo"])
+        if k not in vistos:
+            vistos.add(k)
+            fora.append(i)
+    return fora
+
+
+def plano(fonte, pids=None, juntar=True):
     """fontes "local" e "drive": pids são pastas raiz (vazio = todas). fonte "samply": pids são projetos."""
     if fonte not in FONTES:
         raise ValueError("Unknown storage.")
     na1ce, ja = _indice_1ce(), feitos()
     sem = 0
     if fonte in PASTAS:
-        itens, sem = _plano_local(pids, na1ce, ja)
+        raizes = [p for p in pids or [] if p != NUVEM]
+        itens, sem = _plano_local(raizes, na1ce, ja) if raizes or not pids else ([], 0)
+        if fonte == "drive" and (not pids or NUVEM in pids):
+            import sessao
+            if sessao.ativa():
+                itens += _plano_nuvem(na1ce, ja)
+                if juntar:
+                    itens = _um_por_nome(itens)
     else:
         itens = _plano_samply(pids, na1ce, ja)
     resumo = {}
@@ -120,7 +165,10 @@ def iniciar(fonte, escolhidos):
             raise ValueError("A migration is already running.")
     pids = sorted({e["pid"] for e in escolhidos if e.get("pid")})
     quero = {e["fid"] for e in escolhidos}
-    fila = [i for i in plano(fonte, pids if fonte not in PASTAS else None)["itens"] if i["fid"] in quero and i["status"] == "pronto"]
+    # pastas: o plano inteiro, sem juntar nomes, para achar o que a tela mostrou; no Drive, nunca dois beats com o mesmo nome
+    fila = [i for i in plano(fonte, pids if fonte not in PASTAS else None, juntar=False)["itens"] if i["fid"] in quero and i["status"] == "pronto"]
+    if fonte == "drive":
+        fila = _um_por_nome(fila)
     if not fila:
         raise ValueError("Nothing to migrate: what you picked is already on 1CE or is not WAV/MP3.")
     with _lock:
@@ -144,6 +192,12 @@ def _rodar(fila):
             try:
                 if i["fonte"] == "local":
                     ext, data = _ler_local(i["caminho"])
+                elif i["fonte"] == "gdrive":
+                    import gdrive_conta
+                    ext = os.path.splitext(i["nome"])[1].lower()
+                    if ext not in OK_EXT:
+                        raise sv.ErroServico("1CE only takes WAV or MP3 and this file is another format.", 415)
+                    data = gdrive_conta.baixar(i["fid"][3:], sv.LIMITE_AUDIO)
                 else:
                     url = sv.samply_link(i["pid"], i["fid"])
                     ext = os.path.splitext(i["nome"])[1].lower()
@@ -166,7 +220,7 @@ def _rodar(fila):
             except sv.ErroServico as e:
                 it(st="erro", erro=str(e)[:240])
                 JOB["falhas"] += 1
-                if e.code in (401, 429, 503):
+                if e.code in (401, 403, 429, 503):  # valem para todos os itens: parar em vez de falhar um por um
                     JOB["motivo"] = str(e)
                     break
             except Exception as e:

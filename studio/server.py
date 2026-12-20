@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # roda com python -I, que não põe a pasta do script no caminho
 
 import biblioteca as bib
-import acervo, contas, gdrive, migracao, nomes, stems
+import acervo, contas, gdrive, gdrive_conta, migracao, nomes, sessao, stems
 import servicos as sv
 
 PORT = int(os.environ.get("STUDIO_PORT", "8795"))  # 8787 continua sendo a prévia do James
@@ -36,8 +36,13 @@ def _config_publica():
 
 
 def _contas():
-    """Contas com chave (1CE, Samply) e o Google Drive, que não usa chave: só pastas escolhidas."""
-    return {**contas.resumo(), "drive": gdrive.resumo()}
+    """Contas (1CE por login ou chave, Samply por chave) e o Google Drive: pastas do Google Drive para computador
+    e/ou arquivos escolhidos pela conta 1CE ("nuvem"). Nada de chave ou token aqui."""
+    d, nuvem = gdrive.resumo(), gdrive_conta.resumo()
+    r = contas.resumo()
+    if sessao.ULTIMO["st"] == "expirou" and not r["onece"]["conectado"]:
+        r["onece"] = {**r["onece"], "aviso": sessao.ULTIMO["msg"]}
+    return {**r, "drive": {**d, "nuvem": nuvem, "conectado": d["conectado"] or bool(nuvem.get("conectado"))}}
 
 
 def _salvar_config(body):
@@ -81,6 +86,9 @@ def _conectar(svc, body):
         if e.code == 401:
             raise ValueError(f"{contas.SERVICOS[svc]} rejected this key. Check that you copied it right.")
         raise
+    if svc == "onece" and sessao.ativa():
+        sessao.sair()  # a chave substitui o login: a sessão deste PC é revogada na 1CE
+        gdrive_conta.esquecer_cache()
     contas.salvar(svc, chave, info)
     if svc == "onece":
         sv.onece_esquecer()
@@ -188,7 +196,29 @@ class H(BaseHTTPRequestHandler):
                 if not str(q["o"]).isdigit():
                     raise ValueError("Invalid audio id.")
                 return self.repassa(sv.onece_audio_stream(int(q["o"]), rng), q.get("n"))
+            if q.get("gd"):
+                return self.repassa(gdrive_conta.abrir(q["gd"], rng), q.get("n"))
             return self.repassa(sv.samply_audio_stream(q.get("pid", ""), q.get("fid", ""), rng), q.get("n"))
+        if path == "/callback":
+            # volta do login da 1CE no navegador do sistema; o código sai da barra de endereço com o redirecionamento
+            ok = sessao.callback(q)
+            self.send_response(303)
+            self.send_header("Location", "/entrou?r=" + ("ok" if ok else "erro"))
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            return self.end_headers()
+        if path == "/entrou":
+            ok = q.get("r") == "ok" and sessao.ativa()
+            return self.send(200, sessao.pagina(ok, sessao.ULTIMO["msg"] if not ok else None), "text/html; charset=utf-8",
+                             {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+        if path == "/api/onece/entrar":
+            return self.send(200, sessao.publico())
+        if path == "/api/gdrive/fluxo":
+            return self.send(200, gdrive_conta.fluxo())
+        if path == "/api/gdrive/arquivos":
+            st = gdrive_conta.status(q.get("fresco") == "1")
+            return self.send(200, {"status": st, "arquivos": gdrive_conta.arquivos(q.get("fresco") == "1") if st["conectado"] else []})
         if path == "/api/contas":
             return self.send(200, _contas())
         if path == "/api/drive":
@@ -252,17 +282,39 @@ class H(BaseHTTPRequestHandler):
         if m:
             svc = m.group(1)
             if svc == "drive":
-                # tirar o Drive só esquece as pastas no app; nada muda no Drive
+                # tirar o Drive esquece as pastas no app e desliga os arquivos escolhidos pela 1CE; nada muda no Drive
                 if not m.group(2) and not isinstance(body.get("pastas"), list):
                     raise ValueError("Pick a Google Drive folder.")
+                if m.group(2):
+                    gdrive_conta.desconectar()
                 gdrive.salvar([] if m.group(2) else body["pastas"])
                 return self.send(200, _contas())
             if m.group(2):
-                contas.remover(svc)
+                if svc == "onece" and sessao.ativa():
+                    sessao.sair()
+                else:
+                    contas.remover(svc)
                 if svc == "onece":
                     sv.onece_esquecer()
+                    gdrive_conta.esquecer_cache()
                 return self.send(200, _contas())
             return self.send(200, _conectar(svc, body))
+        if path == "/api/onece/entrar":
+            return self.send(200, sessao.iniciar(PORT))
+        if path == "/api/onece/cancelar":
+            return self.send(200, sessao.cancelar())
+        if path == "/api/gdrive/escolher":
+            return self.send(200, gdrive_conta.escolher())
+        if path == "/api/gdrive/reabrir":
+            return self.send(200, gdrive_conta.reabrir())
+        if path == "/api/gdrive/cancelar":
+            return self.send(200, gdrive_conta.cancelar())
+        if path == "/api/gdrive/esquecer":
+            gdrive_conta.esquecer(body.get("id"))
+            return self.send(200, {"ok": True})
+        if path == "/api/gdrive/desconectar":
+            gdrive_conta.desconectar()
+            return self.send(200, _contas())
         if path == "/api/drive/baixar":
             gdrive.abrir_download()
             return self.send(200, {"ok": True})

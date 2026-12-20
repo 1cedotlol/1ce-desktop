@@ -15,40 +15,97 @@ LIMITE_STEMS = 250 * MB
 
 
 class ErroServico(Exception):
-    def __init__(self, msg, code=502):
+    def __init__(self, msg, code=502, codigo=None, http=None):
         super().__init__(msg)
         self.code = code
+        self.codigo = codigo  # o "code" que a API da 1CE manda no JSON de erro, quando manda
+        self.http = http  # o status HTTP de verdade (code pode juntar 401 e 403)
+
+
+EXPIROU = "Your 1CE sign-in expired. Sign in again in Settings."
+# códigos de erro da API da 1CE para o login do Desktop e o Google Drive (contrato T165)
+CODIGOS = {
+    "desktop_session_expired": (EXPIROU, 401),
+    "desktop_session_revoked": (EXPIROU, 401),
+    "desktop_route_forbidden": ("1CE does not let the desktop app do this yet.", 403),
+    "google_drive_not_configured": ("Google Drive through 1CE is not ready yet. For now, use the Google Drive for desktop folders.", 503),
+    "google_drive_connect_required": ("Google Drive is no longer connected. Choose your files in Google Drive again.", 409),
+    "google_drive_file_not_found": ("This file is no longer in your Google Drive list.", 404),
+    "google_drive_file_unavailable": ("Google Drive no longer opens this file. It may have been deleted or unshared.", 404),
+    "google_drive_temporarily_unavailable": ("Google Drive is not answering right now. Try again in a minute.", 503),
+    "google_drive_disconnect_retry": ("Google did not confirm the disconnection. Try again in a minute.", 503),
+    "google_drive_flow_not_found": ("The Google Drive window expired. Start again.", 404),
+}
+
+
+def _erro_http(e, servico):
+    """Erro HTTP de um serviço em ErroServico, com o código da 1CE quando vier."""
+    try:
+        corpo = e.read()[:4000]
+    except Exception:
+        corpo = b""
+    try:
+        j = json.loads(corpo or b"{}")
+        codigo = j.get("code") if isinstance(j, dict) and isinstance(j.get("code"), str) else None
+    except ValueError:
+        codigo = None
+    if codigo in CODIGOS:
+        msg, code = CODIGOS[codigo]
+        return ErroServico(msg, code, codigo, e.code)
+    if e.code in (401, 403):
+        return ErroServico(f"{servico} rejected the key. Check it in Settings.", 401, codigo, e.code)
+    if e.code == 404:
+        return ErroServico(f"{servico} could not find this item.", 404, codigo)
+    if e.code == 429:
+        return ErroServico(f"{servico} asked for a pause (too many requests). Try again in a few minutes.", 429, codigo)
+    return ErroServico(f"{servico} answered {e.code}: {corpo[:160].decode(errors='replace')}", 502, codigo)
 
 
 def _req(url, token=None, body=None, method=None, data=None, headers=None, raw=False, timeout=60, servico="service"):
     h = {"User-Agent": "1ce-studio", **(headers or {})}
-    if token:
-        h["Authorization"] = "Bearer " + token
     if body is not None:
         data = json.dumps(body).encode()
         h["Content-Type"] = "application/json"
+    req = Request(url, data=data, headers=h, method=method)
+    if token:
+        req.add_unredirected_header("Authorization", "Bearer " + token)  # a chave nunca segue um redirecionamento
     try:
-        with urlopen(Request(url, data=data, headers=h, method=method), timeout=timeout) as r:
+        with urlopen(req, timeout=timeout) as r:
             out = r.read()
     except HTTPError as e:
-        if e.code in (401, 403):
-            raise ErroServico(f"{servico} rejected the key. Check it in Settings.", 401)
-        if e.code == 404:
-            raise ErroServico(f"{servico} could not find this item.", 404)
-        if e.code == 429:
-            raise ErroServico(f"{servico} asked for a pause (too many requests). Try again in a few minutes.", 429)
-        detalhe = e.read()[:160].decode(errors="replace")
-        raise ErroServico(f"{servico} answered {e.code}: {detalhe}", 502)
+        raise _erro_http(e, servico)
     except (URLError, TimeoutError, ConnectionError) as e:
         raise ErroServico(f"No connection to {servico}.", 503)
     return out if raw else json.loads(out or b"{}")
 
 
 def chave(servico):
+    if servico == "onece":
+        import sessao  # aqui dentro: sessao.py também importa este módulo
+        if sessao.ativa():
+            return sessao.token()
     k = contas.ler(servico)
     if not k:
         raise ErroServico(f"Connect your {contas.SERVICOS[servico]} account in Settings.", 409)
     return k
+
+
+def _com_sessao(fn):
+    """Chama a 1CE com a chave ou com o login do Desktop. No login, um 401 renova o acesso uma vez e tenta de novo
+    (um 401 quer dizer que a 1CE não fez nada, então repetir é seguro)."""
+    import sessao
+    t = chave("onece")
+    try:
+        return fn(t)
+    except ErroServico as e:
+        if not sessao.ativa():
+            raise
+        if e.http == 403 and e.codigo not in CODIGOS:
+            # 403 é "não pode", não "expirou": renovar o acesso não muda nada, e o texto de chave não serve para o login
+            raise ErroServico("1CE did not allow this for your account.", 403, e.codigo, 403) from None
+        if e.http != 401:
+            raise
+    return fn(sessao.token(antigo=t))
 
 
 # ---------- Samply ----------
@@ -162,8 +219,10 @@ def baixar(url, limite):
 
 
 # ---------- 1CE ----------
-def onece(path, body=None, method=None, token=None, raw=False, timeout=60):
-    return _req(ONECE + path, token or chave("onece"), body=body, method=method, raw=raw, timeout=timeout, servico="1CE")
+def onece(path, body=None, method=None, token=None, raw=False, timeout=60, servico="1CE"):
+    if token:
+        return _req(ONECE + path, token, body=body, method=method, raw=raw, timeout=timeout, servico=servico)
+    return _com_sessao(lambda t: _req(ONECE + path, t, body=body, method=method, raw=raw, timeout=timeout, servico=servico))
 
 
 def onece_testar(token):
@@ -229,17 +288,23 @@ def abrir_audio(url, token=None, rng=None, servico="service"):
     except HTTPError as e:
         if e.code == 416:
             raise ErroServico("Audio range is outside the file.", 416)
-        if e.code in (401, 403):
-            raise ErroServico(f"{servico} rejected the key. Check it in Settings.", 401)
-        if e.code == 404:
-            raise ErroServico(f"{servico} could not find this audio.", 404)
-        raise ErroServico(f"{servico} answered {e.code}.", 502)
+        x = _erro_http(e, servico)
+        if x.code == 404 and not x.codigo:
+            x = ErroServico(f"{servico} could not find this audio.", 404)
+        elif x.code == 502:
+            x = ErroServico(f"{servico} answered {e.code}.", 502, x.codigo)
+        raise x
     except (URLError, TimeoutError, ConnectionError):
         raise ErroServico(f"No connection to {servico}.", 503)
 
 
+def onece_stream(path, rng=None, servico="1CE"):
+    """Áudio da API da 1CE (biblioteca ou Google Drive pela 1CE) com Range, renovando o login se preciso."""
+    return _com_sessao(lambda t: abrir_audio(ONECE + path, t, rng, servico))
+
+
 def onece_audio_stream(file_id, rng=None):
-    return abrir_audio(f"{ONECE}/api/library/files/audio/{int(file_id)}", chave("onece"), rng, "1CE")
+    return onece_stream(f"/api/library/files/audio/{int(file_id)}", rng)
 
 
 def samply_audio_stream(pid, fid, rng=None):
