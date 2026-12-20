@@ -75,7 +75,7 @@ def _plano_nuvem(na1ce, ja):
     for a in gdrive_conta.arquivos(fresco=True):
         if not a["audio"]:
             continue
-        ext = os.path.splitext(a["nome"])[1].lower()
+        ext = a["ext"]  # do nome ou, sem extensão, do tipo que o Google informa
         titulo = bib.sem_ext(a["nome"])
         x = na1ce.get(bib.norm(titulo))
         fid = "gd:" + a["id"]
@@ -89,7 +89,8 @@ def _plano_nuvem(na1ce, ja):
         else:
             st, beat = "pronto", None
         itens.append({"fonte": "gdrive", "pid": NUVEM, "fid": fid, "projeto": "Picked files", "nome": a["nome"],
-                      "titulo": titulo, "caminho": "Google Drive › " + a["nome"], "duracao": None, "status": st, "beat": beat})
+                      "titulo": titulo, "caminho": "Google Drive › " + a["nome"], "duracao": None, "status": st, "beat": beat,
+                      "ext": ext})
     return itens
 
 
@@ -194,7 +195,7 @@ def _rodar(fila):
                     ext, data = _ler_local(i["caminho"])
                 elif i["fonte"] == "gdrive":
                     import gdrive_conta
-                    ext = os.path.splitext(i["nome"])[1].lower()
+                    ext = i.get("ext") or os.path.splitext(i["nome"])[1].lower()
                     if ext not in OK_EXT:
                         raise sv.ErroServico("1CE only takes WAV or MP3 and this file is another format.", 415)
                     data = gdrive_conta.baixar(i["fid"][3:], sv.LIMITE_AUDIO)

@@ -13,6 +13,11 @@ BASE = "/api/desktop/google-drive"
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,256}$")
 FLUXO_RE = re.compile(r"^[A-Za-z0-9_-]{20,200}$")
 AUDIO = (".wav", ".mp3", ".flac", ".m4a", ".aif", ".aiff", ".ogg", ".aac", ".opus")
+# nome sem extensão de áudio (ex.: "beat final"): vale o tipo que o Google informa
+MIME_EXT = {"audio/mpeg": ".mp3", "audio/mp3": ".mp3", "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/wave": ".wav",
+            "audio/vnd.wave": ".wav", "audio/flac": ".flac", "audio/x-flac": ".flac", "audio/mp4": ".m4a",
+            "audio/x-m4a": ".m4a", "audio/aiff": ".aif", "audio/x-aiff": ".aif", "audio/ogg": ".ogg", "audio/aac": ".aac",
+            "audio/opus": ".opus"}
 SERVICO = "Google Drive"
 _lock = threading.Lock()
 _cache = {"st": None, "st_t": 0, "arq": None, "arq_t": 0}
@@ -46,9 +51,13 @@ def _arquivo(f):
         tam = int(f.get("size") or 0)
     except (TypeError, ValueError):
         tam = 0
-    return {"id": str(f["id"]), "nome": nome, "tipo": str(f.get("mimeType") or ""), "tamanho": tam,
+    tipo = str(f.get("mimeType") or "")
+    ext = os.path.splitext(nome)[1].lower()
+    if ext not in AUDIO:
+        ext = MIME_EXT.get(tipo.split(";")[0].strip().lower(), "")
+    return {"id": str(f["id"]), "nome": nome, "tipo": tipo, "tamanho": tam,
             "mod": str(f.get("modifiedAt") or ""), "add": str(f.get("addedAt") or ""),
-            "audio": os.path.splitext(nome)[1].lower() in AUDIO}
+            "ext": ext, "audio": bool(ext)}
 
 
 def status(fresco=False):
