@@ -125,22 +125,42 @@ def lista(pid):
     idx = _indice()
     todos = bib.beats()
     est = estado()
+    dec = bib.decisoes()
     out = []
     for f in faixas:
         e = est.get(f["fid"], {})
+        resp = dec.get("samply:" + f["fid"]) or {}
+        voz = bib.tem_voz(f["nome"])
         cands = candidatos(f["nome"], idx)
+        base_nome = bib.sem_dicas(f["nome"])[0] if voz else None
+        if base_nome:
+            # "square ft Nelso" também procura o beat "square"
+            melhores = {c["id"]: c for c in cands}
+            for c in candidatos(base_nome, idx):
+                if c["score"] > melhores.get(c["id"], {"score": -1})["score"]:
+                    melhores[c["id"]] = c
+            cands = sorted(melhores.values(), key=lambda c: (-c["score"], c["nome"]))[:4]
+        pergunta = None
         if "local" in e:
             local = todos.get(e["local"]) if e["local"] else None
             escolhido = bool(e["local"])
         else:
             local = todos.get(cands[0]["id"]) if cands and cands[0]["score"] >= 0.6 else None
             escolhido = False
+            if local and not resp and voz != bib.tem_voz(local["nome"]):
+                # um lado tem "ft"/"vocals" e o outro não: pode ser uma música com voz feita no beat
+                pergunta, local = {"id": local["id"], "nome": local["nome"], "score": cands[0]["score"],
+                                   "ouvir": f"/audio?id={local['id']}" if local["audio"] else None}, None
         sug = sugerir(f["nome"], local)
         titulo = f["titulo"]
         if e.get("ok") and e.get("nome") not in (None, titulo):
             e = {**e, "ok": None}  # o nome mudou fora do Studio: volta para revisar
-        if e.get("ok"):
+        if resp.get("r") == "musica":
+            situacao, local = "musica", None
+        elif e.get("ok"):
             situacao = "conferido"
+        elif pergunta:
+            situacao = "pergunta"
         elif not local:
             situacao = "sem_par"
         elif sug["falta"]:
@@ -149,10 +169,16 @@ def lista(pid):
             situacao = "igual"
         else:
             situacao = "diferente"
-        out.append({**f, "sugestao": sug["nome"], "falta": sug["falta"], "origem": sug["origem"],
+        musica = None
+        if resp.get("r") == "musica":
+            import musica as mu
+            musica = {"base": resp.get("base"), "base_nome": mu.nome_base(resp.get("base")), "artista": resp.get("artista")}
+        out.append({**f, "sugestao": "" if musica else sug["nome"], "falta": sug["falta"], "origem": sug["origem"],
                      "local": {"id": local["id"], "nome": local["nome"], "audio": bool(local["audio"]),
                                "pasta": local["pasta"]} if local else None,
-                     "escolhido": escolhido, "candidatos": cands, "situacao": situacao})
+                     "escolhido": escolhido, "candidatos": cands, "situacao": situacao,
+                     "pergunta": pergunta, "musica": musica, "resposta": resp.get("r"),
+                     "artista": bib.sem_dicas(f["nome"])[1] if voz else None})
     return {"projeto": proj, "faixas": out, "tags": bib.tags()}
 
 
@@ -198,8 +224,10 @@ def renomear_pc(local_id, novo):
     if len(flps) != 1:
         raise ValueError(f"The folder has {len(flps)} .flp projects; rename it in Explorer so the wrong file is not changed.")
     pares = [(os.path.join(pasta, flps[0]), os.path.join(pasta, novo + ".flp"))]
-    # o MP3 que o export deixou na pasta MP3 fica onde está; só o áudio dentro da pasta do beat muda de nome
-    if b["audio"] and os.path.isfile(b["audio"]) and os.path.normcase(os.path.dirname(b["audio"])) == os.path.normcase(pasta):
+    # o MP3 que o export deixou na pasta MP3 fica onde está; só o áudio dentro da pasta do beat muda de nome.
+    # Se a pasta tem renders em dúvida (beat ou música com voz?), nenhum áudio muda de nome.
+    if b["audio"] and not b.get("incerto") and os.path.isfile(b["audio"]) and \
+            os.path.normcase(os.path.dirname(b["audio"])) == os.path.normcase(pasta):
         pares.append((b["audio"], os.path.join(pasta, novo + os.path.splitext(b["audio"])[1].lower())))
     destino = os.path.join(os.path.dirname(pasta), novo)
     if os.path.normcase(destino) != os.path.normcase(pasta) and os.path.exists(destino):
@@ -241,8 +269,9 @@ def rechavear(velho, novo):
                 mudou = True
         if mudou:
             bib.gravar_json(ESTADO, d)
-    import stems
+    import musica, stems
     stems.rechavear(velho, novo)
+    musica.rechavear(velho, novo)
 
 
 def aplicar(pid, fid, atual, novo, local_id, no_samply, no_pc):

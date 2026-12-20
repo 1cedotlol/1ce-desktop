@@ -613,12 +613,21 @@ impl UploadApi<'_> {
     ) -> Result<BeatResponse, String> {
         let response = self
             .post(&format!("{FILES}/beats"))
-            .json(&json!({ "title": title, "audioFileId": audio, "stemsFileId": stems }))
+            // expectedTrackType: the export always makes a beat; 1CE refuses instead of reusing a song
+            .json(&json!({
+                "title": title,
+                "audioFileId": audio,
+                "stemsFileId": stems,
+                "expectedTrackType": "beat"
+            }))
             .send()
             .await
             .map_err(|_| "Could not confirm the beat with 1CE V2. Retry with the same files.")?;
         if response.status() == StatusCode::CONFLICT {
             let details: serde_json::Value = response.json().await.unwrap_or_default();
+            if details.get("code").and_then(|value| value.as_str()) == Some("track_type_mismatch") {
+                return Err("This audio is already a song with vocals on 1CE, not a beat. Nothing was changed.".into());
+            }
             return Err(
                 match details.get("error").and_then(|value| value.as_str()) {
                     Some("Beat is in Trash. Restore it first.") => {

@@ -1,12 +1,13 @@
 # Biblioteca local: pastas de beats escolhidas pelo usuário, leitura das pastas e regras de nome.
 # Tudo aqui só lê o disco; renomear fica em nomes.py.
-import hashlib, json, os, re, threading, time
+import hashlib, json, os, re, threading, time, unicodedata
 from collections import Counter
 from functools import lru_cache
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DADOS = os.environ.get("STUDIO_DADOS") or os.path.join(HERE, "dados")  # outra pasta só para testes
 CONFIG = os.path.join(DADOS, "config.json")
+MUSICAS = os.path.join(DADOS, "musicas.json")  # respostas "mesmo beat / música com voz / não tem a ver" (musica.py)
 # ajustes de export do 1CE Desktop: a pasta Projects entra sozinha na lista (o export move os beats para lá)
 EXPORT_CFG = os.environ.get("STUDIO_EXPORT_CONFIG") or os.path.join(
     os.environ.get("APPDATA") or os.path.expanduser("~"), "lol.onece.desktop", "export-config.json")
@@ -101,6 +102,148 @@ def _chave(s):
 def palavras(s):
     return [w for w in norm(s).split()
             if not re.fullmatch(r"\d+|[a-g][#b]?|[a-g][#b]?m(?:in|aj)?|bpm|v\d+", w)]
+
+
+# ---------- dicas de "som com voz" no nome ----------
+# "@" não conta: nos nomes do produtor, @ marca quem produziu (a própria assinatura ou um parceiro).
+_SEM_VOZ = re.compile(r"\b(?:sem voz|no vocals?|without vocals?)\b")
+_FEAT = r"(?<![\w])(?:featuring|feat\.?|ft\.?|part\.)(?=\s|$|[(\[])"
+_MUS = re.compile(_FEAT + r"|\b(?:com voz|vocals?|voz|vox|guia)\b")
+_BEAT = re.compile(r"\b(?:instrumental|inst|type beat|beat|\d{2,3}\s?bpm)\b")
+_ACAPELLA = re.compile(r"\b(?:a\s?capp?ella|acc?app?ella)\b")
+
+
+def _simples(s):
+    s = unicodedata.normalize("NFKD", notas(sem_ext(str(s)))).encode("ascii", "ignore").decode().lower()
+    return " ".join(re.sub(r"[_]+", " ", s).split())
+
+
+def dicas(nome):
+    """{'musica', 'beat', 'acapella'}: o que o nome sugere. Só sugere; quem decide é o usuário na Review."""
+    s = _simples(nome)
+    acap = bool(_ACAPELLA.search(s))
+    s2 = _SEM_VOZ.sub(" ", s)
+    bpm, tom = parse_name(sem_ext(str(nome)))
+    beat = bool(_BEAT.search(s)) or s2 != s or bool(bpm and tom)
+    return {"musica": bool(_MUS.search(s2)) or acap, "beat": beat, "acapella": acap}
+
+
+def sinal(nome):
+    """'musica', 'beat' ou None (sem dica, ou dicas dos dois lados)."""
+    d = dicas(nome)
+    if d["musica"] and not d["beat"]:
+        return "musica"
+    if d["beat"] and not d["musica"]:
+        return "beat"
+    return None
+
+
+def tem_voz(nome):
+    return dicas(nome)["musica"]
+
+
+def sem_dicas(nome):
+    """(título sem as dicas de voz, artista ou None). "square ft Nelso" -> ("square", "Nelso")."""
+    s = notas(sem_ext(str(nome))).strip()
+    artista = None
+    m = re.search(r"[(\[]?\s*" + _FEAT + r"\s*(?P<a>[^()\[\]]*)[)\]]?", s, re.I)
+    if m:
+        a = re.split(r"\s+-\s+|\bprod\b", m["a"], 1, flags=re.I)[0]
+        a = re.sub(r"(?:\s+(?:\d+(?:\.\d+)?|[a-g][#b]?m?|bpm))+\s*$", "", " " + a.replace("@", " "), flags=re.I)
+        a = " ".join(a.split()).strip(" ,.-_")
+        artista = a[:80] or None
+        s = (s[:m.start()] + " " + s[m.end():]).strip()
+    s = re.sub(r"(?i)\b(?:com voz|vocals?|voz|vox|guia|a\s?capp?ella)\b", " ", s)
+    s = re.sub(r"[(\[]\s*[)\]]", " ", s)
+    return " ".join(s.split()).strip(" -_"), artista
+
+
+# ---------- duração e marca do arquivo (para separar renders completos de one-shots e lembrar respostas) ----------
+_BR = {3: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+       2: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]}
+_SR = {3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000]}
+
+
+def _dur_wav(f, size):
+    h = f.read(12)
+    if h[:4] not in (b"RIFF", b"RF64") or h[8:12] != b"WAVE":
+        return None
+    taxa = None
+    for _ in range(64):
+        ch = f.read(8)
+        if len(ch) < 8:
+            return None
+        cid, n = ch[:4], int.from_bytes(ch[4:], "little")
+        if cid == b"fmt ":
+            fmt = f.read(n)
+            taxa = int.from_bytes(fmt[8:12], "little")
+            f.seek(n & 1, 1)
+        elif cid == b"data":
+            if not taxa:
+                return None
+            resto = size - f.tell()
+            return (resto if n in (0, 0xFFFFFFFF) else min(n, resto)) / taxa
+        else:
+            f.seek(n + (n & 1), 1)
+    return None
+
+
+def _dur_mp3(f, size):
+    h = f.read(10)
+    ini = 0
+    if h[:3] == b"ID3" and len(h) == 10:
+        ini = 10 + ((h[6] & 127) << 21 | (h[7] & 127) << 14 | (h[8] & 127) << 7 | (h[9] & 127)) + (10 if h[5] & 16 else 0)
+    f.seek(ini)
+    buf = f.read(65536)
+    for i in range(len(buf) - 48):
+        if buf[i] != 0xFF or buf[i + 1] & 0xE0 != 0xE0:
+            continue
+        b1, b2 = buf[i + 1], buf[i + 2]
+        ver, camada, bri, sri = (b1 >> 3) & 3, (b1 >> 1) & 3, b2 >> 4, (b2 >> 2) & 3
+        if ver == 1 or camada != 1 or bri in (0, 15) or sri == 3:
+            continue
+        kbps, sr = _BR[3 if ver == 3 else 2][bri], _SR[ver][sri]
+        spf = 1152 if ver == 3 else 576
+        mono = buf[i + 3] >> 6 == 3
+        x = i + 4 + ((17 if mono else 32) if ver == 3 else (9 if mono else 17))
+        if buf[x:x + 4] in (b"Xing", b"Info") and int.from_bytes(buf[x + 4:x + 8], "big") & 1:
+            return int.from_bytes(buf[x + 8:x + 12], "big") * spf / sr
+        if buf[i + 36:i + 40] == b"VBRI":
+            return int.from_bytes(buf[i + 50:i + 54], "big") * spf / sr
+        return (size - ini - i) * 8 / (kbps * 1000)
+    return None
+
+
+@lru_cache(maxsize=4096)
+def _info(path, mtime_ns, size):
+    """(duração em segundos ou None, marca do conteúdo). A marca não muda quando o arquivo é renomeado."""
+    dur = None
+    h = hashlib.sha256(str(size).encode())
+    try:
+        with open(path, "rb") as f:
+            try:
+                dur = (_dur_wav if path.lower().endswith(".wav") else _dur_mp3)(f, size)
+            except (OSError, ValueError, IndexError, KeyError):
+                dur = None
+            f.seek(0)
+            h.update(f.read(262144))
+            if size > 524288:
+                f.seek(-262144, 2)
+                h.update(f.read())
+    except OSError:
+        return None, None
+    return (round(dur, 1) if dur else None), h.hexdigest()[:24]
+
+
+def info_arquivo(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None, None
+    return _info(path, st.st_mtime_ns, st.st_size)
+
+
+CHEIO_MIN = 40  # segundos: menos que isso é one-shot ou trecho, não um render do beat
 
 
 def parse_name(name):
@@ -249,7 +392,59 @@ def _mp3s():
         return {}
 
 
+_VERSAO = re.compile(r"v\d+|\d|alt|new|novo|old|edit|bounce|render|beat|instrumental|inst")
+_RUIDO = re.compile(r"\d+|[a-g][#b]?|[a-g][#b]?m(?:in|aj)?|bpm|v\d+|beat|instrumental|inst|loop|e|and|the|de|da|do|of")
+
+
+def _sem_versao(ch):
+    ch = re.sub(r"(?<=[a-z])\d{1,2}\b", "", ch)  # "ganja1" -> "ganja"
+    return " ".join(w for w in ch.split() if not _VERSAO.fullmatch(w))
+
+
+def _toks(ch):
+    return {w for w in ch.split() if not _RUIDO.fullmatch(w)}
+
+
+def _mesmo_nome(ch, chaves):
+    """O render tem o nome do projeto (ou de uma versão dele)?"""
+    if ch in chaves or _sem_versao(ch) in {_sem_versao(c) for c in chaves}:
+        return True
+    t = _toks(ch)
+    return bool(t) and any((t <= o or o <= t) for o in map(_toks, chaves) if o)
+
+
+def _renders(d, files, folder, flps):
+    """Renders da pasta, do mais novo ao mais antigo, com o que for preciso para separar beat e música."""
+    rs = []
+    for f in files:
+        if f.lower().endswith(AUDIO):
+            try:
+                st = os.stat(os.path.join(d, f))
+            except OSError:
+                continue
+            dc = dicas(f)
+            rs.append({"n": f, "chave": _chave(f.replace("_", " ")), "voz": dc["musica"] and not dc["acapella"],
+                       "acapella": dc["acapella"], "m": st.st_mtime, "fp": None, "dur": None})
+    rs.sort(key=lambda r: r["m"], reverse=True)
+    if len(rs) >= 2 or any(r["voz"] or r["acapella"] for r in rs):
+        for r in rs:
+            r["dur"], r["fp"] = info_arquivo(os.path.join(d, r["n"]))
+    # export separado do FL ("projeto_Kick.wav", "projeto_3.wav"): faixas do beat, não versões dele.
+    # Um "projeto_2" sozinho é só outra versão; "_v2" também.
+    pref = [p.lower() + "_" for p in [folder] + [sem_ext(x) for x in flps]]
+    wav = [r for r in rs if r["n"].lower().endswith(".wav") and "_" in r["n"]]
+    grupos = Counter(sem_ext(r["n"]).split("_", 1)[0].lower() for r in wav)
+    for r in rs:
+        base = sem_ext(r["n"]).lower()
+        fim = base.rsplit("_", 1)[-1]
+        r["parte"] = r in wav and not re.fullmatch(r"v\d+", fim) and (
+            grupos[base.split("_", 1)[0]] >= 3 or (any(base.startswith(p) for p in pref) and not fim.isdigit()))
+        r["curto"] = r["dur"] is not None and r["dur"] < CHEIO_MIN
+    return rs
+
+
 def scan():
+    """Lê as pastas. Cada beat sai 'cru' (todos os renders); _aplicar() escolhe o áudio do beat com as respostas da Review."""
     out = {}
     mp3s = None
     raizes_, drive = _todas()
@@ -263,18 +458,17 @@ def scan():
                 continue
             folder = os.path.basename(d)
             try:
-                renders = sorted([f for f in files if f.lower().endswith(AUDIO)],
-                                 key=lambda f: os.path.getmtime(os.path.join(d, f)), reverse=True)
                 flp = max(flps, key=lambda f: os.path.getmtime(os.path.join(d, f)))
                 mtime = os.path.getmtime(os.path.join(d, flp))
             except OSError:
                 continue
+            rs = _renders(d, files, folder, flps)
             bpm, key = parse_name(folder)
             collab = re.findall(r"@[\w.]+", folder)
             bid = bid_de(d)
             nuvem = next((r for r in drive if _dentro_de(d, r)), None)
             fora = None
-            if not renders:
+            if not rs:
                 if mp3s is None:
                     mp3s = _mp3s()
                 fora = mp3s.get(_chave(folder)) or mp3s.get(_chave(flp))
@@ -285,25 +479,94 @@ def scan():
                 "nuvem": "drive" if nuvem else None,
                 "bpm": bpm, "tom": key, "collab": collab,
                 "data": time.strftime("%Y-%m-%d", time.localtime(mtime)),
-                "audio": os.path.join(d, renders[0]) if renders else fora,
-                "audios": len(renders) or int(bool(fora)), "renders": renders[:12] or ([os.path.basename(fora)] if fora else []),
                 "flp": os.path.join(d, flp), "flps": len(flps),
                 "stems": _stems_em(d, files, todos),
+                "_rs": rs, "_fora": fora,
+                "_chaves": {_chave(x.replace("_", " ")) for x in [folder, *flps]},
+                "_voz": any(tem_voz(x) for x in [folder, *flps]),
             }
     return out
 
 
-CACHE = {"beats": {}, "t": 0}
+def _aplicar(cru, dec):
+    """Escolhe o render do beat. Na dúvida, não chuta em silêncio: marca a pasta para a Review › Songs.
+    dec: respostas salvas (chave 'pcr:<marca>' -> {'r': 'mesmo'|'musica'|'nada', ...})."""
+    b = {k: v for k, v in cru.items() if not k.startswith("_")}
+    d = cru["pasta"]
+    usaveis, musicas = [], []
+    for r in cru["_rs"]:
+        resp = (dec.get("pcr:" + r["fp"]) or {}) if r["fp"] else {}
+        if resp.get("r") == "musica":
+            musicas.append({"nome": r["n"], "fp": r["fp"], "artista": resp.get("artista") or sem_dicas(r["n"])[1]})
+        elif resp.get("r") == "mesmo":
+            usaveis.append({**r, "certo": True})
+        elif not resp and not (r["acapella"] or r["parte"] or r["curto"]):
+            usaveis.append({**r, "certo": False})
+    livres = [r for r in usaveis if not r["certo"]]
+    extra = lambda r: r["voz"] and not cru["_voz"]  # "ft"/"vocals" no render, mas não no projeto
+    certos = [r for r in usaveis if r["certo"]] or [r for r in livres if r["chave"] in cru["_chaves"] and not extra(r)]
+    principal = certos[0] if certos else next((r for r in livres if not extra(r)), None)
+    seguro = bool(certos)
+    ok = set(cru["_chaves"]) | ({principal["chave"]} if principal else set())
+    duvidas = [r for r in livres if r is not principal and r["fp"] and (extra(r) or not _mesmo_nome(r["chave"], ok))]
+    incerto = bool(principal and not seguro and duvidas)
+    if incerto:
+        duvidas.insert(0, principal)
+    fora_d = {r["n"] for r in duvidas if r is not principal}
+    nomes_beat = [r["n"] for r in usaveis if r["n"] not in fora_d] if principal else []
+    if principal:
+        nomes_beat.remove(principal["n"])
+        nomes_beat.insert(0, principal["n"])
+    fora = cru["_fora"]
+    b.update({
+        "audio": os.path.join(d, principal["n"]) if principal else fora,
+        "renders": nomes_beat[:12] or ([os.path.basename(fora)] if fora else []),
+        "audios": len(nomes_beat) or int(bool(fora)),
+        "musicas": musicas,
+        "perguntas": [{"nome": r["n"], "fp": r["fp"], "voz": r["voz"], "dur": r["dur"], "principal": r is principal,
+                       "artista": sem_dicas(r["n"])[1] if r["voz"] else None} for r in duvidas],
+        "incerto": incerto,
+    })
+    return b
+
+
+def decisoes():
+    d = ler_json(MUSICAS, {})
+    return d if isinstance(d, dict) else {}
+
+
+CACHE = {"beats": {}, "cru": {}, "t": 0}
 LOCK = threading.Lock()
 
 
 def beats(force=False):
     with LOCK:
-        if force or not CACHE["beats"]:
-            CACHE["beats"] = scan()
+        if force or not CACHE["cru"]:
+            CACHE["cru"] = scan()
             CACHE["t"] = time.time()
             _TAGS["v"] = None
+            CACHE["beats"] = {}
+        if not CACHE["beats"] and CACHE["cru"]:
+            dec = decisoes()
+            CACHE["beats"] = {bid: _aplicar(c, dec) for bid, c in CACHE["cru"].items()}
         return CACHE["beats"]
+
+
+def reaplicar():
+    """Depois de uma resposta na Review: escolhe de novo o áudio de cada beat, sem ler as pastas outra vez."""
+    with LOCK:
+        CACHE["beats"] = {}
+    return beats()
+
+
+def render_de(bid, nome):
+    """Caminho de um render da pasta do beat, só se o nome for de um render que a leitura encontrou."""
+    beats()
+    c = CACHE["cru"].get(bid)
+    if not c or not nome or nome not in {r["n"] for r in c["_rs"]}:
+        return None
+    p = os.path.join(c["pasta"], nome)
+    return p if os.path.isfile(p) else None
 
 
 def publico(b):
@@ -311,4 +574,7 @@ def publico(b):
     x = {k: b.get(k) for k in ("id", "nome", "pasta", "lugar", "origem", "nuvem", "bpm", "tom", "collab", "data", "audio", "audios")}
     x["collab"] = [c for c in b["collab"] if c.lower() not in {t.lower() for t in tags()}]
     x["stems"] = bool(b.get("stems"))
+    x["musicas"] = [{"nome": m["nome"], "artista": m["artista"]} for m in b.get("musicas") or []]
+    x["perguntas"] = len(b.get("perguntas") or [])
+    x["incerto"] = bool(b.get("incerto"))
     return x

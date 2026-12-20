@@ -110,17 +110,10 @@ def rechavear(velho, novo):
 
 
 # ---------- ligação com a 1CE ----------
-def _indice_1ce():
-    try:
-        itens = sv.onece_beats()
-    except sv.ErroServico:
-        return None
-    idx = {}
-    for x in itens:
-        for k in (x.get("title"), x.get("audio_name")):
-            if k:
-                idx.setdefault(bib.norm(k), x)
-    return idx
+def _indice_1ce(tipo="beat"):
+    """Itens da 1CE por nome. Os stems vão só para beats: uma música com voz nunca recebe os stems do beat."""
+    import musica
+    return musica.indice_1ce(tipo=tipo)
 
 
 def na_1ce(b, idx):
@@ -130,7 +123,16 @@ def na_1ce(b, idx):
         x = idx.get(bib.norm(k))
         if x:
             return {"id": x["id"], "titulo": x.get("title"), "stems": bool(x.get("stems_file_id")),
-                    "audio": x.get("audio_file_id")}
+                    "audio": x.get("audio_file_id"), "base": x.get("base_beat_id")}
+    return None
+
+
+def bloqueio(b):
+    """Por que o app não cria o beat na 1CE com este render (ou None)."""
+    if b.get("incerto"):
+        return "This folder has renders that may be songs with vocals. Answer in Review › Songs which one is the beat first."
+    if not b.get("audio") and b.get("perguntas"):
+        return "The only renders in this folder may be songs with vocals. Answer in Review › Songs first."
     return None
 
 
@@ -138,15 +140,18 @@ def fila():
     v = votos()
     envios = bib.ler_json(ENVIOS, {})
     idx = _indice_1ce() if sv.contas.ler("onece") else None
+    idx_m = _indice_1ce("song") if idx is not None else None
     out = []
     for b in bib.beats().values():
         if not b.get("stems"):
             continue
         o = na_1ce(b, idx)
+        m = None if o else na_1ce(b, idx_m)
         out.append({"id": b["id"], "nome": b["nome"], "origem": b["origem"], "data": b["data"], "bpm": b["bpm"],
                     "tom": b["tom"], "zip": b["stems"].lower().endswith(".zip"), "audio": bool(b["audio"]),
                     "voto": (v.get(b["id"]) or {}).get("v"), "por": (v.get(b["id"]) or {}).get("por"),
-                    "onece": o, "enviado": envios.get(b["id"])})
+                    "onece": o, "musica1ce": m, "bloqueio": None if o else bloqueio(b),
+                    "enviado": envios.get(b["id"])})
     out.sort(key=lambda x: x["data"], reverse=True)
     return {"beats": out, "onece": idx is not None, "ffmpeg": bool(FF)}
 
@@ -260,9 +265,14 @@ def refs(bid):
     if sv.contas.ler("samply"):
         try:
             ligado = {fid for fid, e in nomes.estado().items() if e.get("local") == bid}
+            dec = bib.decisoes()
             ent = [nomes.entrada(b)]
             melhor = None
             for f in sv.samply_catalogo():
+                r = (dec.get("samply:" + f["fid"]) or {}).get("r")
+                # a referência do beat não pode ser uma música com voz feita nele
+                if r in ("musica", "nada") or (f["fid"] not in ligado and r != "mesmo" and bib.tem_voz(f["nome"])):
+                    continue
                 s = 1.0 if f["fid"] in ligado else (nomes.candidatos(f["nome"], ent, 1) or [{"score": 0}])[0]["score"]
                 if s >= 0.75 and (not melhor or s > melhor[0]):
                     melhor = (s, f)
@@ -277,7 +287,8 @@ def refs(bid):
         if o and o.get("audio"):
             out.append({"tipo": "onece", "rotulo": "1CE", "nome": o["titulo"], "url": f"/api/ref/onece?f={int(o['audio'])}"})
     if b["audio"]:
-        out.append({"tipo": "pc", "rotulo": "PC render", "nome": os.path.basename(b["audio"]), "url": f"/audio?id={bid}"})
+        out.append({"tipo": "pc", "rotulo": "PC render (not sure)" if b.get("incerto") else "PC render",
+                    "nome": os.path.basename(b["audio"]), "url": f"/audio?id={bid}"})
     return out
 
 
@@ -354,8 +365,16 @@ def _fase(bid, txt):
 
 def _enviar(bid, b):
     try:
+        idx = _indice_1ce()
+        if idx is None:
+            raise sv.ErroServico("1CE did not answer, so the app cannot check if the beat is already there. Try again.", 503)
+        alvo = na_1ce(b, idx)
+        if not alvo and bloqueio(b):
+            raise sv.ErroServico(bloqueio(b), 409)
+        if alvo and alvo["stems"]:
+            # a 1CE não troca stems por aqui: recusaria depois do upload inteiro
+            raise sv.ErroServico("This beat already has stems on 1CE. Nothing was uploaded.", 409)
         data = empacotar(b["stems"])
-        alvo = na_1ce(b, _indice_1ce())
         audio_id = None
         if not alvo:
             a = b.get("audio")
@@ -381,6 +400,14 @@ def _enviar(bid, b):
         if not agora or str(agora[0].get("stems_file_id")) != str(stems_id):
             raise sv.ErroServico("1CE did not confirm the stems on the beat. Check your library.", 502)
         feito = {"beat": beat_id, "titulo": agora[0].get("title"), "novo": novo, "quando": int(time.time())}
+        if novo:
+            # a 1CE já tinha só a música com voz deste beat: liga a música ao beat novo (sem mexer nos stems dela)
+            import musica
+            ligou, aviso = musica.ligar_por_nome([b["nome"], *(b.get("renders") or [])], beat_id)
+            if ligou:
+                feito["musica"] = ligou
+            if aviso:
+                feito["aviso"] = aviso
         with _vlock:
             d = bib.ler_json(ENVIOS, {})
             d[bid] = feito

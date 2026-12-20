@@ -26,6 +26,7 @@ textarea{resize:vertical;width:100%;min-height:70px}
 .app{display:grid;grid-template-columns:84px 1fr;height:100vh}
 .ctabs{margin-bottom:14px}
 .ctabs .seg button{display:inline-flex;align-items:center;gap:7px;padding:6px 16px;font-size:13px}
+.tcount{font-size:10.5px;font-weight:800;line-height:1;background:var(--warn);color:#0a0a0b;border-radius:999px;padding:3px 6px}
 .cpad{padding:22px 26px 120px}
 .rail{background:#070708;border-right:1px solid var(--ln);display:flex;flex-direction:column;align-items:center;padding:18px 0 14px;gap:4px}
 .rail img{width:42px}
@@ -357,6 +358,10 @@ body.has-dock .cal{padding-bottom:100px}
 .loc.on{border-color:#a78bfa66;color:var(--ac2);background:#a78bfa14}
 .loc.sv{border-color:#25f4ee40;color:#9ff9f6}
 .trk.semau .nm b{color:var(--mu)}
+.trk.sub{background:#ffffff04;border-left:2px solid #a78bfa55;margin-left:22px}
+.trk.sub .ix{display:flex;justify-content:center;color:var(--ac2)}
+.trk .nm small.msong{color:var(--ac2)}
+.mtog{display:flex;width:max-content;align-items:center;gap:4px;font-size:11px;margin-top:2px;padding:0}
 .bnote{display:flex;gap:14px;flex-wrap:wrap;margin:-4px 0 12px;font-size:12.5px}
 .dplay{position:relative;width:46px;height:46px;border:0;padding:0;background:none;border-radius:50%}
 .dplay .rdisc{width:46px;height:46px;box-shadow:0 4px 14px #0008;border:1px solid #ffffff14}
@@ -745,6 +750,7 @@ const I={
  frame:'<rect x="7" y="3" width="10" height="18" rx="2"/>',
  layers:'<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
  type:'<path d="M4 7V5h16v2M12 5v14M9 19h6"/>',
+ mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/>',
  eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
  send:'<path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/>',
  spark:'<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>',
@@ -1435,7 +1441,7 @@ function confirmar(){const q=C.q,now=Date.now();
 
 // ---------- beats ----------
 // Só beats reais: as pastas deste PC (Ajustes + pasta Projects do export), a biblioteca 1CE e os armazenamentos conectados.
-const BV={q:'',lim:60,f:'all'};
+const BV={q:'',lim:60,f:'all',abre:new Set()};
 const MQ='1CE DESKTOP ✦ BEATS ✦ '.repeat(8);
 const ACV={itens:null,fontes:{},carr:false,erro:null};
 const REMOTOS=new Map();
@@ -1445,7 +1451,8 @@ const tocId=it=>it.local&&it.audio?it.local:'r:'+it.id;
 const podeTocar=it=>!!((it.local&&it.audio)||it.ouvir||it.ouvir_remoto);
 function carregaAcervo(){if(ACV.carr)return;ACV.carr=true;ACV.erro=null;
  api('/api/acervo').then(j=>{ACV.itens=j.beats||[];ACV.fontes=j.fontes||{};REMOTOS.clear();
-  ACV.itens.forEach(it=>{if(!podeTocar(it)||(it.local&&it.audio))return;const id=tocId(it);
+  ACV.itens.forEach(it=>{(it.musicas||[]).forEach((m,k)=>{if(m.ouvir){const id=muSubId(it,k);REMOTOS.set(id,{id,nome:m.nome,data:it.data,collab:m.artista?[m.artista]:[],audio:true,ouvir:m.ouvir,remoto:true})}});
+   if(!podeTocar(it)||(it.local&&it.audio))return;const id=tocId(it);
    REMOTOS.set(id,{id,nome:it.nome,bpm:it.bpm,tom:it.tom,data:it.data,collab:it.collab||[],audio:true,ouvir:it.ouvir||it.ouvir_remoto,remoto:true})})})
  .catch(e=>{ACV.erro=e.message}).finally(()=>{ACV.carr=false;rBeats()})}
 function baseBeats(){return ACV.itens||BEATS.map(b=>({id:b.id,nome:b.nome,bpm:b.bpm,tom:b.tom,data:b.data,collab:b.collab,local:b.id,audio:!!b.audio,stems:b.stems,locais:[{tipo:b.nuvem||'pc',lugar:b.lugar||b.origem||'',caminho:b.pasta}]}))}
@@ -1464,8 +1471,8 @@ function vBeats(){if(!ACV.itens&&!ACV.carr&&!ACV.erro)setTimeout(carregaAcervo);
   ACV.erro?`<span class="hint bad">${esc(ACV.erro)}</span>`:'',
   ...Object.entries(F).filter(([,v])=>v&&v.erro).map(([k,v])=>`<span class="hint bad">${esc(LOCN[k]||k)}: ${esc(v.erro)}</span>`),
   F.onece&&F.onece.conectado===false?`<span class="mu">1CE account not connected. <a href="#" onclick="go('conf');return false">Connect in Settings</a></span>`:''].filter(Boolean).join('');
- const comAu=base.filter(podeTocar).length;
- return `<div class="pad"><div class="wrap"><div class="thd"><div><span class="badge">your beats · read only</span><h1 class="big chrome">Beats</h1><p class="mu">${base.length} beats · ${comAu} with audio · ${ks.length} ${ks.length===1?'place':'places'}</p></div>
+ const comAu=base.filter(podeTocar).length,nb=base.filter(it=>!it.musica).length,ns=base.reduce((s,it)=>s+(it.musica?1:0)+(it.musicas||[]).length,0);
+ return `<div class="pad"><div class="wrap"><div class="thd"><div><span class="badge">your beats · read only</span><h1 class="big chrome">Beats</h1><p class="mu">${nb} beats${ns?` · ${ns} ${ns===1?'song':'songs'} with vocals`:''} · ${comAu} with audio · ${ks.length} ${ks.length===1?'place':'places'}</p></div>
   <button class="btn s" onclick="ajProvModal()">${ic('plus',14)} Add storage</button></div>
   <div class="mq" aria-hidden="true"><div class="mqi"><span>${MQ}</span><span>${MQ}</span></div></div>
   <div class="tbar xbar"><div class="chips">${chips}</div><input class="srch" placeholder="Search beat or BPM" aria-label="Search beats" value="${esc(BV.q)}" oninput="BV.q=this.value;BV.lim=60;rBeats()" id="bq"></div>
@@ -1475,12 +1482,20 @@ function postadoEm(b){const ps=S.posts.filter(p=>p.beat&&p.beat!=='—'&&b.nome.
 function tabBeats(l,base){if(!base.length)return ACV.carr||!ACV.itens?carrHTML('Loading your beats…'):`<p class="empty">No beats found yet. Add a beats folder in Settings or connect your 1CE account.</p>`;
  if(!l.length)return '<p class="empty">Nothing found.</p>';
  return `<div class="trh"><span>#</span><span></span><span>Name</span><span>BPM</span><span>Key</span><span>Where</span><span>Date</span><span>Posted</span><span></span></div>
- ${l.slice(0,BV.lim).map((it,i)=>{const id=tocId(it),au=podeTocar(it),on=PL.id===id,pl=on&&!A.paused,co=(it.collab||[]).join(' · '),lc=it.local&&it.audio;
-  return `<div class="trk ${on?'on':''} ${au?'':'semau'}" data-id="${esc(id)}"><span class="ix">${p2(i+1)}</span><button class="dplay ${pl?'pl':''}" ${au?'':'disabled'} title="${au?(pl?'Pause':'Play'):'No audio file yet'}" aria-label="${pl?'Pause':'Play'} ${esc(it.nome)}" onclick="tocarLista(this.closest('.trk').dataset.id)">${rdisc(id,on)}<i data-k="${pl?'p':'l'}">${ic(pl?'lpause':'lplay',14)}</i></button>
-  <span class="nm" title="${esc(it.nome)}"><b>${esc(it.nome)}</b>${co?`<small>${esc(co)}</small>`:''}</span><span>${it.bpm?`<i class="tg">${it.bpm} BPM</i>`:'<span class="mu2">—</span>'}</span><span>${it.tom?`<i class="tg">${esc(it.tom)}</i>`:'<span class="mu2">—</span>'}</span>
-  <span class="locs">${selos(it)}</span><span class="mu sm">${fdata(it.data)||'—'}</span><span>${postadoEm(it)}</span><span class="tact"><button class="ib" title="Change cover" aria-label="Change cover of ${esc(it.nome)}" onclick="abreCapas(this.closest('.trk').dataset.id)">${ic('img',15)}</button>${lc?`<button class="btn s" onclick="criarDoBeat('${it.local}')">Create video</button>`:''}${it.local?`<button class="btn s" onclick="exDoBeat('${it.local}')" title="Export this beat with FL Studio (1CE Desktop app)">Export</button>`:''}</span></div>`}).join('')}
+ ${l.slice(0,BV.lim).map((it,i)=>{const id=tocId(it),au=podeTocar(it),on=PL.id===id,pl=on&&!A.paused,co=(it.collab||[]).join(' · '),lc=it.local&&it.audio,ms=it.musicas||[],ab=ms.length&&BV.abre.has(it.id);
+  const sub=it.musica?`<small class="msong">Song with vocals${it.artista?' · '+esc(it.artista):''}</small>`:co?`<small>${esc(co)}</small>`:'';
+  const tog=ms.length?`<button class="lnk mtog" aria-expanded="${!!ab}" onclick="bvMus(this.closest('.trk').dataset.it)">${ic('mic',11)} ${ms.length} ${ms.length===1?'song':'songs'} ${ab?'▴':'▾'}</button>`:'';
+  return `<div class="trk ${on?'on':''} ${au?'':'semau'}" data-id="${esc(id)}" data-it="${esc(it.id)}"><span class="ix">${p2(i+1)}</span><button class="dplay ${pl?'pl':''}" ${au?'':'disabled'} title="${au?(pl?'Pause':'Play'):'No audio file yet'}" aria-label="${pl?'Pause':'Play'} ${esc(it.nome)}" onclick="tocarLista(this.closest('.trk').dataset.id)">${rdisc(id,on)}<i data-k="${pl?'p':'l'}">${ic(pl?'lpause':'lplay',14)}</i></button>
+  <span class="nm" title="${esc(it.nome)}"><b>${esc(it.nome)}</b>${sub}${tog}</span><span>${it.bpm?`<i class="tg">${it.bpm} BPM</i>`:'<span class="mu2">—</span>'}</span><span>${it.tom?`<i class="tg">${esc(it.tom)}</i>`:'<span class="mu2">—</span>'}</span>
+  <span class="locs">${selos(it)}</span><span class="mu sm">${fdata(it.data)||'—'}</span><span>${postadoEm(it)}</span><span class="tact"><button class="ib" title="Change cover" aria-label="Change cover of ${esc(it.nome)}" onclick="abreCapas(this.closest('.trk').dataset.id)">${ic('img',15)}</button>${lc?`<button class="btn s" onclick="criarDoBeat('${it.local}')">Create video</button>`:''}${it.local?`<button class="btn s" onclick="exDoBeat('${it.local}')" title="Export this beat with FL Studio (1CE Desktop app)">Export</button>`:''}</span></div>${ab?subMus(it):''}`}).join('')}
  ${l.length>BV.lim?`<div style="text-align:center;padding:12px"><button class="btn s" onclick="BV.lim+=60;rBeats()">Show more</button></div>`:''}`}
 function tocarLista(id){tocar(id,null,null,filaBeats())}
+// músicas com voz feitas no beat: linhas abaixo dele, tocam pelo mesmo player
+const muSubId=(it,k)=>'m:'+it.id+':'+k;
+function bvMus(itId){if(BV.abre.has(itId))BV.abre.delete(itId);else BV.abre.add(itId);rBeats()}
+function subMus(it){return (it.musicas||[]).map((m,k)=>{const id=muSubId(it,k),au=!!m.ouvir&&REMOTOS.has(id),on=PL.id===id,pl=on&&!A.paused;
+ return `<div class="trk sub ${on?'on':''} ${au?'':'semau'}" data-id="${esc(id)}"><span class="ix">${ic('mic',13)}</span><button class="dplay ${pl?'pl':''}" ${au?'':'disabled'} title="${au?(pl?'Pause':'Play'):'No audio file yet'}" aria-label="${pl?'Pause':'Play'} ${esc(m.nome)}" onclick="tocarLista(this.closest('.trk').dataset.id)">${rdisc(id,on)}<i data-k="${pl?'p':'l'}">${ic(pl?'lpause':'lplay',14)}</i></button>
+ <span class="nm" title="${esc(m.nome)}"><b>${esc(m.nome)}</b><small class="msong">Song with vocals${m.artista?' · '+esc(m.artista):''}</small></span><span><span class="mu2">—</span></span><span><span class="mu2">—</span></span><span class="locs">${(m.lugares||[m.lugar]).filter(Boolean).map(g=>`<i class="loc ${g==='1CE'?'on':g==='PC'?'':'sv'}">${esc(g==='PC'?'PC folder':g)}</i>`).join('')}</span><span></span><span></span><span></span></div>`}).join('')}
 // marca o que está tocando sem redesenhar as listas (evita piscar as capas)
 function marcaBeats(){const tocando=!A.paused;
  document.querySelectorAll('.trk[data-id]').forEach(r=>{const on=r.dataset.id===PL.id,pl=on&&tocando;r.classList.toggle('on',on);
@@ -1665,23 +1680,27 @@ function confirma(o){const m=$('#modal');
  if(o.fn)$('#cfy').onclick=()=>{m.classList.remove('on');o.fn()};
  m.classList.add('on');$('#cfn').focus()}
 const aviso=(t,msg)=>confirma({titulo:t,html:`<p class="hint bad" style="font-size:13.5px;margin-top:12px">${esc(msg)}</p>`,sem:'Got it'});
-function recarregaBeats(){return api('/api/beats').then(j=>{BEATS=(j.beats||[]).sort((a,b)=>String(b.data).localeCompare(String(a.data)));ACV.itens=null}).catch(()=>{})}
+function poeBeats(j){BEATS=(j.beats||[]).sort((a,b)=>String(b.data).localeCompare(String(a.data)));if(j.musicas_pendentes!=null)MU.pend=j.musicas_pendentes}
+function recarregaBeats(){return api('/api/beats').then(j=>{poeBeats(j);ACV.itens=null}).catch(()=>{})}
 // um som por vez: referência, mixer de stems e o player do Studio se pausam entre si
 function pausaRefs(ex){document.querySelectorAll('audio.rva').forEach(a=>{if(a!==ex&&!a.paused)a.pause()})}
 document.addEventListener('play',e=>{const a=e.target;if(!a||!a.classList||!a.classList.contains('rva'))return;pausaRefs(a);if(!A.paused)A.pause();mxPara()},true);
 A.addEventListener('play',()=>{pausaRefs();mxPara()});
 
 // ---------- revisão ----------
-const RV={aba:lsG('studio-rv-aba')==='stems'?'stems':'nomes',projetos:null,pcarr:false,perr:null,pid:lsG('studio-rv-pid')||'',d:null,pidD:null,carr:false,erro:null,
+const RV={aba:['stems','musicas'].includes(lsG('studio-rv-aba'))?lsG('studio-rv-aba'):'nomes',projetos:null,pcarr:false,perr:null,pid:lsG('studio-rv-pid')||'',d:null,pidD:null,carr:false,erro:null,
  filtro:'pend',q:'',sel:null,ed:{},op:lsJ('studio-rv-op',{samply:true,pc:false}),ocupado:false};
-function vRev(){return `<div class="cpad">${abaRev()}<div class="wrap">${RV.aba==='stems'?vStems():vNomes()}</div></div>`}
-function abaRev(){return `<div class="ctabs"><div class="seg" role="tablist" aria-label="Review">${[['nomes','type','Names'],['stems','layers','Stems']].map(([k,i,l])=>`<button role="tab" aria-selected="${RV.aba===k}" class="${RV.aba===k?'on':''}" onclick="rvAba('${k}')">${ic(i,14)} ${l}</button>`).join('')}</div></div>`}
+function vRev(){return `<div class="cpad">${abaRev()}<div class="wrap">${RV.aba==='stems'?vStems():RV.aba==='musicas'?vMus():vNomes()}</div></div>`}
+function abaRev(){const n=MU.d?MU.d.itens.length:MU.pend;
+ return `<div class="ctabs"><div class="seg" role="tablist" aria-label="Review">${[['nomes','type','Names'],['musicas','mic','Songs'],['stems','layers','Stems']].map(([k,i,l])=>`<button role="tab" aria-selected="${RV.aba===k}" class="${RV.aba===k?'on':''}" onclick="rvAba('${k}')">${ic(i,14)} ${l}${k==='musicas'&&n?` <small class="tcount">${n}</small>`:''}</button>`).join('')}</div></div>`}
 function rvAba(k){if(RV.aba===k)return;RV.aba=k;lsS('studio-rv-aba',k);render(true)}
+function abreMus(){RV.aba='musicas';lsS('studio-rv-aba','musicas');go('rev')}
 function rRev(){if(view!=='rev')return;const m=$('#main'),st=m.scrollTop;m.innerHTML=vRev();m.scrollTop=st;rvDepois()}
 function rAtual(){if(view==='rev')rRev();else if(view==='conf')rMig()}
 // carrega o que falta depois de desenhar; as marcas de "carregando" evitam pedir duas vezes
 function rvDepois(){
  if(!CONTAS){carregaContas().then(rAtual);return}
+ if(RV.aba==='musicas'){if(!MU.d&&!MU.carr&&!MU.erro)muCarrega();return}
  if(RV.aba==='nomes'){
   if(!provRev())return;
   if(!RV.projetos){if(!RV.pcarr&&!RV.perr)rvProjetos();return}
@@ -1696,8 +1715,8 @@ async function rvProjetos(){RV.pcarr=true;RV.perr=null;
  finally{RV.pcarr=false;rAtual()}}
 
 // ---------- revisão de nomes (provedor adicionado ↔ pastas do PC) ----------
-const NF=[['pend','To review',f=>f.situacao==='diferente'||f.situacao==='falta'],['sem_par','No match on PC',f=>f.situacao==='sem_par'],['igual','Same',f=>f.situacao==='igual'],['conferido','Checked',f=>f.situacao==='conferido'],['todos','All',()=>true]];
-const NS={diferente:{t:'Different name',d:'',c:'var(--ac2)'},falta:{t:'Missing info',d:'ing',c:'var(--warn)'},sem_par:{t:'No match on PC',d:'off',c:'var(--mu)'},igual:{t:'Same on both',d:'pub',c:'var(--ok)'},conferido:{t:'Checked',d:'pub',c:'var(--ok)'}};
+const NF=[['pend','To review',f=>f.situacao==='diferente'||f.situacao==='falta'||f.situacao==='pergunta'],['sem_par','No match on PC',f=>f.situacao==='sem_par'],['igual','Same',f=>f.situacao==='igual'],['conferido','Checked',f=>f.situacao==='conferido'],['musica','Songs',f=>f.situacao==='musica'],['todos','All',()=>true]];
+const NS={diferente:{t:'Different name',d:'',c:'var(--ac2)'},falta:{t:'Missing info',d:'ing',c:'var(--warn)'},pergunta:{t:'Song or beat?',d:'ing',c:'var(--warn)'},musica:{t:'Song with vocals',d:'off',c:'var(--ac2)'},sem_par:{t:'No match on PC',d:'off',c:'var(--mu)'},igual:{t:'Same on both',d:'pub',c:'var(--ok)'},conferido:{t:'Checked',d:'pub',c:'var(--ok)'}};
 function vNomes(){
  const PV=CONTAS?provRev():null,d=PV&&RV.d&&RV.pidD===RV.pid?RV.d:null,ps=PV?RV.projetos:null,pend=d?d.faixas.filter(NF[0][2]).length:0;
  const sel=ps&&ps.length?`<select onchange="rnPid(this.value)" aria-label="Project ${PV.d}">${ps.map(p=>`<option value="${esc(p.id)}" ${p.id===RV.pid?'selected':''}>${esc(p.nome)}</option>`).join('')}</select><button class="ib" title="Reload ${PV.d}" aria-label="Reload ${PV.d}" onclick="rnCarrega(true)" ${d?'':'disabled'}>${ic('refresh',15)}</button>`:'';
@@ -1718,7 +1737,7 @@ function rnFiltradas(){if(!RV.d)return [];const fn=(NF.find(x=>x[0]===RV.filtro)
 function rnChips(){const fs=RV.d?RV.d.faixas:[];return NF.map(([k,l,fn])=>`<button class="chip ${RV.filtro===k?'on':''}" onclick="RV.filtro='${k}';rnLista()">${l} <small>${fs.filter(fn).length}</small></button>`).join('')}
 function rnLinhas(){const l=rnFiltradas();
  if(!l.length)return `<p class="empty" style="padding:14px">${RV.q?'Nothing found.':RV.filtro==='pend'?'Nothing to review in this project.':'Nothing here.'}</p>`;
- return l.map(f=>{const s=NS[f.situacao]||NS.diferente;return `<button class="nrow ${f.fid===RV.sel?'on':''}" data-fid="${esc(f.fid)}" onclick="rnSel(this.dataset.fid)"><i class="sd ${s.d}"></i><span class="nx"><b>${esc(f.titulo)}</b><small>${f.local?'PC: '+esc(f.local.nome):'no match on PC'}</small></span><span class="nst">${s.t}</span></button>`}).join('')}
+ return l.map(f=>{const s=NS[f.situacao]||NS.diferente;return `<button class="nrow ${f.fid===RV.sel?'on':''}" data-fid="${esc(f.fid)}" onclick="rnSel(this.dataset.fid)"><i class="sd ${s.d}"></i><span class="nx"><b>${esc(f.titulo)}</b><small>${f.musica?(f.musica.base_nome?'song on '+esc(f.musica.base_nome):'song with vocals'):f.pergunta?'made on '+esc(f.pergunta.nome)+'?':f.local?'PC: '+esc(f.local.nome):'no match on PC'}</small></span><span class="nst">${s.t}</span></button>`}).join('')}
 function rnLista(){const e=$('#nlist');if(e)e.innerHTML=rnLinhas();const c=$('#nchips');if(c)c.innerHTML=rnChips()}
 function rnSel(fid){RV.sel=fid;document.querySelectorAll('.nrow').forEach(r=>r.classList.toggle('on',r.dataset.fid===fid));
  const e=$('#ndet');if(e){e.innerHTML=rnDetHTML();e.scrollTop=0;if(innerWidth<=1100)e.scrollIntoView({block:'start',behavior:'smooth'})}}
@@ -1743,8 +1762,28 @@ function rnHints(f){const h=[],O={titulo:'The title',bpm:'The BPM',tom:'The key'
  const tg=(RV.d&&RV.d.tags)||[];
  h.push(`<p class="hint">Signature: ${tg.length?esc(tg[0]):'none'} · <button class="lnk" onclick="go('conf')">change in Settings</button></p>`);
  return h.join('')}
+// faixa com voz no nome: primeiro a pergunta (música ou beat); música não é renomeada como beat
+function rnMusicaHTML(f,s){const q=f.pergunta,m=f.musica,dis=RV.ocupado?'disabled':'';
+ const top=`<div class="dtop"><span class="pill" style="color:${s.c}">${s.t}</span><button class="btn s gh" onclick="rnProx()">Next ${ic('next',13)}</button></div>
+ <h4>${esc(pvN().No)}</h4><div class="nnm">${esc(f.titulo)}</div><div class="mu sm">${esc(f.caminho||f.projeto||'')}${f.duracao?' · '+mmss(f.duracao):''}</div>
+ <audio class="rva" controls preload="none" src="/api/samply/ouvir?pid=${encodeURIComponent(RV.pid)}&amp;fid=${encodeURIComponent(f.fid)}"></audio>`;
+ if(m)return top+`<h4>Song with vocals</h4><p class="sm" style="margin:0">${m.base_nome?`Made on “${esc(m.base_nome)}”`:'No beat picked'}${m.artista?' · with '+esc(m.artista):''}.</p>
+ <p class="hint">A song keeps its own name, so it is not renamed like the beat.</p>
+ <div class="acts"><button class="btn" onclick="rnResp(null)" ${dis}>${ic('undo',14)} Undo</button><button class="btn gh" onclick="rvAba('musicas')">${ic('mic',14)} Open Songs</button></div>`;
+ return top+`<h4>Song or beat?</h4><p class="sm" style="margin:0">The name says it has vocals. It looks made on the PC beat “<b>${esc(q.nome)}</b>”.</p>
+ ${q.ouvir?`<audio class="rva" controls preload="none" src="${esc(q.ouvir)}"></audio>`:''}
+ <div class="acts"><button class="btn" onclick="rnResp('mesmo')" ${dis}><i class="sd pub"></i> Same beat</button><button class="btn" onclick="rnResp('musica')" ${dis}><i class="sd"></i> Song with vocals</button><button class="btn" onclick="rnResp('nada')" ${dis}><i class="sd off"></i> Not related</button></div>
+ <p class="hint">Same beat: renamed like the beat, as usual. Song with vocals: keeps its name and is linked to the beat. Not related: a different track.</p>`}
+async function rnResp(r){const f=rnF(RV.sel);if(!f||RV.ocupado)return;const q=f.pergunta,m=f.musica,fid=f.fid,nx=rnProxId(fid);
+ const base=r&&r!=='nada'?(q?'pc:'+q.id:m&&m.base||null):null;
+ RV.ocupado=true;const d=$('#ndet');if(d)d.innerHTML=rnDetHTML();
+ try{await api('/api/musicas/decidir',{chave:'samply:'+fid,r,base,nome:f.nome,artista:r==='musica'?(f.artista||null):null});
+  MU.d=null;ACV.itens=null;toast(r?(MR[r]||MR.nada).t+': saved':'Answer undone');if(r)rnSegue(fid,nx)}
+ catch(e){toast(e.message)}
+ finally{RV.ocupado=false;rnCarrega()}}
 function rnDetHTML(){const f=rnF(RV.sel);if(!f)return '<p class="empty">Pick a track from the list.</p>';
  const s=NS[f.situacao]||NS.diferente,L=f.local,nome=rnNome(f),cs=(f.candidatos||[]).slice();
+ if((f.situacao==='pergunta'&&f.pergunta)||(f.situacao==='musica'&&f.musica))return rnMusicaHTML(f,s);
  if(L&&!cs.some(c=>c.id===L.id))cs.unshift({id:L.id,nome:L.nome,score:null});
  const p=rnPode(f,limpaN(nome));
  return `<div class="dtop"><span class="pill" style="color:${s.c}">${s.t}</span><button class="btn s gh" onclick="rnProx()">Next ${ic('next',13)}</button></div>
@@ -1803,6 +1842,104 @@ async function rnCarrega(fresco){const pid=RV.pid;if(!pid)return;RV.carr=true;RV
  catch(e){if(RV.pid===pid)RV.erro=e.message}
  finally{if(RV.pid===pid){RV.carr=false;rRev()}}}
 
+// ---------- revisão de músicas (som com voz feito num beat) ----------
+const MU={d:null,carr:false,erro:null,sel:null,filtro:'pend',q:'',ed:{},base:{},ocupado:false,pend:0};
+const MR={mesmo:{t:'Same beat',d:'pub',c:'var(--ok)'},musica:{t:'Song with vocals',d:'',c:'var(--ac2)'},nada:{t:'Not related',d:'off',c:'var(--mu)'}};
+const MO={pcr:'PC folder',samply:'Samply',gd:'Google Drive','1ce':'1CE'};
+const muTipo=ch=>String(ch||'').split(':')[0];
+const muOnde=x=>x.tipo==='pc'?'PC folder “'+x.onde+'”':x.tipo==='samply'?'Samply · '+x.onde:x.tipo==='1ce'?'1CE library':'Google Drive';
+// renders respondidos juntos (o mesmo nome em WAV e MP3) aparecem como uma resposta só
+function muFeitas(){if(!MU.d)return [];const g=new Map();
+ for(const f of MU.d.feitas){const k=muTipo(f.chave)==='pcr'?'pcr|'+f.nome+'|'+f.quando:f.chave,x=g.get(k);if(x)x.extras.push(f.chave);else g.set(k,{...f,extras:[]})}
+ return [...g.values()]}
+const muTodas=()=>MU.d?(MU.filtro==='feitas'?muFeitas():MU.d.itens):[];
+function muLista(){const q=nrm(MU.q).trim();return muTodas().filter(x=>!q||nrm(x.nome+' '+(x.onde||'')+' '+(x.base_nome||'')+' '+(x.artista||'')).includes(q))}
+const muIt=ch=>muTodas().find(x=>x.chave===ch)||null;
+async function muCarrega(fresco){MU.carr=true;MU.erro=null;if(fresco){MU.d=null;rRev()}
+ try{MU.d=await api('/api/musicas');if(!muIt(MU.sel))MU.sel=(muLista()[0]||{}).chave||null}
+ catch(e){MU.erro=e.message}
+ finally{MU.carr=false;rRev()}}
+function vMus(){const d=MU.d;
+ const head=`<div class="thd"><div><span class="badge">Songs with vocals</span><h1 class="big chrome">Songs</h1><p class="mu">${d?`${d.itens.length} to answer · ${muFeitas().length} answered`:'A song someone sang on your beat is not the beat'}</p></div><div class="tbar"><button class="ib" title="Look again" aria-label="Look again" onclick="muCarrega(true)" ${MU.carr?'disabled':''}>${ic('refresh',15)}</button></div></div>`;
+ if(MU.erro)return head+erroHTML(MU.erro,'MU.erro=null;rRev()');
+ if(!d)return head+carrHTML('Looking for songs with vocals in your folders and storages… this can take a few seconds');
+ const er=Object.values(d.fontes||{}).filter(v=>v.erro).map(v=>`<p class="hint warn" style="margin:0 0 10px">${esc(v.erro)}</p>`).join('');
+ const sup=conectado('onece')&&d.suporte!==true?'<p class="hint" style="margin:0 0 12px">1CE keeps songs apart from beats only after its next update. Your answers are saved on this PC, and songs wait until then to go up.</p>':'';
+ return head+`<p class="mu sm" style="margin:0 0 12px">Some renders and files have vocals in them. Tell the app what each one is, so a song never becomes the audio of a beat.</p>`+er+sup+
+ `<div class="tbar xbar"><div class="chips" id="muchips">${muChips()}</div><input class="srch" placeholder="Search file or beat" value="${esc(MU.q)}" oninput="MU.q=this.value;muLinhasRe()" aria-label="Search file"></div>
+ <div class="rgrid"><div class="nlist" id="mulist">${muLinhas()}</div><div class="ndet card" id="mudet">${muDetHTML()}</div></div>
+ <datalist id="mubeats">${BEATS.filter(b=>!b.musica).map(b=>`<option value="${esc(b.nome)}"></option>`).join('')}</datalist>`}
+function muChips(){const d=MU.d;return [['pend','To answer',d?d.itens.length:0],['feitas','Answered',d?muFeitas().length:0]].map(([k,l,n])=>`<button class="chip ${MU.filtro===k?'on':''}" onclick="muFiltro('${k}')">${l} <small>${n}</small></button>`).join('')}
+function muFiltro(k){if(MU.filtro===k)return;MU.filtro=k;MU.sel=(muLista()[0]||{}).chave||null;muParte()}
+function muLinhas(){const l=muLista(),fe=MU.filtro==='feitas';
+ if(!l.length)return `<p class="empty" style="padding:14px">${MU.q?'Nothing found.':fe?'No answers yet.':'Nothing to answer. Every render and file looks clear.'}</p>`;
+ return l.map(x=>{const m=fe?MR[x.r]||MR.nada:null;
+  const sub=fe?(x.base_nome?'on '+x.base_nome:MO[muTipo(x.chave)]||''):muOnde(x);
+  return `<button class="nrow ${x.chave===MU.sel?'on':''}" data-ch="${esc(x.chave)}" onclick="muSel(this.dataset.ch)"><i class="sd ${m?m.d:'ing'}"></i><span class="nx"><b>${esc(x.nome)}</b><small>${esc(sub)}</small></span><span class="nst">${fe?m.t:x.principal?'Newest render':'Song or beat?'}</span></button>`}).join('')}
+function muLinhasRe(){const l=$('#mulist');if(l)l.innerHTML=muLinhas()}
+function muParte(){muLinhasRe();const c=$('#muchips');if(c)c.innerHTML=muChips();muDet()}
+function muDet(){const e=$('#mudet');if(e)e.innerHTML=muDetHTML()}
+function muSel(ch){MU.sel=ch;document.querySelectorAll('#mulist .nrow').forEach(r=>r.classList.toggle('on',r.dataset.ch===ch));
+ const e=$('#mudet');if(e){e.innerHTML=muDetHTML();e.scrollTop=0;if(innerWidth<=1100)e.scrollIntoView({block:'start',behavior:'smooth'})}}
+function muProx(){const l=muLista(),i=l.findIndex(x=>x.chave===MU.sel),n=i<0?l[0]:l[i+1];if(n)muSel(n.chave);else toast('End of list')}
+const muBase=x=>Object.prototype.hasOwnProperty.call(MU.base,x.chave)?MU.base[x.chave]:x.beat;
+function muBaseNome(v){const x=muIt(MU.sel);if(!x||!v)return;const b=BEATS.find(y=>y.nome===v)||BEATS.find(y=>nrm(y.nome)===nrm(v));
+ if(!b)return toast('Could not find this beat in the PC folders');
+ MU.base[x.chave]={chave:'pc:'+b.id,nome:b.nome,onde:b.lugar||b.origem||'PC',ouvir:b.audio&&!b.incerto?'/audio?id='+b.id:null};muDet()}
+function muSemBase(){const x=muIt(MU.sel);if(x){MU.base[x.chave]=null;muDet()}}
+function muArt(v){if(MU.sel)MU.ed[MU.sel]=v}
+function muDetHTML(){const x=muIt(MU.sel);if(!x)return `<p class="empty">${MU.filtro==='feitas'?'Pick an answer from the list.':'Pick a file from the list.'}</p>`;
+ if(MU.filtro==='feitas')return muFeitaHTML(x);
+ const pc=x.tipo==='pc',b=pc?x.beat:muBase(x),art=MU.ed[x.chave]??(x.artista||''),dis=MU.ocupado?'disabled':'';
+ const info=[muOnde(x),x.dur?mmss(x.dur):'',x.data?fdata(x.data):''].filter(Boolean).map(esc).join(' · ');
+ const beat=pc&&x.principal?`<p class="hint">This is the newest render in the folder, so today it would be the audio of the beat. If it is a song, the app uses the newest render without vocals instead.</p>`
+  :b?`<div class="nnm" style="font-size:13.5px">${esc(b.nome)} <small class="mu">${esc(b.onde||'')}</small></div>${b.ouvir?`<audio class="rva" controls preload="none" src="${esc(b.ouvir)}"></audio>`:'<p class="hint">No render to play for this beat.</p>'}`
+  :'<p class="hint">No beat found with this name. Pick one below if you know it.</p>';
+ const pick=pc?'':`<div class="cands" style="margin-top:8px">${b?`<button class="cand" onclick="muSemBase()">No beat</button>`:''}</div><input class="nbusca" list="mubeats" placeholder="Pick another beat on the PC" aria-label="Pick another beat on the PC" onchange="muBaseNome(this.value)">`;
+ const lab={mesmo:pc?'Version of the beat':'Same beat',musica:'Song with vocals',nada:'Not related'};
+ return `<div class="dtop"><span class="pill" style="color:var(--warn)">${x.principal?'Newest render':'Song or beat?'}</span><button class="btn s gh" onclick="muProx()">Next ${ic('next',13)}</button></div>
+ <h4>${pc?'Render on the PC':'File'}</h4><div class="nnm">${esc(x.nome)}</div><div class="mu sm">${info}</div>
+ ${x.outros&&x.outros.length?`<p class="hint">The same answer goes to ${x.outros.map(esc).join(', ')}.</p>`:''}
+ ${x.ouvir?`<audio class="rva" controls preload="none" src="${esc(x.ouvir)}"></audio>`:''}
+ <h4>${pc&&x.principal?'Beat':'Made on the beat'}</h4>${beat}${pick}
+ <h4>Artist</h4><input class="nnome" value="${esc(art)}" oninput="muArt(this.value)" maxlength="80" spellcheck="false" placeholder="Who sings (only for a song)" aria-label="Artist">
+ ${x.aviso?`<p class="hint warn">${esc(x.aviso)}</p>`:''}
+ <div class="acts">${x.opcoes.map(r=>`<button class="btn" onclick="muDecide('${r}')" ${dis}><i class="sd ${MR[r].d}"></i> ${lab[r]}</button>`).join('')}</div>
+ <p class="hint">${pc?'Version of the beat: the beat without vocals, or with only a tag.':'Same beat: this file is the beat.'} Song with vocals: someone sings on the beat. Not related: a different track.${x.remoto?' A song on 1CE changes there too, after you confirm.':''}</p>`}
+function muFeitaHTML(f){const m=MR[f.r]||MR.nada,t=muTipo(f.chave);
+ return `<div class="dtop"><span class="pill" style="color:${m.c}">${m.t}</span></div>
+ <h4>File</h4><div class="nnm">${esc(f.nome)}</div><div class="mu sm">${esc(MO[t]||'')}${f.quando?' · answered '+esc(fd(f.quando*1000)):''}</div>
+ ${f.r!=='nada'?`<h4>${f.r==='musica'?'Made on the beat':'Beat'}</h4><p class="sm" style="margin:0">${f.base_nome?esc(f.base_nome):t==='pcr'?'The beat of its PC folder':'No beat picked'}</p>`:''}
+ ${f.r==='musica'&&f.artista?`<h4>Artist</h4><p class="sm" style="margin:0">${esc(f.artista)}</p>`:''}
+ ${f.remoto?'<p class="hint">Changed on 1CE too: it is a song there.</p>':''}
+ <div class="acts"><button class="btn" onclick="muDesfaz()" ${MU.ocupado?'disabled':''}>${ic('undo',14)} Undo</button></div>
+ <p class="hint">Undo puts the file back in To answer${f.remoto?' and turns it back into a beat on 1CE':''}.</p>`}
+function muDecide(r){const x=muIt(MU.sel);if(!x||MU.ocupado||!x.opcoes.includes(r))return;
+ const b=x.tipo==='pc'?null:muBase(x),art=r==='musica'?limpaN(MU.ed[x.chave]??(x.artista||'')):'';
+ const body={chave:x.chave,r,base:b&&r!=='nada'?b.chave:null,artista:art||null,nome:x.nome,extras:x.extras||[]},bn=body.base?b.nome:null;
+ if(x.remoto&&r==='musica')return confirma({titulo:'Make it a song on 1CE?',ok:'Change on 1CE',
+  html:`<p class="mu" style="margin-top:12px"><b style="color:var(--tx)">${esc(x.nome)}</b></p><ul class="cfl"><li>On 1CE this item stops being a beat and becomes a song with vocals${bn?` made on “${esc(bn)}”`:''}${art?` with ${esc(art)}`:''}.</li><li>Songs are not sold on 1CE. If this item is published, 1CE refuses the change until you unpublish it.</li><li>No file is deleted. You can undo it in Answered.</li></ul>`,
+  fn:()=>muEnvia(body,true,bn)});
+ muEnvia(body,false,bn)}
+function muDesfaz(){const f=muIt(MU.sel);if(!f||MU.ocupado||MU.filtro!=='feitas')return;
+ const body={chave:f.chave,r:null,extras:f.extras||[]};
+ if(f.remoto)return confirma({titulo:'Turn it back into a beat on 1CE?',ok:'Change on 1CE',
+  html:`<p class="mu" style="margin-top:12px"><b style="color:var(--tx)">${esc(f.nome)}</b></p><ul class="cfl"><li>On 1CE this song becomes a beat again, without the base beat and the artist.</li><li>No file is deleted.</li></ul>`,
+  fn:()=>muEnvia(body,true)});
+ muEnvia(body,false)}
+// o que muda nas outras telas depois de uma resposta
+function muMudou(t){ACV.itens=null;AJ.mig.plano=null;if(t==='pcr'||t==='1ce')SM.fila=null;if(t==='pcr')recarregaBeats();if(t==='samply'){RV.d=null;RV.pidD=null}}
+async function muEnvia(body,conf,bn){const ch=body.chave,t=muTipo(ch);MU.ocupado=true;muDet();
+ try{const j=await api('/api/musicas/decidir',{...body,confirmar:conf});if(j.pendentes!=null)MU.pend=j.pendentes;muMudou(t);
+  if(!body.r){MU.ocupado=false;toast('Answer undone');await muCarrega();return}
+  const q=j.resposta||{},l=muLista(),i=l.findIndex(x=>x.chave===ch);
+  MU.sel=((l[i+1]||l[i-1])||{}).chave||null;
+  MU.d.itens=MU.d.itens.filter(x=>x.chave!==ch);
+  MU.d.feitas.unshift(...[ch,...(body.extras||[])].map(c=>({chave:c,r:body.r,nome:q.nome||body.nome,base:q.base||null,base_nome:bn||null,artista:q.artista||null,quando:q.quando||Math.floor(Date.now()/1000),remoto:!!q.remoto})));
+  delete MU.ed[ch];delete MU.base[ch];toast((MR[body.r]||MR.nada).t+': saved')}
+ catch(e){aviso('Could not save the answer',e.message)}
+ finally{MU.ocupado=false;rRev()}}
+
 // ---------- revisão de stems ----------
 const SM={fila:null,carr:false,erro:null,onece:false,ffmpeg:true,filtro:'pend',q:'',sel:lsG('studio-sm-sel'),refs:{},rcarr:{},refSel:{},jobs:{},pre:{}};
 const SF=[['pend','To check',b=>!b.voto],['ok','Right',b=>b.voto==='ok'],['no','Wrong',b=>b.voto==='no'],['todos','All',()=>true]];
@@ -1840,7 +1977,7 @@ function smDetHTML(){const b=smB(SM.sel);if(!b)return '<p class="empty">Pick a b
  <div class="sacao"><div class="votos" id="svotos" role="group" aria-label="Are the stems right?">${smVotosHTML(b)}</div><div class="senv" id="senvio">${smEnvioHTML(b)}</div></div></div>
  ${mxHTML()}</div>`}
 function sm1ce(b){if(!conectado('onece'))return '<span class="pill" style="color:var(--mu2)">1CE not connected</span>';
- if(!b.onece)return '<span class="pill" style="color:var(--mu)">Not on 1CE yet</span>';
+ if(!b.onece)return b.musica1ce?'<span class="pill" style="color:var(--mu)" title="1CE has a song with vocals with this name, not the beat">Only the song on 1CE</span>':'<span class="pill" style="color:var(--mu)">Not on 1CE yet</span>';
  return b.onece.stems?'<span class="pill" style="color:var(--ok)">On 1CE with stems</span>':'<span class="pill" style="color:var(--ac2)">On 1CE without stems</span>'}
 // certo e errado são as bolinhas verde e vermelha; clicar de novo na marcada desfaz
 function smVotosHTML(b){const v=b.voto;
@@ -1852,14 +1989,15 @@ const SM_UP=`${ic('upload',15)} Upload to 1CE with stems`;
 function smEnvioHTML(b){const j=SM.jobs[b.id];
  if(!conectado('onece'))return `<button class="btn pri" disabled>${SM_UP}</button><p class="hint"><button class="lnk" onclick="go('conf')">Connect your 1CE account in Settings</button> to upload.</p>`;
  if(j&&j.ativo)return `<div class="carr sm"><span class="spin"></span><span>${esc(j.fase||'Uploading')}…</span></div>`;
- const o=b.onece,semAudio=!o&&!b.audio;
- const porque=b.voto!=='ok'?'Mark the green dot to unlock.':semAudio?'The beat is not on 1CE and the folder has no WAV or MP3 render to create it.':'';
- const oq=o?(o.stems?'Replaces the stems of the beat already on 1CE.':'Adds the stems to the beat already on 1CE.'):'Creates the beat on 1CE with the PC render and the stems.';
- const msg=j&&j.erro?`<p class="hint bad">${esc(j.erro)}</p>`:j&&j.feito?`<p class="hint ok">Done: the stems are on the beat “${esc(j.feito.titulo||b.nome)}” on 1CE.</p>`:b.enviado?`<p class="hint">Uploaded from this app on ${fd(b.enviado.quando*1000)}.</p>`:'';
- return `<button class="btn pri" onclick="smEnvia()" ${porque?'disabled':''}>${SM_UP}</button>${msg||`<p class="hint">${porque||oq}</p>`}`}
-function smEnvia(){const b=smB(SM.sel);if(!b||b.voto!=='ok')return;const o=b.onece;
+ const o=b.onece,m=b.musica1ce,semAudio=!o&&!b.audio;
+ const porque=o&&o.stems?'This beat already has stems on 1CE.':b.voto!=='ok'?'Mark the green dot to unlock.':b.bloqueio?b.bloqueio:semAudio?'The beat is not on 1CE and the folder has no WAV or MP3 render to create it.':'';
+ const oq=o?'Adds the stems to the beat already on 1CE.':m?`1CE has only a song with vocals called “${esc(m.titulo||b.nome)}”. The app creates the beat with the PC render and the stems, and links the song to it.`:'Creates the beat on 1CE with the PC render and the stems.';
+ const fe=j&&j.feito,msg=j&&j.erro?`<p class="hint bad">${esc(j.erro)}</p>`:fe?`<p class="hint ok">Done: the stems are on the beat “${esc(fe.titulo||b.nome)}” on 1CE.${fe.musica?` The song “${esc(fe.musica)}” is linked to it.`:''}</p>${fe.aviso?`<p class="hint warn">${esc(fe.aviso)}</p>`:''}`:b.enviado?`<p class="hint">Uploaded from this app on ${fd(b.enviado.quando*1000)}.</p>`:'';
+ const ir=b.bloqueio&&!o?` <button class="lnk" onclick="rvAba('musicas')">Open Songs</button>`:'';
+ return `<button class="btn pri" onclick="smEnvia()" ${porque?'disabled':''}>${SM_UP}</button>${msg||`<p class="hint">${porque?esc(porque)+ir:oq}</p>`}`}
+function smEnvia(){const b=smB(SM.sel);if(!b||b.voto!=='ok'||(b.onece&&b.onece.stems)||(!b.onece&&b.bloqueio))return;const o=b.onece,m=b.musica1ce;
  confirma({titulo:'Upload the stems to 1CE?',ok:'Upload',
-  html:`<p class="mu" style="margin-top:12px"><b style="color:var(--tx)">${esc(b.nome)}</b></p><ul class="cfl"><li>The app zips the tracks and sends them to your 1CE library.</li>${o?`<li>The stems go to the beat “${esc(o.titulo||b.nome)}” that is already there${o.stems?' and replace the current stems':''}.</li>`:'<li>The beat is not on 1CE yet: the PC render is uploaded too and becomes a new beat.</li>'}<li>Nothing is deleted on the PC.</li></ul><p class="hint">This can take a few minutes, depending on the size.</p>`,
+  html:`<p class="mu" style="margin-top:12px"><b style="color:var(--tx)">${esc(b.nome)}</b></p><ul class="cfl"><li>The app zips the tracks and sends them to your 1CE library.</li>${o?`<li>The stems go to the beat “${esc(o.titulo||b.nome)}” that is already there.</li>`:`<li>The beat is not on 1CE yet: the PC render is uploaded too and becomes a new beat.</li>${m?`<li>The song with vocals “${esc(m.titulo||b.nome)}” already on 1CE is linked to the new beat. It does not get the stems.</li>`:''}`}<li>Nothing is deleted on the PC.</li></ul><p class="hint">This can take a few minutes, depending on the size.</p>`,
   fn:()=>smEnviaJa(b.id)})}
 async function smEnviaJa(bid){try{SM.jobs[bid]=await api(`/api/stems/${bid}/enviar`,{confirmar:true});smRefaz(bid);smPoll(bid,0)}catch(e){SM.jobs[bid]={ativo:false,erro:e.message};smRefaz(bid)}}
 function smRefaz(bid){const b=smB(bid);if(b&&SM.sel===bid&&view==='rev')smParte(b)}
@@ -2116,7 +2254,10 @@ async function ajPasta(i){const c=AJ.cfg;if(!c)return;const ps=c.pastas.map(p=>p
   await recarregaBeats();toast(i==null?'Folder added':'Folder removed');ajCfgRe();rMig()}catch(e){toast(e.message)}}
 
 // ---------- migrar do seu armazenamento para a 1CE ----------
-const MST={pronto:['Will migrate','var(--ac2)'],na1ce:['Already on 1CE','var(--ok)'],feito:['Migrated','var(--ok)'],formato:['Format not supported','var(--warn)'],sem_render:['No WAV or MP3 render','var(--mu)']};
+const MST={pronto:['Will migrate','var(--ac2)'],na1ce:['Already on 1CE','var(--ok)'],feito:['Migrated','var(--ok)'],formato:['Format not supported','var(--warn)'],sem_render:['No WAV or MP3 render','var(--mu)'],
+ pergunta:['Song or beat? Answer in Review › Songs','var(--warn)'],espera:['Song: waits for the 1CE update','var(--mu)'],acapella:['Acapella, not migrated','var(--mu)'],ignorado:['Not related, not migrated','var(--mu)']};
+// música com voz no plano: selo e o beat em que foi feita
+const migSong=i=>i.tipo==='musica'?` <i class="tg" style="color:var(--ac2);border-color:#a78bfa55">${ic('mic',10)} Song</i>${i.base_nome?` <span class="mu2 sm">on ${esc(i.base_nome)}</span>`:''}${i.artista?` <span class="mu2 sm">· ${esc(i.artista)}</span>`:''}`:'';
 const migNome=f=>f==='local'?'Local':SVC[f].n;
 const arqF=f=>f==='local'||!!(SVC[f]&&SVC[f].pasta);
 function ajMigHTML(){const M=AJ.mig,st=M.st;
@@ -2147,14 +2288,16 @@ function ajMigAcoes(falta){const M=AJ.mig,n=M.pids.length;
  const corpo=M.pcarr?carrHTML('Comparing with your 1CE library…'):M.perr?`<p class="hint bad">${esc(M.perr)}</p>`:M.plano?ajPlanoHTML():'';
  return `<div class="acts"><button class="btn s" onclick="ajMigPlano()" ${n&&!M.pcarr?'':'disabled'}>See what is missing</button>${n?'':`<span class="mu2 sm">${falta}</span>`}</div>${corpo}`}
 function ajMigFonte(f){const M=AJ.mig;if(M.fonte===f)return;Object.assign(M,{fonte:f,pids:null,plano:null,perr:null,pcarr:false,sel:new Set()});lsS('studio-mig-fonte',f);rMig();ajDepois()}
-const ajMigRot=n=>`${ic('upload',15)} Migrate ${n} ${n===1?'beat':'beats'}`;
+const migQtd=(nb,ns)=>[nb?nb+(nb===1?' beat':' beats'):'',ns?ns+(ns===1?' song':' songs'):''].filter(Boolean).join(' and ')||'0 beats';
+const ajMigRot=n=>{const M=AJ.mig,ns=M.plano?M.plano.itens.filter(i=>i.tipo==='musica'&&M.sel.has(i.fid)).length:0;return `${ic('upload',15)} Migrate ${migQtd(n-ns,ns)}`};
 function ajPlanoHTML(){const P=AJ.mig.plano,S_=AJ.mig.sel,loc=arqF(P.fonte),d=SVC[P.fonte]||{};
  const pills=`<div class="mres">${Object.entries(P.resumo).map(([k,n])=>`<span class="pill" style="color:${(MST[k]||MST.pronto)[1]}">${n} · ${(MST[k]||[k])[0]}</span>`).join('')}</div>`;
  if(!P.itens.length)return pills+`<p class="empty">${loc?'No beat with a render in these folders.':'These projects are empty.'}</p>`;
- const pr=P.itens.filter(i=>i.status==='pronto');
- return pills+`<div class="migt"><table><thead><tr><th style="width:38px"><input type="checkbox" id="ajall" aria-label="Select all" ${pr.length&&pr.every(i=>S_.has(i.fid))?'checked':''} ${pr.length?'':'disabled'} onchange="ajMigTodas(this.checked)"></th><th>${loc?'Beat':'Track'}</th><th>${loc?'Where':'Project'}</th>${loc?'':'<th>Length</th>'}<th>Status</th></tr></thead><tbody>
- ${P.itens.map(i=>{const m=MST[i.status]||MST.pronto;return `<tr><td>${i.status==='pronto'?`<input type="checkbox" class="ajck" data-fid="${esc(i.fid)}" ${S_.has(i.fid)?'checked':''} onchange="ajMigSel(this.dataset.fid,this.checked)" aria-label="Migrate ${esc(i.titulo)}">`:''}</td><td class="nm" title="${esc(i.caminho||i.nome)}">${esc(i.titulo)}</td><td class="mu">${esc(i.projeto)}</td>${loc?'':`<td class="mu">${i.duracao?mmss(i.duracao):'—'}</td>`}<td><span class="pill" style="color:${m[1]}">${m[0]}</span>${i.beat&&i.status!=='pronto'&&i.beat!==i.titulo?` <span class="mu2 sm">as ${esc(i.beat)}</span>`:''}</td></tr>`}).join('')}</tbody></table></div>
- <div class="acts"><button class="btn pri" id="ajmgo" onclick="ajMigra()" ${S_.size?'':'disabled'}>${ajMigRot(S_.size)}</button><span class="mu2 sm">${loc?(P.itens.some(i=>String(i.fid).startsWith('gd:'))?'Folders go up with their newest render and the folder name; picked files go up as they are, with the file name.':'Each beat is uploaded with the folder’s newest render and the folder name.'):`Each track becomes a new beat on 1CE with the name it has ${d.no}.`}</span></div>`}
+ const pr=P.itens.filter(i=>i.status==='pronto'),np=P.itens.filter(i=>i.status==='pergunta').length;
+ const ask=np?`<p class="hint warn">${np===1?'One file looks':np+' files look'} like a song with vocals. They stay out until you answer in <button class="lnk" onclick="abreMus()">Review › Songs</button>.</p>`:'';
+ return pills+ask+`<div class="migt"><table><thead><tr><th style="width:38px"><input type="checkbox" id="ajall" aria-label="Select all" ${pr.length&&pr.every(i=>S_.has(i.fid))?'checked':''} ${pr.length?'':'disabled'} onchange="ajMigTodas(this.checked)"></th><th>${loc?'Beat':'Track'}</th><th>${loc?'Where':'Project'}</th>${loc?'':'<th>Length</th>'}<th>Status</th></tr></thead><tbody>
+ ${P.itens.map(i=>{const m=MST[i.status]||MST.pronto;return `<tr><td>${i.status==='pronto'?`<input type="checkbox" class="ajck" data-fid="${esc(i.fid)}" ${S_.has(i.fid)?'checked':''} onchange="ajMigSel(this.dataset.fid,this.checked)" aria-label="Migrate ${esc(i.titulo)}">`:''}</td><td class="nm" title="${esc(i.caminho||i.nome)}">${esc(i.titulo)}${migSong(i)}</td><td class="mu">${esc(i.projeto)}</td>${loc?'':`<td class="mu">${i.duracao?mmss(i.duracao):'—'}</td>`}<td><span class="pill" style="color:${m[1]}">${m[0]}</span>${i.beat&&i.status!=='pronto'&&i.beat!==i.titulo?` <span class="mu2 sm">as ${esc(i.beat)}</span>`:''}</td></tr>`}).join('')}</tbody></table></div>
+ <div class="acts"><button class="btn pri" id="ajmgo" onclick="ajMigra()" ${S_.size?'':'disabled'}>${ajMigRot(S_.size)}</button><span class="mu2 sm">${loc?(P.itens.some(i=>String(i.fid).startsWith('gd:'))?'Folders go up with their newest render without vocals and the folder name; picked files go up as they are, with the file name.':'Each beat is uploaded with the folder’s newest render without vocals and the folder name.'):`Each track becomes a new beat on 1CE with the name it has ${d.no}.`}</span></div>`}
 function ajMigBtn(){const M=AJ.mig,b=$('#ajmgo');if(b){b.innerHTML=ajMigRot(M.sel.size);b.disabled=!M.sel.size}
  const a=$('#ajall');if(a&&M.plano){const pr=M.plano.itens.filter(i=>i.status==='pronto');a.checked=pr.length>0&&pr.every(i=>M.sel.has(i.fid))}}
 function ajMigSel(fid,on){if(on)AJ.mig.sel.add(fid);else AJ.mig.sel.delete(fid);ajMigBtn()}
@@ -2165,17 +2308,17 @@ async function ajMigPlano(){const M=AJ.mig,f=M.fonte;if(!M.pids||!M.pids.length)
  catch(e){if(M.fonte===f)M.perr=e.message}
  finally{if(M.fonte===f){M.pcarr=false;rMig()}}}
 function ajMigra(){const M=AJ.mig,P=M.plano;if(!P)return;const its=P.itens.filter(i=>i.status==='pronto'&&M.sel.has(i.fid));if(!its.length)return;
- const loc=arqF(P.fonte),d=SVC[P.fonte]||{},pj=[...new Set(its.map(i=>i.projeto))],n=its.length,ng=its.filter(i=>String(i.fid).startsWith('gd:')).length;
- confirma({titulo:`Migrate ${n} ${n===1?'beat':'beats'} to 1CE?`,ok:'Migrate',
-  html:`<p class="mu" style="margin-top:12px">${esc(migNome(P.fonte))}: ${pj.map(esc).join(', ')}.</p><ul class="cfl">${loc?(ng<n?'<li>The app reads the newest render in each folder and creates a new beat in your 1CE library with the folder name.</li>':'')+(ng?`<li>${ng===n?'Each':'Each picked'} Google Drive file becomes a new beat in your 1CE library with the file name.</li>`:'')+'<li>Nothing is deleted, moved or renamed '+(P.fonte==='drive'?'in your Google Drive':'on the PC')+'.</li>':`<li>The app downloads each track ${d.d} and creates a new beat in your 1CE library with the same name.</li><li>Nothing is deleted or renamed ${d.no}.</li>`}<li>You can stop halfway; what was already uploaded stays on 1CE.</li></ul>`,
+ const loc=arqF(P.fonte),d=SVC[P.fonte]||{},pj=[...new Set(its.map(i=>i.projeto))],n=its.length,ng=its.filter(i=>String(i.fid).startsWith('gd:')).length,ns=its.filter(i=>i.tipo==='musica').length;
+ confirma({titulo:`Migrate ${migQtd(n-ns,ns)} to 1CE?`,ok:'Migrate',
+  html:`<p class="mu" style="margin-top:12px">${esc(migNome(P.fonte))}: ${pj.map(esc).join(', ')}.</p><ul class="cfl">${ns?`<li>${ns===1?'The song':'The '+ns+' songs'} with vocals ${ns===1?'goes':'go'} up as ${ns===1?'a song':'songs'}, linked to the beat ${ns===1?'it was':'they were'} made on. Beats go first. Songs are not sold on 1CE.</li>`:''}${loc?(ng<n?'<li>The app reads the newest render without vocals in each folder and creates a new beat in your 1CE library with the folder name.</li>':'')+(ng?`<li>${ng===n?'Each':'Each picked'} Google Drive file becomes a new beat in your 1CE library with the file name.</li>`:'')+'<li>Nothing is deleted, moved or renamed '+(P.fonte==='drive'?'in your Google Drive':'on the PC')+'.</li>':`<li>The app downloads each track ${d.d} and creates a new beat in your 1CE library with the same name.</li><li>Nothing is deleted or renamed ${d.no}.</li>`}<li>You can stop halfway; what was already uploaded stays on 1CE.</li></ul>`,
   fn:async()=>{try{M.st=await api('/api/migrar',{fonte:P.fonte,itens:its.map(i=>({pid:i.pid,fid:i.fid})),confirmar:true});M.visto=false;rMig();ajMigPoll()}catch(e){aviso('Could not start the migration',e.message)}}})}
 function ajMigPoll(){const M=AJ.mig;if(M.poll)return;M.poll=true;let err=0;
  const t=async()=>{try{M.st=await api('/api/migrar/status');err=0}catch(e){err++}
   rMig();
   if(M.st&&M.st.ativo&&err<20)setTimeout(t,1500);else{M.poll=false;M.plano=null;SM.fila=null}};
  setTimeout(t,1200)}
-function ajMigProg(st){const its=Object.values(st.itens||{}),fe=(st.feitos||0)+(st.falhas||0),pc=st.total?Math.round(fe/st.total*100):0,errs=its.filter(i=>i.st==='erro');
- return `<div class="mprog"><div class="barra"><i style="width:${pc}%"></i></div><p><b>${st.ativo?(st.parando?'Stopping after this beat…':'Migrating…'):'Migration finished'}</b> <span class="mu">· ${st.feitos} of ${st.total} on 1CE${st.falhas?` · ${st.falhas} with errors`:''}</span></p>${st.ativo&&st.atual?`<p class="mu sm">Now: ${esc(st.atual)}</p>`:''}${st.motivo?`<p class="hint warn">${esc(st.motivo)}</p>`:''}${errs.length?`<ul class="cfl">${errs.slice(0,8).map(i=>`<li><b>${esc(i.titulo)}</b>: ${esc(i.erro||'failed')}</li>`).join('')}${errs.length>8?`<li>and ${errs.length-8} more</li>`:''}</ul>`:''}<div class="acts">${st.ativo?`<button class="btn s" onclick="ajMigPara()" ${st.parando?'disabled':''}>Stop</button>`:`<button class="btn s" onclick="AJ.mig.visto=true;rMig()">Close</button>`}</div></div>`}
+function ajMigProg(st){const its=Object.values(st.itens||{}),fe=(st.feitos||0)+(st.falhas||0),pc=st.total?Math.round(fe/st.total*100):0,errs=its.filter(i=>i.st==='erro'||i.aviso).map(i=>i.st==='erro'?i:{...i,erro:i.aviso}),lig=its.filter(i=>i.musica);
+ return `<div class="mprog"><div class="barra"><i style="width:${pc}%"></i></div><p><b>${st.ativo?(st.parando?'Stopping after this beat…':'Migrating…'):'Migration finished'}</b> <span class="mu">· ${st.feitos} of ${st.total} on 1CE${st.falhas?` · ${st.falhas} with errors`:''}</span></p>${st.ativo&&st.atual?`<p class="mu sm">Now: ${esc(st.atual)}</p>`:''}${st.motivo?`<p class="hint warn">${esc(st.motivo)}</p>`:''}${lig.length?`<p class="mu sm">Linked to its new beat on 1CE: ${lig.slice(0,6).map(i=>esc(i.musica)).join(', ')}${lig.length>6?` and ${lig.length-6} more`:''} (song with vocals already on 1CE with the same name).</p>`:''}${errs.length?`<ul class="cfl">${errs.slice(0,8).map(i=>`<li><b>${esc(i.titulo)}</b>: ${esc(i.erro||'failed')}</li>`).join('')}${errs.length>8?`<li>and ${errs.length-8} more</li>`:''}</ul>`:''}<div class="acts">${st.ativo?`<button class="btn s" onclick="ajMigPara()" ${st.parando?'disabled':''}>Stop</button>`:`<button class="btn s" onclick="AJ.mig.visto=true;rMig()">Close</button>`}</div></div>`}
 async function ajMigPara(){try{AJ.mig.st=await api('/api/migrar/parar',{});rMig()}catch(e){toast(e.message)}}
 
 // ---------- exportar (motor do 1CE Desktop) ----------
@@ -2533,7 +2676,7 @@ async function exSobeJa(ks){if(exOcup())return;let conta=EX.conta;if(conta==null
  finally{EX.subindo=false;EX.upBusy=false;EX.upCancel=false;if(falhas.length)EX.erro=falhas.join('\n');if(n)EX.msg=n===1?'1 beat in your 1CE library.':n+' beats in your 1CE library.';exPinta();rAjDesk()}}
 async function exCompacta(){try{await exInv('production_timer_set_queue_mode',{enabled:true});await exInv('production_timer_show');exAnuncia(true)}catch(e){EX.erro=exErr(e);exPinta()}}
 // depois de exportar, renomear ou entregar, a lista de beats do Studio lê as pastas de novo
-function exBeatsRe(){clearTimeout(exBeatsRe.t);exBeatsRe.t=setTimeout(()=>api('/api/beats?rescan=1').then(j=>{BEATS=(j.beats||[]).sort((a,b)=>String(b.data).localeCompare(String(a.data)));ACV.itens=null;if(view==='beats'||view==='cal'||view==='stats')render()}).catch(()=>{}),800)}
+function exBeatsRe(){clearTimeout(exBeatsRe.t);exBeatsRe.t=setTimeout(()=>api('/api/beats?rescan=1').then(j=>{poeBeats(j);ACV.itens=null;if(view==='beats'||view==='cal'||view==='stats')render()}).catch(()=>{}),800)}
 async function exCaminho(kind){if(!TAURI||exOcup()||EX.ajOcup)return;EX.ajOcup=true;EX.ajErr=null;EX.ajMsg=null;rAjDesk();
  try{const nm={mp3Folder:'MP3',stemsFolder:'Stems and WAV master',projectsFolder:'Projects'}[kind];
   const r=await exAbre(kind==='executable'?{title:'Choose FL Studio’s FL64.exe',multiple:false,filters:[{name:'FL Studio',extensions:['exe']}]}:{title:`Choose the folder for ${nm}`,directory:true,multiple:false});
@@ -2939,7 +3082,7 @@ addEventListener('hashchange',()=>{if(TAURI&&location.hash==='#timer'){try{histo
 render(true);dock();exInicia();
 api('/api/config').then(c=>{if(!AJ.cfg)AJ.cfg=c}).catch(()=>{});
 // as capas dos posts vêm do beat ligado a eles, então redesenha quando os beats chegam
-fetch('/api/beats').then(r=>r.json()).then(j=>{BEATS=(j.beats||[]).sort((a,b)=>String(b.data).localeCompare(String(a.data)));if(view==='beats'||view==='cal'||view==='stats')render();else if(view==='editor'&&C&&C.tool==='beat')rBList();else if(view==='conf')ajCfgRe()}).catch(()=>toast('Could not read the PC beats'));
+fetch('/api/beats').then(r=>r.json()).then(j=>{poeBeats(j);if(view==='rev'&&!MU.d)rRev();else if(view==='beats'||view==='cal'||view==='stats')render();else if(view==='editor'&&C&&C.tool==='beat')rBList();else if(view==='conf')ajCfgRe()}).catch(()=>toast('Could not read the PC beats'));
 </script>
 </body>
 </html>

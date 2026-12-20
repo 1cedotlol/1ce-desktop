@@ -15,11 +15,12 @@ LIMITE_STEMS = 250 * MB
 
 
 class ErroServico(Exception):
-    def __init__(self, msg, code=502, codigo=None, http=None):
+    def __init__(self, msg, code=502, codigo=None, http=None, dados=None):
         super().__init__(msg)
         self.code = code
         self.codigo = codigo  # o "code" que a API da 1CE manda no JSON de erro, quando manda
         self.http = http  # o status HTTP de verdade (code pode juntar 401 e 403)
+        self.dados = dados or {}  # o JSON do erro (ex.: trackType e id no track_type_mismatch)
 
 
 EXPIROU = "Your 1CE sign-in expired. Sign in again in Settings."
@@ -35,7 +36,16 @@ CODIGOS = {
     "google_drive_temporarily_unavailable": ("Google Drive is not answering right now. Try again in a minute.", 503),
     "google_drive_disconnect_retry": ("Google did not confirm the disconnection. Try again in a minute.", 503),
     "google_drive_flow_not_found": ("The Google Drive window expired. Start again.", 404),
+    # som com voz (contrato T167)
+    "invalid_track_type": ("1CE did not accept the type of this file (beat or song with vocals).", 400),
+    "invalid_song_fields": ("1CE did not accept the song details (base beat or artist name).", 400),
+    "base_beat_unavailable": ("The base beat is not in your 1CE library anymore (or is in the Trash). Choose another beat.", 400),
+    "base_is_song": ("A song with vocals cannot be the base of another song. Choose the beat.", 409),
+    "beat_has_songs": ("This beat already has songs with vocals linked to it, so it cannot become a song.", 409),
+    "track_type_mismatch": ("On 1CE this file has a different type (beat or song with vocals).", 409),
+    "song_publish_unavailable": ("This item is published or in a sale, so it cannot become a song with vocals.", 409),
 }
+TIPO_1CE = {"song": "a song with vocals", "beat": "a beat"}
 
 
 def _erro_http(e, servico):
@@ -48,17 +58,23 @@ def _erro_http(e, servico):
         j = json.loads(corpo or b"{}")
         codigo = j.get("code") if isinstance(j, dict) and isinstance(j.get("code"), str) else None
     except ValueError:
-        codigo = None
+        j, codigo = {}, None
+    j = j if isinstance(j, dict) else {}
+    if codigo == "track_type_mismatch" and j.get("trackType") in TIPO_1CE:
+        return ErroServico(f"On 1CE this file is already {TIPO_1CE[j['trackType']]}. Nothing was changed.",
+                           409, codigo, e.code, j)
     if codigo in CODIGOS:
         msg, code = CODIGOS[codigo]
-        return ErroServico(msg, code, codigo, e.code)
+        return ErroServico(msg, code, codigo, e.code, j)
     if e.code in (401, 403):
         return ErroServico(f"{servico} rejected the key. Check it in Settings.", 401, codigo, e.code)
     if e.code == 404:
         return ErroServico(f"{servico} could not find this item.", 404, codigo)
     if e.code == 429:
         return ErroServico(f"{servico} asked for a pause (too many requests). Try again in a few minutes.", 429, codigo)
-    return ErroServico(f"{servico} answered {e.code}: {corpo[:160].decode(errors='replace')}", 502, codigo)
+    if e.code == 409 and isinstance(j.get("error"), str):
+        return ErroServico(f"{servico}: {j['error'][:200]}", 409, codigo, 409, j)
+    return ErroServico(f"{servico} answered {e.code}: {corpo[:160].decode(errors='replace')}", 502, codigo, e.code, j)
 
 
 def _req(url, token=None, body=None, method=None, data=None, headers=None, raw=False, timeout=60, servico="service"):
@@ -231,17 +247,36 @@ def onece_testar(token):
 
 
 _itens = {"t": 0, "v": None}
+# A 1CE já sabe o que é "som com voz"? Só depois do deploy da fase 1. Antes disso, um trackType 'song'
+# seria ignorado e o arquivo viraria beat, então o app só envia músicas quando tem certeza.
+_suporte = {"v": None}
 
 
 def onece_beats(fresco=False):
     if fresco or not _itens["v"] or time.time() - _itens["t"] > 60:
         _itens["v"] = onece("/api/library/files/items").get("beats") or []
         _itens["t"] = time.time()
+        if _itens["v"]:
+            _suporte["v"] = "track_type" in _itens["v"][0]
     return _itens["v"]
 
 
 def onece_esquecer():
     _itens["v"] = None
+
+
+def onece_suporta_musica(fresco=False):
+    """True: a 1CE guarda músicas com voz. False: ainda não. None: não deu para saber (biblioteca vazia ou sem conexão)."""
+    if fresco or _suporte["v"] is None:
+        try:
+            onece_beats(fresco=fresco)
+        except ErroServico:
+            pass
+    return _suporte["v"]
+
+
+def tipo_1ce(item):
+    return "song" if (item or {}).get("track_type") == "song" else "beat"
 
 
 MIME = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".zip": "application/zip"}
@@ -260,20 +295,47 @@ def onece_enviar(tipo, nome, data):
     return fid
 
 
-def onece_criar_beat(titulo, audio_id, stems_id=None):
-    body = {"title": titulo, "audioFileId": audio_id}
-    if stems_id:
+def onece_criar_beat(titulo, audio_id, stems_id=None, tipo="beat", base=None, artista=None):
+    """Cria o item na biblioteca da 1CE. tipo 'song' = som com voz: nunca leva stems (decisão 4 da proposta)."""
+    body = {"title": titulo, "audioFileId": audio_id, "expectedTrackType": tipo}
+    if tipo == "song":
+        if stems_id:
+            raise ErroServico("A song with vocals does not take the beat's stems.", 400)
+        if onece_suporta_musica() is not True:
+            raise ErroServico("1CE is not ready for songs with vocals yet. The song waits for the 1CE update.", 409)
+        body["trackType"] = "song"
+        if base:
+            body["baseBeatId"] = base
+        if artista:
+            body["artistName"] = artista[:80]
+    elif stems_id:
         body["stemsFileId"] = stems_id
-    beat = onece("/api/library/files/beats", body)
-    if stems_id and beat.get("reused"):
-        onece(f"/api/library/projects/beat/{beat['id']}/stems-attach", {"stemsFileId": stems_id}, "POST")
+    item = onece("/api/library/files/beats", body)
+    if item.get("trackType"):
+        _suporte["v"] = True
+    if tipo == "song" and item.get("trackType") != "song":
+        # sem o trackType de volta não dá para garantir que virou música: melhor parar e avisar
+        onece_esquecer()
+        raise ErroServico("1CE did not confirm the song type. Check the item on 1CE before sending more songs.", 502)
+    if stems_id and item.get("reused"):
+        onece(f"/api/library/projects/beat/{item['id']}/stems-attach",
+              {"stemsFileId": stems_id, "expectedTrackType": "beat"}, "POST")
     onece_esquecer()
-    return beat
+    return item
 
 
 def onece_anexar_stems(beat_id, stems_id):
-    onece(f"/api/library/projects/beat/{beat_id}/stems-attach", {"stemsFileId": stems_id}, "POST")
+    onece(f"/api/library/projects/beat/{beat_id}/stems-attach", {"stemsFileId": stems_id, "expectedTrackType": "beat"}, "POST")
     onece_esquecer()
+
+
+def onece_editar(item_id, body):
+    """PATCH de um item da biblioteca (um grupo de campos por vez: tipo/base/artista ou stems)."""
+    if onece_suporta_musica() is not True:
+        raise ErroServico("1CE is not ready for songs with vocals yet. Try again after the 1CE update.", 409)
+    r = onece(f"/api/library/projects/beat/{quote(str(item_id))}", body, "PATCH")
+    onece_esquecer()
+    return (r or {}).get("project") or {}
 
 
 def abrir_audio(url, token=None, rng=None, servico="service"):
