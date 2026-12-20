@@ -193,6 +193,23 @@ def raizes():
     return rs
 
 
+def raizes_drive():
+    """Pastas escolhidas dentro do Google Drive (Google Drive para computador); veja gdrive.py."""
+    return [p for p in config().get("drive") or [] if os.path.isdir(p)]
+
+
+def _todas():
+    """Pastas lidas, sem repetir as que estão dentro de outra, com a pasta do Drive que contém cada uma."""
+    drive = raizes_drive()
+    todas, vistos = [], set()
+    for r in raizes() + drive:
+        if os.path.normcase(os.path.normpath(r)) not in vistos:
+            vistos.add(os.path.normcase(os.path.normpath(r)))
+            todas.append(r)
+    unicas = [r for r in todas if not any(o is not r and _dentro_de(r, o) and not _dentro_de(o, r) for o in todas)]
+    return unicas, drive
+
+
 def lugar(pasta):
     """Onde o beat está, em poucas palavras: a pasta do usuário (Desktop, Documents…) ou o disco."""
     if _dentro_de(pasta, HOME):
@@ -235,7 +252,8 @@ def _mp3s():
 def scan():
     out = {}
     mp3s = None
-    for root in raizes():
+    raizes_, drive = _todas()
+    for root in raizes_:
         origem = os.path.splitdrive(root)[0] or root
         for d, dirs, files in os.walk(root):
             todos = list(dirs)
@@ -254,14 +272,17 @@ def scan():
             bpm, key = parse_name(folder)
             collab = re.findall(r"@[\w.]+", folder)
             bid = bid_de(d)
+            nuvem = next((r for r in drive if _dentro_de(d, r)), None)
             fora = None
             if not renders:
                 if mp3s is None:
                     mp3s = _mp3s()
                 fora = mp3s.get(_chave(folder)) or mp3s.get(_chave(flp))
             out[bid] = {
-                "id": bid, "nome": folder, "pasta": d, "lugar": lugar(d),
-                "origem": "PC" if origem.upper() == "C:" else f"Drive {origem.upper()}",
+                "id": bid, "nome": folder, "pasta": d,
+                "lugar": (os.path.basename(nuvem.rstrip("\\/")) or "Google Drive") if nuvem else lugar(d),
+                "origem": "Google Drive" if nuvem else "PC" if origem.upper() == "C:" else f"Drive {origem.upper()}",
+                "nuvem": "drive" if nuvem else None,
                 "bpm": bpm, "tom": key, "collab": collab,
                 "data": time.strftime("%Y-%m-%d", time.localtime(mtime)),
                 "audio": os.path.join(d, renders[0]) if renders else fora,
@@ -287,7 +308,7 @@ def beats(force=False):
 
 def publico(b):
     """O que vai para o navegador (sem caminhos de stems)."""
-    x = {k: b.get(k) for k in ("id", "nome", "pasta", "lugar", "origem", "bpm", "tom", "collab", "data", "audio", "audios")}
+    x = {k: b.get(k) for k in ("id", "nome", "pasta", "lugar", "origem", "nuvem", "bpm", "tom", "collab", "data", "audio", "audios")}
     x["collab"] = [c for c in b["collab"] if c.lower() not in {t.lower() for t in tags()}]
     x["stems"] = bool(b.get("stems"))
     return x

@@ -1,11 +1,12 @@
 # Lista única da aba Beats: os beats reais do usuário em cada lugar onde estão.
-# Fixos: as pastas deste PC e a conta 1CE. Provedores (Samply e outros) entram quando o usuário conecta.
+# Fixos: as pastas deste PC e a conta 1CE. Provedores (Samply, Google Drive e outros) entram quando o usuário adiciona.
+# O Google Drive entra por pastas (Google Drive para computador) e/ou por arquivos escolhidos pela conta 1CE.
 # Um mesmo beat em vários lugares vira uma linha só, com um selo por lugar. Tudo aqui só lê.
 import os, time
 from urllib.parse import quote
 
 import biblioteca as bib
-import contas
+import contas, gdrive, gdrive_conta, sessao
 import servicos as sv
 
 AUDIO_TIPO = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".flac": "audio/flac", ".m4a": "audio/mp4",
@@ -45,12 +46,12 @@ def lista():
     def acha(chaves):
         return next((por_chave[k] for k in chaves if k and k in por_chave), None)
 
-    # 1. este PC (pastas de Ajustes e a pasta Projects do export)
+    # 1. este PC (pastas de Ajustes e a pasta Projects do export) e as pastas do Google Drive para computador
     pc = list(bib.beats().values())
     pc.sort(key=lambda b: b["data"], reverse=True)
     for b in pc:
         p = bib.publico(b)
-        loc = {"tipo": "pc", "lugar": b.get("lugar") or b["origem"], "caminho": b["pasta"], "id": b["id"]}
+        loc = {"tipo": b.get("nuvem") or "pc", "lugar": b.get("lugar") or b["origem"], "caminho": b["pasta"], "id": b["id"]}
         chaves = [bib.norm(b["nome"]), *[bib.norm(r) for r in b.get("renders") or []]]
         it = acha(chaves[:1])
         if it and it["local"]:
@@ -61,7 +62,36 @@ def lista():
             itens.append(it)
         junta(chaves, it)
         por_local[b["id"]] = it
-    fontes["pc"] = {"n": len(pc), "pastas": len(bib.raizes())}
+    na_nuvem = sum(1 for b in pc if b.get("nuvem") == "drive")
+    fontes["pc"] = {"n": len(pc) - na_nuvem, "pastas": len(bib.raizes())}
+    if gdrive.pastas():
+        fontes["drive"] = {"n": na_nuvem, "pastas": len(gdrive.pastas())} if bib.raizes_drive() else \
+            {"erro": "Your Google Drive folders are not reachable. Is Google Drive for desktop running and signed in?"}
+
+    # 1b. arquivos do Google Drive escolhidos pela conta 1CE (sem o app do Drive); ZIPs não viram beat
+    if sessao.ativa():
+        try:
+            if gdrive_conta.status()["conectado"]:
+                arqs = [a for a in gdrive_conta.arquivos() if a["audio"]]
+                for a in arqs:
+                    titulo = bib.sem_ext(a["nome"])
+                    chaves = [bib.norm(titulo)]
+                    ouvir = f"/api/acervo/ouvir?gd={quote(a['id'])}&n={quote(a['nome'])}"
+                    loc = {"tipo": "drive", "gd": a["id"], "nome": a["nome"]}
+                    it = acha(chaves)
+                    if it and not any(l.get("gd") for l in it["locais"]):
+                        it["locais"].append(loc)
+                        if not (it.get("local") and it.get("audio")):
+                            it.setdefault("ouvir_remoto", ouvir)
+                    elif not it:
+                        it = {**_novo("g-" + a["id"], titulo, _data(a["mod"]), ouvir), "audio": True, "stems": False,
+                              "locais": [loc]}
+                        itens.append(it)
+                    junta(chaves, it)
+                fd = fontes.get("drive") or {"n": 0}
+                fontes["drive"] = {**fd, "n": (fd.get("n") or 0) + len(arqs), "arquivos": len(arqs)}
+        except sv.ErroServico as e:
+            fontes["drive"] = {**(fontes.get("drive") or {}), "erro": f"Files picked through 1CE: {e}"}
 
     # 2. biblioteca da conta 1CE
     if contas.ler("onece"):
@@ -88,7 +118,7 @@ def lista():
     else:
         fontes["onece"] = {"conectado": False}
 
-    # 3. provedores conectados (hoje: Samply)
+    # 3. provedores com chave (hoje: Samply)
     if contas.ler("samply"):
         try:
             import nomes

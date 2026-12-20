@@ -1,5 +1,6 @@
-# Chaves de API do usuário (Samply e 1CE). Ficam cifradas com a conta do Windows (DPAPI):
-# o arquivo só abre neste PC, com este usuário. O navegador nunca recebe a chave de volta.
+# Chaves de API do usuário (Samply e 1CE) e a sessão do "Entrar com 1CE" (par de tokens do Desktop).
+# Ficam cifradas com a conta do Windows (DPAPI): o arquivo só abre neste PC, com este usuário.
+# O navegador nunca recebe chave nem token de volta.
 import base64, ctypes, os, threading, time
 from ctypes import wintypes
 
@@ -64,6 +65,23 @@ def salvar(servico, chave, info):
         d = ler_json(ARQ, {})
         d[servico] = {"blob": blob, "info": info, "quando": int(time.time())}
         gravar_json(ARQ, d)
+
+
+def info(servico):
+    reg = ler_json(ARQ, {}).get(servico) or {}
+    return reg.get("info") or {}
+
+
+def trocar(servico, chave):
+    """Troca só o segredo guardado (o par novo de tokens da sessão 1CE), mantendo info e data."""
+    blob = base64.b64encode(_dpapi(True, chave.encode("utf-8"))).decode()
+    with _lock:
+        d = ler_json(ARQ, {})
+        if servico not in d:
+            return False
+        d[servico]["blob"] = blob
+        gravar_json(ARQ, d)
+        return True
 
 
 def atualizar_info(servico, info):
