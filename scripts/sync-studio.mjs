@@ -1,17 +1,17 @@
 // Copies the 1CE Studio code (not its data) into src-tauri/studio so the installer ships it.
-// Source: STUDIO_SRC, else a sibling "1ce-studio" checkout. Without one, the committed
-// placeholder stays and the app keeps the classic screen.
+// Source: STUDIO_SRC, else the studio/ folder of this repo. The app opens straight into the
+// Studio, so a build without it stops here.
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const source = resolve(process.env.STUDIO_SRC || join(root, '..', '1ce-studio'));
+const source = resolve(process.env.STUDIO_SRC || join(root, 'studio'));
 const target = join(root, 'src-tauri', 'studio');
 
 if (!existsSync(join(source, 'server.py'))) {
-  console.log(`studio:sync skipped: no Studio at ${source}`);
-  process.exit(0);
+  console.error(`studio:sync failed: no Studio at ${source}`);
+  process.exit(1);
 }
 mkdirSync(target, { recursive: true });
 for (const name of readdirSync(target)) {

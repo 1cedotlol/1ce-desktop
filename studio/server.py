@@ -1,0 +1,434 @@
+# 1CE Studio local. Lê as pastas de beats escolhidas em Ajustes e a pasta Projects do export; posts e modelos ficam no navegador.
+# Fotos e vídeos enviados no editor ficam só neste PC, na pasta "midia". Chaves do Samply/1CE ficam
+# cifradas pelo Windows em "dados" e nunca voltam para o navegador.
+import hashlib, hmac, json, os, re, sys, mimetypes, urllib.parse, threading, time
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)  # roda com python -I, que não põe a pasta do script no caminho
+
+import biblioteca as bib
+import acervo, contas, migracao, nomes, stems
+import servicos as sv
+
+PORT = int(os.environ.get("STUDIO_PORT", "8795"))  # 8787 continua sendo a prévia do James
+STATIC = {".webp": "image/webp", ".png": "image/png", ".woff2": "font/woff2", ".ttf": "font/ttf"}
+MEDIA = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
+         ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4", ".webm": "video/webm"}
+MIDIA = os.environ.get("STUDIO_MIDIA") or os.path.join(HERE, "midia")
+# Quando o 1CE Desktop abre o Studio, ele passa uma senha só dele para saber que este servidor é o seu.
+TOKEN = os.environ.get("STUDIO_TOKEN", "")
+MAXUP = 2 * 1024 ** 3
+MAXJSON = 1024 * 1024
+HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
+ORIGENS = {f"http://{h}" for h in HOSTS}
+MIDIA_RE = re.compile(r"^/midia/([0-9a-f]{16}\.[a-z0-9]{2,4})$")
+STEMS_RE = re.compile(r"^/api/stems/([0-9a-f]{10})/(faixas|refs|enviar|voto|a/(\d{1,3}))$")
+CONTA_RE = re.compile(r"^/api/contas/(samply|onece)(/sair)?$")
+TAG_RE = re.compile(r"^@?[\w.]{2,40}$")
+
+
+def _config_publica():
+    c = bib.config()
+    auto = not c.get("tags")
+    return {"pastas": [{"caminho": p, "existe": os.path.isdir(p)} for p in c["pastas"]],
+            "tags": bib.tags(), "tags_auto": auto, "ffmpeg": bool(stems.FF)}
+
+
+def _salvar_config(body):
+    c = bib.config()
+    if "pastas" in body:
+        pastas, vistos = [], set()
+        for p in body["pastas"] or []:
+            p = os.path.normpath(str(p).strip().strip('"'))
+            if not os.path.isabs(p):
+                raise ValueError(f"Use the full folder path (e.g. D:\\beats): {p}")
+            if not os.path.isdir(p):
+                raise ValueError(f"Folder not found: {p}.")
+            if os.path.normcase(p) not in vistos:
+                vistos.add(os.path.normcase(p))
+                pastas.append(p)
+        c["pastas"] = pastas
+    if "tags" in body:
+        tags = []
+        for t in body["tags"] or []:
+            t = str(t).strip()
+            if not t:
+                continue
+            if not TAG_RE.match(t):
+                raise ValueError(f"Invalid tag: {t} (use something like @yourname).")
+            t = "@" + t.lstrip("@")
+            if t.lower() not in {x.lower() for x in tags}:
+                tags.append(t)
+        c["tags"] = tags
+    bib.salvar_config(c)
+    bib.beats(force=True)
+    return _config_publica()
+
+
+def _conectar(svc, body):
+    chave = str(body.get("chave") or "").strip()
+    if not chave or len(chave) > 4096 or any(ch.isspace() for ch in chave):
+        raise ValueError("Paste the whole key, with no spaces.")
+    try:
+        info = sv.samply_testar(chave) if svc == "samply" else sv.onece_testar(chave)
+    except sv.ErroServico as e:
+        if e.code == 401:
+            raise ValueError(f"{contas.SERVICOS[svc]} rejected this key. Check that you copied it right.")
+        raise
+    contas.salvar(svc, chave, info)
+    if svc == "onece":
+        sv.onece_esquecer()
+    return contas.resumo()
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body, ensure_ascii=False).encode()
+        elif isinstance(body, str):
+            body = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def host_ok(self):
+        if (self.headers.get("Host") or "").lower() in HOSTS:
+            return True
+        self.send(421, {"erro": "Open the app through localhost."})
+        return False
+
+    def corpo(self):
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = 0
+        if n > MAXJSON:
+            raise ValueError("Request too large.")
+        raw = self.rfile.read(n) if n > 0 else b""
+        try:
+            body = json.loads(raw or b"{}")
+        except ValueError:
+            raise ValueError("Invalid request.")
+        if not isinstance(body, dict):
+            raise ValueError("Invalid request.")
+        return body
+
+    def protegido(self, fn):
+        try:
+            return fn()
+        except sv.ErroServico as e:
+            return self.send(e.code if 400 <= e.code < 600 else 502, {"erro": str(e)})
+        except ValueError as e:
+            return self.send(400, {"erro": str(e)})
+        except (ConnectionError, BrokenPipeError):
+            return None
+        except Exception as e:
+            return self.send(500, {"erro": f"App error: {str(e)[:200]}"})
+
+    # ---------- GET ----------
+    def do_GET(self):
+        if not self.host_ok():
+            return
+        u = urllib.parse.urlparse(self.path)
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+        self.protegido(lambda: self.get(u.path, q))
+
+    def get(self, path, q):
+        if path == "/api/ping":
+            dado = (self.headers.get("X-Studio-Token") or "").encode()
+            return self.send(200, {"app": bool(TOKEN) and hmac.compare_digest(dado, TOKEN.encode())})
+        if path == "/":
+            with open(os.path.join(HERE, "index.html"), "rb") as f:
+                return self.send(200, f.read(), "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+        if path == "/1ce-logo.png":
+            with open(os.path.join(HERE, "1ce-logo.png"), "rb") as f:
+                return self.send(200, f.read(), "image/png")
+        if path.startswith("/static/"):
+            base = os.path.join(HERE, "static")
+            p = os.path.normpath(os.path.join(base, urllib.parse.unquote(path[8:])))
+            ext = os.path.splitext(p)[1].lower()
+            if p.startswith(base + os.sep) and ext in STATIC and os.path.isfile(p):
+                with open(p, "rb") as f:
+                    return self.send(200, f.read(), STATIC[ext], {"Cache-Control": "max-age=86400"})
+            return self.send(404, {"erro": "not found"})
+        m = MIDIA_RE.match(path)
+        if m:
+            p = os.path.join(MIDIA, m.group(1))
+            ext = os.path.splitext(p)[1]
+            if ext in MEDIA and os.path.isfile(p):
+                return self.stream(p, MEDIA[ext])
+            return self.send(404, {"erro": "not found"})
+        if path == "/audio":
+            b = bib.beats().get(q.get("id", ""))
+            if not b or not b["audio"] or not os.path.isfile(b["audio"]):
+                return self.send(404, {"erro": "no audio"})
+            return self.stream(b["audio"])
+        if path == "/api/beats":
+            return self.send(200, {"beats": [bib.publico(b) for b in bib.beats(q.get("rescan") == "1").values()]})
+        if path == "/api/acervo":
+            return self.send(200, acervo.lista())
+        if path == "/api/acervo/ouvir":
+            rng = self.headers.get("Range")
+            rng = rng if rng and re.fullmatch(r"bytes=\d*-\d*", rng) else None
+            if q.get("o"):
+                if not str(q["o"]).isdigit():
+                    raise ValueError("Invalid audio id.")
+                return self.repassa(sv.onece_audio_stream(int(q["o"]), rng), q.get("n"))
+            return self.repassa(sv.samply_audio_stream(q.get("pid", ""), q.get("fid", ""), rng), q.get("n"))
+        if path == "/api/contas":
+            return self.send(200, contas.resumo())
+        if path == "/api/config":
+            return self.send(200, _config_publica())
+        if path == "/api/samply/projetos":
+            return self.send(200, {"projetos": sv.samply_projetos()})
+        if path == "/api/nomes":
+            if q.get("fresco") == "1":
+                sv.samply_faixas(q.get("pid", ""), fresco=True)
+            return self.send(200, nomes.lista(q.get("pid", "")))
+        if path == "/api/nomes/sugestao":
+            return self.send(200, nomes.sugestao_para(q.get("nome", ""), q.get("local")))
+        if path == "/api/samply/ouvir":
+            url = sv.samply_link(q.get("pid", ""), q.get("fid", ""))
+            self.send_response(302)
+            self.send_header("Location", url)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            return self.end_headers()
+        if path == "/api/stems":
+            if q.get("rescan") == "1":
+                bib.beats(force=True)
+            return self.send(200, stems.fila())
+        if path == "/api/ref/onece":
+            return self.ranged(stems.ref_onece(int(q.get("f", "0"))), "audio/mpeg")
+        if path == "/api/migrar/status":
+            return self.send(200, migracao.status())
+        m = STEMS_RE.match(path)
+        if m:
+            bid, acao = m.group(1), m.group(2)
+            if acao == "faixas":
+                return self.send(200, stems.faixas_publico(bid))
+            if acao == "refs":
+                return self.send(200, {"refs": stems.refs(bid)})
+            if acao == "enviar":
+                return self.send(200, stems.JOBS.get(bid) or {"ativo": False})
+            if m.group(3):
+                fx = stems.faixas(bid)["faixas"]
+                i = int(m.group(3))
+                if i >= len(fx):
+                    return self.send(404, {"erro": "track not found"})
+                return self.ranged(fx[i]["mp3"], "audio/mpeg")
+        return self.send(404, {"erro": "not found"})
+
+    # ---------- POST ----------
+    def do_POST(self):
+        if not self.host_ok():
+            return
+        if self.headers.get("Origin") not in ORIGENS:
+            return self.send(403, {"erro": "origin not allowed"})
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/api/midia":
+            return self.midia()
+        self.protegido(lambda: self.post(path))
+
+    def post(self, path):
+        body = self.corpo()
+        m = CONTA_RE.match(path)
+        if m:
+            svc = m.group(1)
+            if m.group(2):
+                contas.remover(svc)
+                if svc == "onece":
+                    sv.onece_esquecer()
+                return self.send(200, contas.resumo())
+            return self.send(200, _conectar(svc, body))
+        if path == "/api/config":
+            return self.send(200, _salvar_config(body))
+        if path == "/api/nomes/aplicar":
+            r = nomes.aplicar(str(body.get("pid", "")), str(body.get("fid", "")), str(body.get("atual", "")),
+                              str(body.get("novo", "")), body.get("local") or None,
+                              bool(body.get("samply")), bool(body.get("pc")))
+            return self.send(200, r)
+        if path == "/api/nomes/marcar":
+            nomes.marcar(str(body["fid"]), bool(body.get("ok")), body.get("nome"),
+                         body.get("local") if "local" in body else None)
+            return self.send(200, {"ok": True})
+        if path == "/api/nomes/ligar":
+            nomes.ligar(str(body["fid"]), body.get("local") or "")
+            return self.send(200, {"ok": True})
+        if path == "/api/migrar/plano":
+            fonte = str(body.get("fonte") or "samply")
+            pids = [str(p) for p in body.get("pids") or []]
+            if not pids:
+                raise ValueError("Choose at least one folder." if fonte == "local" else "Choose at least one project.")
+            return self.send(200, migracao.plano(fonte, pids))
+        if path == "/api/migrar":
+            if body.get("confirmar") is not True:
+                raise ValueError("Confirm the migration first.")
+            itens = [{"pid": str(i.get("pid") or ""), "fid": str(i["fid"])} for i in body.get("itens") or []]
+            return self.send(200, migracao.iniciar(str(body.get("fonte") or "samply"), itens))
+        if path == "/api/migrar/parar":
+            return self.send(200, migracao.parar())
+        m = STEMS_RE.match(path)
+        if m and m.group(2) == "voto":
+            v = body.get("v")
+            return self.send(200, {"voto": stems.votar(m.group(1), v if v in ("ok", "no") else None)})
+        if m and m.group(2) == "enviar":
+            if body.get("confirmar") is not True:
+                raise ValueError("Confirm the upload first.")
+            return self.send(200, stems.enviar(m.group(1)))
+        return self.send(404, {"erro": "not found"})
+
+    def midia(self):
+        # recebe uma foto ou vídeo do editor e guarda com nome pelo conteúdo (o mesmo arquivo não duplica)
+        nome = urllib.parse.unquote(self.headers.get("X-Nome", ""))
+        ext = os.path.splitext(nome)[1].lower()
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            n = 0
+        if ext not in MEDIA or n <= 0 or n > MAXUP:
+            return self.send(400, {"erro": "file not accepted"})
+        os.makedirs(MIDIA, exist_ok=True)
+        h = hashlib.sha1()
+        tmp = os.path.join(MIDIA, f".envio-{threading.get_ident()}-{time.time_ns()}")
+        left = n
+        try:
+            with open(tmp, "wb") as f:
+                while left > 0:
+                    chunk = self.rfile.read(min(1 << 20, left))
+                    if not chunk:
+                        break
+                    h.update(chunk)
+                    f.write(chunk)
+                    left -= len(chunk)
+        except OSError:
+            left = -1
+        if left:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            return self.send(400, {"erro": "incomplete upload"})
+        name = h.hexdigest()[:16] + ext
+        dst = os.path.join(MIDIA, name)
+        if os.path.exists(dst):
+            os.remove(tmp)
+        else:
+            os.replace(tmp, dst)
+        self.send(200, {"url": "/midia/" + name})
+
+    # ---------- áudio ----------
+    def repassa(self, r, nome=None):
+        """Toca um áudio da 1CE ou de um provedor pela mesma origem do Studio (o player analisa o som)."""
+        with r:
+            self.send_response(r.status if r.status in (200, 206) else 200)
+            self.send_header("Content-Type", acervo.tipo_audio(nome, r.headers.get("Content-Type")))
+            for k in ("Content-Length", "Content-Range"):
+                if r.headers.get(k):
+                    self.send_header(k, r.headers[k])
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            while True:
+                bloco = r.read(256 * 1024)
+                if not bloco:
+                    break
+                self.wfile.write(bloco)
+
+    def ranged(self, body, ctype):
+        m = re.match(r"bytes=(\d*)-(\d*)", self.headers.get("Range") or "")
+        if not m or not (m[1] or m[2]):
+            return self.send(200, body, ctype, {"Accept-Ranges": "bytes", "Cache-Control": "no-store"})
+        n = len(body)
+        a = int(m[1]) if m[1] else max(0, n - int(m[2]))
+        z = min(int(m[2]), n - 1) if m[1] and m[2] else n - 1
+        if a > z:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{n}")
+            return self.end_headers()
+        self.send_response(206)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Range", f"bytes {a}-{z}/{n}")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(z - a + 1))
+        self.end_headers()
+        self.wfile.write(body[a:z + 1])
+
+    def stream(self, path, ctype=None):
+        size = os.path.getsize(path)
+        ctype = ctype or mimetypes.guess_type(path)[0] or "audio/mpeg"
+        rng = self.headers.get("Range")
+        start, end = 0, size - 1
+        if rng:
+            m = re.match(r"bytes=(\d*)-(\d*)", rng)
+            if m:
+                start = int(m.group(1) or 0)
+                end = min(int(m.group(2)), size - 1) if m.group(2) else end
+            if start > end:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.end_headers()
+                return
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        else:
+            self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        with open(path, "rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            try:
+                while left > 0:
+                    chunk = f.read(min(65536, left))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+            except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+                pass
+
+
+class Servidor(ThreadingHTTPServer):
+    daemon_threads = True
+    # no Windows, reaproveitar o endereço deixaria dois Studios ouvindo a mesma porta
+    allow_reuse_address = os.name != "nt"
+
+
+def _vigiar_app():
+    """Fecha o Studio junto com o 1CE Desktop que o abriu, mesmo se o app travar."""
+    try:
+        pid = int(os.environ.get("STUDIO_PARENT_PID") or 0)
+    except ValueError:
+        pid = 0
+    if not pid or os.name != "nt":
+        return
+    import ctypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = ctypes.c_void_p
+    k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    h = k32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+    if not h:
+        os._exit(0)
+
+    def esperar():
+        k32.WaitForSingleObject(h, 0xFFFFFFFF)
+        os._exit(0)
+
+    threading.Thread(target=esperar, daemon=True).start()
+
+
+if __name__ == "__main__":
+    _vigiar_app()
+    print(f"Painel em http://localhost:{PORT}", flush=True)
+    Servidor(("127.0.0.1", PORT), H).serve_forever()

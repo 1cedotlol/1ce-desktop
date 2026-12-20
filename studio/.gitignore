@@ -1,0 +1,5 @@
+﻿midia/
+dados/
+__pycache__/
+*.log
+*.err
