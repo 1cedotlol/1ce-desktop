@@ -24,6 +24,7 @@ _pend = {}  # state -> (verifier, expira)
 _pend_lock = threading.Lock()
 _lock = threading.Lock()  # uma renovação por vez: o token de renovação só vale uma vez
 ULTIMO = {"st": None, "msg": None, "quando": 0}  # o último login, para a tela acompanhar
+CANCELADO = "Sign-in was cancelled."
 
 MSG_TROCA = {
     "invalid_desktop_exchange": "1CE could not confirm this sign-in. Start again in the app.",
@@ -120,7 +121,7 @@ def callback(q):
     if not item or item[1] < time.time():
         return _falhou("This sign-in link expired or was already used. Start again in the app.")
     if q.get("error"):
-        return _falhou("Sign-in was cancelled.")
+        return _falhou(CANCELADO)
     code = str(q.get("code") or "")
     if not CODIGO.match(code):
         return _falhou("1CE sent an invalid sign-in code. Start again in the app.")
@@ -214,17 +215,19 @@ def sair():
 
 
 def pagina(ok, msg):
-    """Página que o navegador mostra depois do login (nada de token aqui)."""
+    """Página que o navegador mostra depois do login (nada de token aqui). Fecha sozinha no sucesso e no cancelar;
+    um erro fica aberto para ser lido. Se o navegador não deixar fechar, o texto pede para fechar a aba."""
     from html import escape
     titulo = "You're signed in" if ok else "Sign-in did not finish"
     corpo = "Go back to 1CE Desktop. You can close this tab." if ok else escape(msg or "Start again in the app.")
     cor = "#a78bfa" if ok else "#f87171"
+    fecha = "<script>setTimeout(function(){window.close()},1500)</script>" if ok or msg == CANCELADO else ""
     return f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><title>1CE Desktop</title>
 <body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#0a0a0b;color:#f4f4f5;font:16px/1.5 system-ui,Segoe UI,sans-serif">
 <main style="text-align:center;padding:32px;max-width:420px"><div style="font:800 13px/1 system-ui;letter-spacing:.2em;color:{cor}">1CE DESKTOP</div>
 <h1 style="font:800 34px/1.1 'Arial Narrow',system-ui;text-transform:uppercase;margin:14px 0 10px">{titulo}</h1>
-<p style="color:#a1a1aa;margin:0">{corpo}</p></main></body></html>"""
+<p style="color:#a1a1aa;margin:0">{corpo}</p></main>{fecha}</body></html>"""
 
 
 def url_ok(url):
