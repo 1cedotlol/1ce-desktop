@@ -341,6 +341,7 @@ fn show_window(app: &AppHandle, anchor: PhysicalPosition<f64>) -> Result<(), Str
         ))
         .map_err(|e| e.to_string())?;
     window.show().map_err(|e| e.to_string())?;
+    crate::task_overlay::keep_off_taskbar(&window);
     window.set_focus().map_err(|e| e.to_string())
 }
 
@@ -392,8 +393,8 @@ pub fn sync_tray(app: &AppHandle) -> Result<(), String> {
                         if session_running(app) {
                             let handle = app.clone();
                             app.dialog()
-                                .message("Uma gravação está em andamento. Sair do 1CE Desktop?")
-                                .title("Sair do 1CE Desktop")
+                                .message("A recording is in progress. Quit 1CE Desktop?")
+                                .title("Quit 1CE Desktop")
                                 .buttons(MessageDialogButtons::OkCancel)
                                 .show(move |confirmed| {
                                     if confirmed {
@@ -767,9 +768,9 @@ pub fn production_timer_open_history(app: AppHandle) -> Result<(), String> {
     let main = app
         .get_webview_window("main")
         .ok_or("Main window unavailable")?;
-    if crate::studio::showing(&app) {
-        // The history lives on the classic screen.
-        return crate::studio::open_classic(&app, Some("timer"));
+    if !crate::studio::showing(&app) {
+        // The Studio is still starting (or failed): it opens on the Timer tab once ready.
+        return crate::studio::open_view(&app, "timer");
     }
     main.show().map_err(|e| e.to_string())?;
     main.set_focus().map_err(|e| e.to_string())?;

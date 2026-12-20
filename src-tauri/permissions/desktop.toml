@@ -3,7 +3,7 @@
 # each get this set explicitly.
 [[permission]]
 identifier = "desktop-commands"
-description = "Every 1CE Desktop command: queue, export, delivery, upload, review, timer and Studio switching."
+description = "Every 1CE Desktop command: queue, export, delivery, upload, review, timer and Studio startup."
 commands.allow = [
   "get_app_status",
   "take_explorer_requests",
@@ -61,5 +61,4 @@ commands.allow = [
   "task_overlay_drag",
   "studio_status",
   "studio_open",
-  "classic_open",
 ]

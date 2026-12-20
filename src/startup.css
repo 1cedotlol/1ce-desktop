@@ -1,0 +1,23 @@
+@font-face { font-family: "1CE Condensed"; src: url("/fonts/BarlowCondensed-Bold-latin.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+
+html, body, #root { height: 100%; margin: 0; background: #0a0a0b; }
+.boot {
+  position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  background: radial-gradient(120% 60% at 50% 0%, #a78bfa1a, transparent 60%), #0a0a0b;
+  color: #a1a1a6; font: 500 13px/1.4 "InterLocal", Inter, system-ui, sans-serif; user-select: none;
+}
+.boot-logo { width: 68px; height: 68px; object-fit: contain; filter: drop-shadow(0 0 18px #a78bfa40); }
+.boot-name {
+  font: 700 22px/1 "1CE Condensed", "Arial Narrow", sans-serif; letter-spacing: .28em; text-transform: uppercase;
+  background: linear-gradient(180deg, #ffffff 0%, #d9d6e0 45%, #8f8a99 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.boot-status { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 10px; font-size: 12px; letter-spacing: .04em; color: #6e6a75; }
+.boot-bar { width: 132px; height: 3px; border-radius: 99px; background: #ffffff14; overflow: hidden; }
+.boot-bar i { display: block; width: 40%; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #a78bfa, #c4b5fd); box-shadow: 0 0 10px #a78bfa; animation: boot-run 1.1s ease-in-out infinite; }
+@keyframes boot-run { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
+.boot-error { max-width: 440px; margin-top: 12px; padding: 16px 18px; border: 1px solid #ffffff1f; border-radius: 16px; background: #111113; text-align: center; }
+.boot-error strong { display: block; color: #f5f3ff; font-size: 14px; margin-bottom: 6px; }
+.boot-error p { margin: 0 0 14px; color: #a1a1a6; font-size: 12.5px; overflow-wrap: anywhere; }
+.boot-error button { border: 0; border-radius: 999px; padding: 8px 18px; background: #a78bfa; color: #0a0a0b; font-family: inherit; font-size: 12.5px; font-weight: 700; line-height: 1; cursor: pointer; }
+.boot-error button:hover { background: #c4b5fd; }
+@media (prefers-reduced-motion: reduce) { .boot-bar i { animation: none; width: 100%; } }

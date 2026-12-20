@@ -1,7 +1,8 @@
-//! Runs the bundled 1CE Studio (a local Python server) and shows it in the main window.
-//! The Studio listens only on 127.0.0.1 and is the only remote origin with IPC access
-//! (see capabilities/studio.json). When Python or the Studio files are missing, the
-//! classic React screen stays in place and shows the reason.
+//! Runs the bundled 1CE Studio (a local Python server), which is the whole 1CE Desktop
+//! interface, and shows it in the main window. The Studio listens only on 127.0.0.1 and is
+//! the only remote origin with IPC access (see capabilities/studio.json). While it starts,
+//! the main window shows the bundled startup screen; when Python or the Studio files are
+//! missing, that screen shows the reason and a retry button.
 use serde::Serialize;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -22,7 +23,8 @@ struct Inner {
     child: Option<Child>,
     state: &'static str,
     error: Option<String>,
-    classic: Option<Url>,
+    /// Studio tab to open once it is ready (URL fragment such as "timer").
+    pending: Option<String>,
     token: String,
 }
 
@@ -59,16 +61,20 @@ pub fn showing(app: &AppHandle) -> bool {
         .is_some_and(|u| is_studio(&u))
 }
 
-/// Remembers the classic screen and starts the Studio in the background.
+/// Starts the Studio in the background; the startup screen waits for it.
 pub fn setup(app: &AppHandle) {
-    if let Some(main) = app.get_webview_window("main") {
-        if let Ok(url) = main.url() {
-            if let Ok(mut inner) = app.state::<StudioState>().0.lock() {
-                inner.classic = Some(url);
-            }
+    start(app, true);
+}
+
+/// The Studio address, with the tab asked for while it was starting.
+fn target(app: &AppHandle) -> Url {
+    let mut url = studio_url();
+    if let Ok(mut inner) = app.state::<StudioState>().0.lock() {
+        if let Some(view) = inner.pending.take() {
+            url.set_fragment(Some(&view));
         }
     }
-    start(app, true);
+    url
 }
 
 fn start(app: &AppHandle, navigate: bool) {
@@ -104,7 +110,7 @@ fn start(app: &AppHandle, navigate: bool) {
             };
             if status.state == "ready" && navigate {
                 if let Some(main) = handle.get_webview_window("main") {
-                    let _ = main.navigate(studio_url());
+                    let _ = main.navigate(target(&handle));
                 }
             }
             let _ = handle.emit_to("main", "studio-status", status);
@@ -119,10 +125,10 @@ fn launch(app: &AppHandle) -> Result<Child, String> {
         .join("studio");
     let server = dir.join("server.py");
     if !server.is_file() {
-        return Err("Os arquivos do Studio não vieram nesta instalação.".into());
+        return Err("The Studio files are missing from this install.".into());
     }
     let python = find_python().ok_or(
-        "Python 3 não foi encontrado neste PC. Instale o Python 3 (python.org) e abra o app de novo.",
+        "Python 3 was not found on this PC. Install Python 3 (python.org) and open the app again.",
     )?;
     let data = app
         .path()
@@ -141,7 +147,7 @@ fn launch(app: &AppHandle) -> Result<Child, String> {
         }
         if port_busy() {
             return Err(format!(
-                "A porta {PORT} já está em uso por outro programa. Feche o outro Studio e clique em Abrir Studio."
+                "Port {PORT} is already used by another program. Close the other Studio and try again."
             ));
         }
     }
@@ -170,7 +176,7 @@ fn launch(app: &AppHandle) -> Result<Child, String> {
     }
     let mut child = command
         .spawn()
-        .map_err(|e| format!("Não consegui abrir o Python do Studio: {e}"))?;
+        .map_err(|e| format!("Could not start the Studio’s Python: {e}"))?;
     let until = Instant::now() + READY_TIMEOUT;
     loop {
         if ping(&token) {
@@ -190,11 +196,11 @@ fn launch(app: &AppHandle) -> Result<Child, String> {
                 .rev()
                 .collect::<Vec<_>>()
                 .join(" · ");
-            return Err(format!("O Studio fechou ao abrir ({code}). {tail}").trim().to_string());
+            return Err(format!("The Studio closed while opening ({code}). {tail}").trim().to_string());
         }
         if Instant::now() > until {
             let _ = child.kill();
-            return Err("O Studio demorou demais para abrir.".into());
+            return Err("The Studio took too long to open.".into());
         }
         std::thread::sleep(Duration::from_millis(200));
     }
@@ -227,7 +233,7 @@ fn ping(token: &str) -> bool {
 
 fn new_token() -> Result<String, String> {
     let mut bytes = [0u8; 24];
-    getrandom::fill(&mut bytes).map_err(|_| "Não consegui criar a chave local do Studio.")?;
+    getrandom::fill(&mut bytes).map_err(|_| "Could not create the Studio’s local key.")?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
@@ -288,28 +294,21 @@ pub fn stop(app: &AppHandle) {
     }
 }
 
-/// Shows the classic screen; `section` opens one of its tabs (queue, timer, review, settings).
-pub fn open_classic(app: &AppHandle, section: Option<&str>) -> Result<(), String> {
+/// Shows the main window on a Studio tab ("timer"), starting the Studio when it is not running.
+pub fn open_view(app: &AppHandle, view: &str) -> Result<(), String> {
     let main = app
         .get_webview_window("main")
-        .ok_or("Janela principal indisponível")?;
-    let mut url = app
-        .state::<StudioState>()
-        .0
-        .lock()
-        .map_err(|e| e.to_string())?
-        .classic
-        .clone()
-        .ok_or("Tela clássica indisponível")?;
-    match section {
-        Some(section @ ("organize" | "timer" | "review" | "settings")) => {
-            url.set_query(Some(&format!("section={section}")))
-        }
-        _ => url.set_query(None),
-    }
-    main.navigate(url).map_err(|e| e.to_string())?;
+        .ok_or("Main window unavailable")?;
     let _ = main.show();
     let _ = main.set_focus();
+    if let Ok(mut inner) = app.state::<StudioState>().0.lock() {
+        inner.pending = Some(view.to_string());
+    }
+    if is_ready(app) {
+        main.navigate(target(app)).map_err(|e| e.to_string())?;
+    } else {
+        start(app, true);
+    }
     Ok(())
 }
 
@@ -345,15 +344,10 @@ pub async fn studio_open(app: AppHandle) -> Result<StudioStatus, String> {
     if is_ready(&app) {
         let main = app
             .get_webview_window("main")
-            .ok_or("Janela principal indisponível")?;
-        main.navigate(studio_url()).map_err(|e| e.to_string())?;
+            .ok_or("Main window unavailable")?;
+        main.navigate(target(&app)).map_err(|e| e.to_string())?;
     } else {
         start(&app, true);
     }
     studio_status(app)
-}
-
-#[tauri::command]
-pub fn classic_open(app: AppHandle, section: Option<String>) -> Result<(), String> {
-    open_classic(&app, section.as_deref())
 }

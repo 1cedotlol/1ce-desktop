@@ -167,8 +167,7 @@ pub fn run() {
             task_overlay::task_overlay_set_expanded,
             task_overlay::task_overlay_drag,
             studio::studio_status,
-            studio::studio_open,
-            studio::classic_open
+            studio::studio_open
         ])
         .build(tauri::generate_context!())
         .expect("failed to build 1CE Desktop")
