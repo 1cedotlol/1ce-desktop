@@ -735,7 +735,9 @@ $main.Show()
             ],
             &root,
             &AtomicBool::new(false),
-            Duration::from_secs(if normal_exit { 20 } else { 3 }),
+            // Room for two PowerShell starts while other tests load a slow
+            // CI runner; the script itself sleeps for 30 s.
+            Duration::from_secs(if normal_exit { 20 } else { 10 }),
         );
         if normal_exit {
             assert_eq!(result.unwrap(), 0);
