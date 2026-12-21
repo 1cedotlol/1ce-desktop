@@ -227,7 +227,7 @@ export function ProductionTimerPopover() {
         </>}>
           {queueActions.mode === 'upload'
             ? <button className="primary-button" type="button" title="Destination: 1CE Library (private)" disabled={queueBusy || (!queueActions.uploading && queueActions.connected && (!queueActions.upload || queueActions.queue !== JSON.stringify(folders)))} onClick={() => void emit(QUEUE_ACTION, { action: queueActions.uploading ? 'cancel' : queueActions.connected ? 'upload' : 'connect', queue: JSON.stringify(folders) })}>
-              <CloudUpload size={16} aria-hidden="true" /> {queueActions.uploading ? 'Cancel' : queueActions.connected ? 'Upload to 1CE' : 'Connect 1CE'}
+              <CloudUpload size={16} aria-hidden="true" /> {queueActions.uploading ? 'Cancel' : queueActions.connected ? 'Upload to 1CE' : 'Sign in with 1CE'}
             </button>
             : <button className="primary-button" type="button" disabled={queueBusy || (!queueActions.exporting && (!queueActions.export || queueActions.queue !== JSON.stringify(folders)))} onClick={() => void emit(QUEUE_ACTION, { action: queueActions.exporting ? 'cancel' : 'export', queue: JSON.stringify(folders) })}>
               <ArrowDownToLine size={16} aria-hidden="true" /> {queueActions.exporting ? 'Cancel' : 'Export'}

@@ -12,6 +12,7 @@ commands.allow = [
   "desktop_upload_account",
   "disconnect_desktop_upload",
   "upload_private_beat",
+  "upload_signed_in_beat",
   "scan_beat_folders",
   "inspect_review_beat",
   "preview_review_key",

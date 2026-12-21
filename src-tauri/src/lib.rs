@@ -122,6 +122,7 @@ pub fn run() {
             desktop_upload::desktop_upload_account,
             desktop_upload::disconnect_desktop_upload,
             desktop_upload::upload_private_beat,
+            desktop_upload::upload_signed_in_beat,
             scanner::scan_beat_folders,
             beat_review::inspect_review_beat,
             beat_review::preview_review_key,

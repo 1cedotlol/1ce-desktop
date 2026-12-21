@@ -530,7 +530,7 @@ fn job_id_shape(value: &str) -> bool {
     (1..=64).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
-fn access_shape(value: &str) -> bool {
+pub(crate) fn access_shape(value: &str) -> bool {
     value.strip_prefix("dsk_a_").is_some_and(|rest| {
         (20..=200).contains(&rest.len())
             && rest
@@ -540,7 +540,7 @@ fn access_shape(value: &str) -> bool {
 }
 
 /// The 1CE API the Studio talks to: https, or http on this PC for tests.
-fn valid_api(value: &str) -> Option<String> {
+pub(crate) fn valid_api(value: &str) -> Option<String> {
     let url = reqwest::Url::parse(value).ok()?;
     let host = url.host_str()?;
     let allowed = match url.scheme() {
