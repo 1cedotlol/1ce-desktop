@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # roda com python -I, que não põe a pasta do script no caminho
 
 import biblioteca as bib
-import acervo, contas, gdrive, gdrive_conta, migracao, musica, nomes, sessao, stems
+import acervo, contas, gdrive, gdrive_conta, migracao, musica, nomes, pitch, sessao, stems
 import servicos as sv
 
 PORT = int(os.environ.get("STUDIO_PORT", "8795"))  # 8787 continua sendo a prévia do James
@@ -26,6 +26,7 @@ MIDIA_RE = re.compile(r"^/midia/([0-9a-f]{16}\.[a-z0-9]{2,4})$")
 STEMS_RE = re.compile(r"^/api/stems/([0-9a-f]{10})/(faixas|refs|enviar|voto|a/(\d{1,3}))$")
 CONTA_RE = re.compile(r"^/api/contas/(samply|onece|drive)(/sair)?$")
 TAG_RE = re.compile(r"^@?[\w.]{2,40}$")
+PITCH_RE = re.compile(r"^/api/pitch/(contato|arquivar|modelos|link|abrir|envio)$")
 
 
 def _config_publica():
@@ -92,6 +93,7 @@ def _conectar(svc, body):
     contas.salvar(svc, chave, info)
     if svc == "onece":
         sv.onece_esquecer()
+        pitch.esquecer()
     return _contas()
 
 
@@ -280,6 +282,12 @@ class H(BaseHTTPRequestHandler):
             return self.ranged(stems.ref_onece(int(q.get("f", "0"))), "audio/mpeg")
         if path == "/api/migrar/status":
             return self.send(200, migracao.status())
+        if path == "/api/pitch":
+            return self.send(200, pitch.estado())
+        if path == "/api/pitch/itens":
+            return self.send(200, pitch.itens(q.get("fresco") == "1"))
+        if path == "/api/pitch/aberturas":
+            return self.send(200, pitch.aberturas(q.get("fresco") == "1"))
         m = STEMS_RE.match(path)
         if m:
             bid, acao = m.group(1), m.group(2)
@@ -328,6 +336,7 @@ class H(BaseHTTPRequestHandler):
                     contas.remover(svc)
                 if svc == "onece":
                     sv.onece_esquecer()
+                    pitch.esquecer()
                     gdrive_conta.esquecer_cache()
                 return self.send(200, _contas())
             return self.send(200, _conectar(svc, body))
@@ -386,6 +395,12 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, migracao.iniciar(str(body.get("fonte") or "samply"), itens))
         if path == "/api/migrar/parar":
             return self.send(200, migracao.parar())
+        m = PITCH_RE.match(path)
+        if m:
+            # Pitch: contatos de DM e links da 1CE (pitch.py); o app não manda nada no Instagram sozinho
+            fn = {"contato": pitch.salvar_contato, "arquivar": pitch.arquivar, "modelos": pitch.modelos,
+                  "link": pitch.criar_link, "abrir": pitch.abrir, "envio": pitch.marcar}[m.group(1)]
+            return self.send(200, fn(body))
         m = STEMS_RE.match(path)
         if m and m.group(2) == "voto":
             v = body.get("v")
