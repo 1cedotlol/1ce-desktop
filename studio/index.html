@@ -703,6 +703,40 @@ html.pdrag,html.pdrag *{user-select:none!important;cursor:grabbing!important}
 .tmform input,.tmform select{text-transform:none;letter-spacing:0;font-size:14px;color:var(--tx);font-weight:400}
 @media(max-width:1100px){.tmtop{grid-template-columns:1fr}.tmadd{grid-template-columns:1fr 1fr}.tmk b{font-size:32px}}
 @media(prefers-reduced-motion:reduce){.tmld.run{animation:none}}
+/* Pitch: contatos de DM e links da 1CE */
+.tmform textarea{text-transform:none;letter-spacing:0;font-size:14px;color:var(--tx);font-weight:400}
+.ptbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.ptbar input{flex:1;min-width:180px}
+.ptgrid{display:grid;grid-template-columns:minmax(300px,1fr) minmax(0,1.35fr);gap:14px;align-items:start}
+.ptrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--ln);border-radius:12px;padding:10px 8px;color:inherit}
+.ptrow:hover{background:#ffffff06}
+.ptrow.on{background:#a78bfa14}
+.ptrow .tx,.ptit .tx{flex:1;min-width:0}
+.ptrow .tx b,.ptit .tx b{display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ptrow .tx span,.ptit .tx span{display:block;color:var(--mu);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ptav{flex:none;width:36px;height:36px;border-radius:999px;display:grid;place-items:center;font:800 13px/1 var(--cond);background:linear-gradient(135deg,#a78bfa38,#e1306c30);border:1px solid var(--ln2);color:var(--tx)}
+.ptav.lg{width:54px;height:54px;font-size:19px}
+.ptk{flex:none;width:30px;height:30px;border-radius:10px;display:grid;place-items:center;background:#ffffff08;color:var(--ac)}
+.pthd{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.pthd h2{font:800 28px/1 var(--cond);text-transform:uppercase;margin:0;overflow-wrap:anywhere}
+.pthd .acts{margin:0 0 0 auto}
+.ptsec{margin-top:20px}
+.ptsec h4{font:700 11px/1 Inter,system-ui;letter-spacing:.1em;text-transform:uppercase;color:var(--mu);margin:0 0 10px}
+.ptsh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.ptsh h4{margin:0}
+.ptst{display:flex;gap:6px;flex-wrap:wrap}
+.ptst .chip{padding:5px 12px;font-size:12.5px}
+.ptil{max-height:300px;overflow:auto;border:1px solid var(--ln2);border-radius:14px;padding:4px;margin:10px 0 14px}
+.ptit{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:10px;padding:8px 10px;color:inherit;cursor:pointer}
+.ptit:hover{background:#ffffff08}
+.ptit.on{background:#a78bfa1f;box-shadow:inset 0 0 0 1.5px #a78bfa66}
+.pttag{flex:none;font:700 9.5px/1 Inter,system-ui;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:4px 7px;background:#ffffff0d;color:var(--mu);white-space:nowrap}
+.pttag.ok{color:var(--ok);background:#86efac14}
+.pttag.ac{color:var(--ac);background:#a78bfa1a}
+.ptchk{display:flex;align-items:center;gap:10px;margin-top:16px;font-size:13.5px;cursor:pointer}
+.ptvz{padding:6px 2px}
+.ptvz p{margin:0 0 14px}
+@media(max-width:1100px){.ptgrid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -713,6 +747,7 @@ html.pdrag,html.pdrag *{user-select:none!important;cursor:grabbing!important}
   <button class="nav" data-v="cal" onclick="go('cal')"><span id="ic-cal"></span>Content</button>
   <button class="nav" data-v="editor" onclick="if(view!=='editor')novoPost()"><span id="ic-plus"></span>New post</button>
   <button class="nav" data-v="beats" onclick="go('beats')"><span id="ic-beats"></span>Beats</button>
+  <button class="nav" data-v="pitch" onclick="go('pitch')"><span id="ic-pitch"></span>Pitch</button>
   <button class="nav" data-v="rev" onclick="go('rev')"><span id="ic-rev"></span>Review</button>
   <button class="nav" data-v="exp" onclick="go('exp')"><span id="ic-exp"></span>Export</button>
   <button class="nav" data-v="tim" onclick="go('tim')"><span id="ic-tim"></span>Timer</button>
@@ -781,7 +816,8 @@ const I={
  folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
  refresh:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
  exp:'<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 11l5 5 5-5"/><path d="M12 4v12"/>',
- tim:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M10 2h4"/>'
+ tim:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M10 2h4"/>',
+ pitch:'<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="m16 8-8.5 3.5 3.5 1.5 1.5 3.5z"/>'
 };
 const ic=(n,s=18)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;
 const NET={yt:{n:'YouTube',c:'var(--yt)'},ig:{n:'Instagram',c:'var(--ig)'},tt:{n:'TikTok',c:'var(--tt)'}};
@@ -850,7 +886,7 @@ const findP=id=>S.posts.find(p=>p.id===id);
 let BEATS=[],view='cal';
 const K={modo:'mes',ref:null,sel:null};
 let C=null;
-const VIEWS={cal:vCal,beats:vBeats,stats:vStats,editor:vEditor,rev:vRev,conf:vConf,exp:vExp,tim:vTim};
+const VIEWS={cal:vCal,beats:vBeats,stats:vStats,editor:vEditor,rev:vRev,conf:vConf,exp:vExp,tim:vTim,pitch:vPitch};
 function go(v){view=v;K.sel=null;render(true)}
 function render(top){
  const m=$('#main'),st=m.scrollTop;
@@ -862,7 +898,7 @@ function render(top){
  m.scrollTop=top?0:st;
  // o mixer de stems só toca com a aba Stems aberta
  if(view!=='rev'||RV.aba!=='stems')mxPara();
- if(view==='rev')rvDepois();else if(view==='conf')ajDepois();else if(view==='exp')exDepois();else if(view==='tim')tmDepois();
+ if(view==='rev')rvDepois();else if(view==='conf')ajDepois();else if(view==='exp')exDepois();else if(view==='tim')tmDepois();else if(view==='pitch')ptDepois();
  // o editor esconde o player; se outro beat estiver tocando, pausa para não ficar som sem controle
  if(view==='editor'){if(!A.paused&&!(C&&C.beat&&PL.id===C.beat.id))A.pause();rEd()}
  drawer();prog();
@@ -3065,8 +3101,230 @@ function tmApaga(i){const s=TM.lst[i];if(!s||TM.ocup)return;
  confirma({titulo:'Delete this record?',ok:'Delete',fn:()=>tmAcao('production_timer_delete',{id:s.id}).then(ok=>{if(ok)toast('Record deleted')}),
   html:`<p class="mu" style="margin-top:12px">${esc(tmNome(s.kind))} · ${tmDur(s.activeSeconds)} on ${esc(fdata(s.localDate))}${s.note?' · '+esc(s.note):''}. It leaves your timer history for good.</p>`})}
 
+// ---------- Pitch (DMs do Instagram) ----------
+// contatos com quem o usuário já conversa por DM e os links privados da 1CE mandados para cada um (dados/pitch.json).
+// O app nunca manda DM sozinho: cria o link, copia a mensagem e abre a conversa; a pessoa cola e envia no Instagram.
+const PT_ET={new:['New','var(--mu)'],sent:['Sent','var(--ac)'],replied:['Replied','#7dd3fc'],interested:['Interested','var(--warn)'],placed:['Placed','var(--ok)'],passed:['Passed','var(--mu2)']};
+const PT_TI={artist:'Artist',producer:'Producer'};
+const PT={d:null,carr:false,err:null,sel:lsG('studio-pt-sel')||null,et:'all',tipo:'all',q:'',arq:false,itens:null,icarr:false,ierr:null,ocup:false,env:null,lp:null};
+const ptD=t=>{if(!t)return '';const d=new Date(t*1000);return MESC[d.getMonth()]+' '+d.getDate()+(d.getFullYear()!==new Date().getFullYear()?', '+d.getFullYear():'')};
+const ptPill=e=>{const s=PT_ET[e]||PT_ET.new;return `<span class="pill" style="color:${s[1]}">${s[0]}</span>`};
+const ptC=id=>PT.d&&PT.d.contatos.find(c=>c.id===id)||null;
+const ptEnvs=cid=>PT.d?PT.d.envios.filter(e=>e.contato===cid):[];
+const ptAv=(c,cls='')=>`<span class="ptav ${cls}">${esc(iniciais(c.nome||c.ig))}</span>`;
+function ptItemDe(kind,id){const L=PT.itens&&PT.itens[kind==='pack'?'packs':'beats'];return L&&L.find(x=>x.id===id)||null}
+async function ptCopia(t){
+ try{await navigator.clipboard.writeText(t);return true}catch(e){}
+ const a=document.createElement('textarea');a.value=t;a.setAttribute('readonly','');a.style.cssText='position:fixed;left:-9999px;opacity:0';document.body.appendChild(a);a.select();
+ let ok=false;try{ok=document.execCommand('copy')}catch(e){}a.remove();return ok}
+function ptLista(){if(!PT.d)return [];const q=nrm(PT.q);
+ return PT.d.contatos.filter(c=>!!c.arquivado===PT.arq&&(PT.et==='all'||c.etapa===PT.et)&&(PT.tipo==='all'||c.tipo===PT.tipo)&&(!q||nrm(c.ig+' '+c.nome+' '+c.nota).includes(q)))
+  .sort((a,b)=>(b.atualizado||0)-(a.atualizado||0))}
+// produtores com beats que usam os loops deles e que ainda não receberam esse beat
+function ptSugs(){if(!PT.d)return [];const out=[];
+ PT.d.contatos.forEach(c=>{if(c.arquivado||c.tipo!=='producer')return;
+  (c.loops||[]).forEach(l=>{if(!PT.d.envios.some(e=>e.contato===c.id&&e.item===l.item&&e.status==='sent'))out.push({c,l})})});
+ return out}
+function vPitch(){
+ return `<div class="pad"><div class="wrap"><div class="thd"><div><span class="badge">Instagram DMs · only on this PC</span><h1 class="big chrome">Pitch</h1><p class="mu">Send private 1CE links to artists and producers you already talk to. The app writes the message and opens the chat; you paste it and press send.</p></div>
+  <div class="acts" style="margin-top:0"><button class="btn" onclick="ptModelos()">${ic('type',15)} Messages</button><button class="btn pri" onclick="ptContato()">${ic('plus',15)} Add contact</button></div></div>
+  <div id="pterr"></div><div id="ptsug"></div>
+  <div class="ptbar"><div class="seg" id="ptets" role="tablist" aria-label="Stage"></div>
+   <select id="pttipo" aria-label="Type" onchange="PT.tipo=this.value;rPitch()">${[['all','Everyone'],['artist','Artists'],['producer','Producers']].map(([k,l])=>`<option value="${k}" ${PT.tipo===k?'selected':''}>${l}</option>`).join('')}</select>
+   <input id="ptq" placeholder="Search @, name or note" aria-label="Search contacts" value="${esc(PT.q)}" oninput="PT.q=this.value;rPitch()"></div>
+  <div class="ptgrid"><div class="card" id="ptlist"></div><div id="ptdet"></div></div>
+  <p class="hint" style="margin-top:14px">Sending is manual: the app never messages anyone by itself. Reading and answering DMs inside the app (Instagram inbox) comes later.</p>
+ </div></div>`}
+// redesenha só o que mudou (não rouba o cursor da busca nem da nota)
+function rPitch(){if(view!=='pitch')return;
+ const set=(id,h)=>{const e=document.getElementById(id);if(e&&e._h!==h){e.innerHTML=h;e._h=h}};
+ set('pterr',PT.err?`<p class="exnote bad" role="alert"><span>${esc(PT.err)}</span><button class="btn s" onclick="PT.err=null;ptCarrega()">Try again</button></p>`:'');
+ set('ptets',ptEtsHTML());set('ptsug',ptSugHTML());set('ptlist',ptListaHTML());set('ptdet',ptDetHTML())}
+function ptEtsHTML(){const cs=PT.d?PT.d.contatos.filter(c=>!!c.arquivado===PT.arq):[];
+ const b=(k,l,n)=>`<button role="tab" aria-selected="${PT.et===k}" class="${PT.et===k?'on':''}" onclick="PT.et='${k}';rPitch()">${l}${n?` <small>${n}</small>`:''}</button>`;
+ return b('all','All',cs.length)+Object.keys(PT_ET).map(k=>b(k,PT_ET[k][0],cs.filter(c=>c.etapa===k).length)).join('')}
+function ptSugHTML(){const s=ptSugs();if(!s.length)return '';
+ return `<div class="card" style="margin-bottom:14px"><div class="nh">${ic('spark',18)} Loop owners to send <small class="tcount">${s.length}</small></div>
+  ${s.slice(0,5).map(({c,l})=>`<div class="tmrow">${ptAv(c)}<div class="tx"><b>@${esc(c.ig)}</b><span>Their loop is in ${esc(l.titulo)}</span></div><button class="btn s" onclick="ptNovoEnvio('${esc(c.id)}','beat','${esc(l.item)}')">${ic('send',13)} Send</button></div>`).join('')}
+  ${s.length>5?`<p class="hint">${s.length-5} more on the producers' pages.</p>`:''}</div>`}
+function ptListaHTML(){
+ if(!PT.d)return PT.err?'<p class="empty">Could not read your list.</p>':carrHTML('Reading your contacts…');
+ const l=ptLista(),na=PT.d.contatos.filter(c=>c.arquivado).length;let h;
+ if(!PT.d.contatos.length)h=`<div class="ptvz"><div class="nh">${ic('ig',18)} No contacts yet</div><p class="mu">Add the artists and producers you already talk to in Instagram DMs. Then send them beats with private 1CE links.</p><button class="btn pri s" onclick="ptContato()">${ic('plus',14)} Add contact</button></div>`;
+ else if(!l.length)h=`<p class="empty">${PT.arq?'No archived contacts here.':'No contacts match.'}</p>`;
+ else h=l.map(c=>{const es=ptEnvs(c.id),e=es.find(x=>x.status==='sent'),dr=es.some(x=>x.status==='draft');
+  const sub=[c.nome,PT_TI[c.tipo],e?'Last: '+e.titulo+' · '+ptD(e.enviado):'Nothing sent yet'].filter(Boolean).join(' · ');
+  return `<button class="ptrow ${PT.sel===c.id?'on':''}" onclick="ptSel('${esc(c.id)}')">${ptAv(c)}<span class="tx"><b>@${esc(c.ig)}</b><span>${esc(sub)}</span></span>${dr?'<span class="pttag ac">Draft</span>':''}${ptPill(c.etapa)}</button>`}).join('');
+ if(na||PT.arq)h+=`<div class="acts" style="margin-top:10px"><button class="btn s gh" onclick="PT.arq=!PT.arq;PT.et='all';rPitch()">${PT.arq?ic('back',14)+' Back to contacts':ic('folder',14)+' Archived ('+na+')'}</button></div>`;
+ return h}
+function ptDetHTML(){if(!PT.d)return '';const c=ptC(PT.sel);
+ if(!c)return `<div class="card"><div class="nh">${ic('send',18)} Pick a contact</div><p class="mu" style="margin:0">Choose someone on the list to see what you sent, change the stage or send a new beat.</p></div>`;
+ const es=ptEnvs(c.id),arq=!!c.arquivado;
+ return `<div class="card"><div class="pthd">${ptAv(c,'lg')}<div style="min-width:0"><h2>@${esc(c.ig)}</h2><p class="mu sm" style="margin:6px 0 0">${esc([c.nome,PT_TI[c.tipo],'added '+ptD(c.criado)].filter(Boolean).join(' · '))}</p></div>
+  <div class="acts">${arq?`<button class="btn s" onclick="ptArquivar(false)">${ic('undo',14)} Restore</button>`:`<button class="btn s" onclick="ptAbrir()">${ic('ig',14)} Open chat</button><button class="btn s" onclick="ptContato('${esc(c.id)}')">Edit</button><button class="ib" title="Archive contact" aria-label="Archive contact" onclick="ptArquivar(true)">${ic('folder',14)}</button>`}</div></div>
+  ${arq?`<p class="exnote warn" style="margin:14px 0 0">Archived on ${esc(ptD(c.arquivado))}. Restore the contact to send again.</p>`:''}
+  <div class="ptsec"><h4>Stage</h4><div class="ptst">${Object.keys(PT_ET).map(k=>`<button class="chip ${c.etapa===k?'on':''}" ${arq?'disabled':''} aria-pressed="${c.etapa===k}" onclick="ptEtapa('${k}')">${PT_ET[k][0]}</button>`).join('')}</div></div>
+  <div class="ptsec"><h4>Note</h4><textarea id="ptnota" maxlength="1000" placeholder="What they like, what they said, next step…" onchange="ptNota(this.value)">${esc(c.nota||'')}</textarea></div>
+  ${c.tipo==='producer'?ptLoopsHTML(c,arq):''}
+  <div class="ptsec"><div class="ptsh"><h4>Sent links</h4>${arq?'':`<button class="btn pri s" onclick="ptNovoEnvio('${esc(c.id)}')">${ic('send',14)} Send a beat or pack</button>`}</div>${es.length?es.map(ptEnvHTML).join(''):'<p class="empty">Nothing sent yet.</p>'}</div>
+ </div>`}
+function ptEnvHTML(e){const s=e.status==='sent';
+ return `<div class="tmrow"><span class="ptk">${ic(e.kind==='pack'?'layers':'beats',16)}</span><div class="tx"><b>${esc(e.titulo)}</b><span>${s?'Sent '+esc(ptD(e.enviado)):'Link made '+esc(ptD(e.criado))+' · not marked as sent'}</span></div>
+  ${s?'<span class="pttag ok">Sent</span>':'<span class="pttag ac">Draft</span>'}
+  <button class="ib" title="Copy link" aria-label="Copy link" onclick="ptCopiaLink('${esc(e.id)}')">${ic('copy',14)}</button>
+  ${s?`<button class="btn s gh" onclick="ptMarca('${esc(e.id)}','desfazer')">Undo</button>`:`<button class="btn s" onclick="ptMarca('${esc(e.id)}','enviado')">Mark sent</button><button class="ib" title="Discard link" aria-label="Discard link" onclick="ptDescarta('${esc(e.id)}')">${ic('x',14)}</button>`}</div>`}
+function ptLoopsHTML(c,arq){const ls=c.loops||[],es=ptEnvs(c.id);
+ return `<div class="ptsec"><div class="ptsh"><h4>Beats with their loops</h4>${arq?'':`<button class="btn s" onclick="ptLoopsAdd()">${ic('plus',14)} Add beats</button>`}</div>
+  ${ls.length?ls.map(l=>{const ok=es.some(e=>e.item===l.item&&e.status==='sent');
+   return `<div class="tmrow"><span class="ptk">${ic('beats',16)}</span><div class="tx"><b>${esc(l.titulo)}</b><span>${ok?'Sent to them':'Not sent yet'}</span></div>${ok||arq?'':`<button class="btn s" onclick="ptNovoEnvio('${esc(c.id)}','beat','${esc(l.item)}')">${ic('send',13)} Send</button>`}${arq?'':`<button class="ib" title="Remove from this list" aria-label="Remove from this list" onclick="ptLoopTira('${esc(l.item)}')">${ic('x',14)}</button>`}</div>`}).join('')
+  :'<p class="empty">Mark the beats where you used their loops. Each one shows up as a suggestion until you send it to them.</p>'}</div>`}
+function ptDepois(){rPitch();if(!PT.carr)ptCarrega()}
+async function ptCarrega(){PT.carr=true;
+ try{PT.d=await api('/api/pitch');PT.err=null;if(PT.sel&&!ptC(PT.sel))PT.sel=null}catch(e){PT.err=e.message}
+ PT.carr=false;rPitch()}
+function ptSel(id){PT.sel=id;lsS('studio-pt-sel',id);rPitch()}
+async function ptPost(p,b,ok){if(PT.ocup)return null;PT.ocup=true;
+ try{const r=await api(p,b);if(r&&r.contatos)PT.d=r;if(ok)toast(ok);return r}catch(e){toast(e.message);return null}
+ finally{PT.ocup=false;rPitch()}}
+function ptEtapa(k){const c=ptC(PT.sel);if(c&&c.etapa!==k)ptPost('/api/pitch/contato',{id:c.id,etapa:k},'Stage: '+PT_ET[k][0])}
+function ptNota(v){const c=ptC(PT.sel);if(c&&v!==c.nota)ptPost('/api/pitch/contato',{id:c.id,nota:v},'Note saved')}
+function ptArquivar(a){const c=ptC(PT.sel);if(!c)return;
+ if(!a){ptPost('/api/pitch/arquivar',{id:c.id,arquivar:false},'Contact restored');return}
+ confirma({titulo:'Archive @'+c.ig+'?',ok:'Archive',html:`<p class="mu" style="margin-top:12px">They leave your list, but nothing is deleted: the note and the sent links stay, and you can restore them from Archived.</p>`,
+  fn:()=>ptPost('/api/pitch/arquivar',{id:c.id,arquivar:true},'Contact archived')})}
+function ptAbrir(){const c=ptC(PT.sel);if(c)api('/api/pitch/abrir',{contato:c.id}).then(()=>toast('Opening the chat with @'+c.ig)).catch(e=>toast(e.message))}
+function ptMarca(id,acao){ptPost('/api/pitch/envio',{id,acao},acao==='enviado'?'Marked as sent':'Back to not sent')}
+function ptDescarta(id){const e=PT.d&&PT.d.envios.find(x=>x.id===id);if(!e)return;
+ confirma({titulo:'Discard this link?',ok:'Discard',html:`<p class="mu" style="margin-top:12px">${esc(e.titulo)} was never marked as sent, so it leaves this list. The record stays in the app's file.</p>`,
+  fn:()=>ptPost('/api/pitch/envio',{id,acao:'descartar'},'Link discarded')})}
+async function ptCopiaLink(id){const e=PT.d&&PT.d.envios.find(x=>x.id===id);if(e)toast(await ptCopia(e.url)?'Link copied':'Could not copy the link')}
+const ptFecha=()=>{PT.env=null;PT.lp=null;$('#modal').classList.remove('on')};
+// adicionar ou editar um contato: só entra quem já conversa com o usuário por DM
+function ptContato(id){const c=id?ptC(id):null,m=$('#modal');const ent=`onkeydown="if(event.key==='Enter')$('#ptc-y').click()"`;
+ m.innerHTML=`<div class="mbox" role="dialog" aria-modal="true" aria-labelledby="ptct"><h3 id="ptct" style="font-size:26px">${c?'Edit @'+esc(c.ig):'Add contact'}</h3>
+  ${c?'':`<p class="mu sm" style="margin:8px 0 0">Only people you already talk to in Instagram DMs. You keep conversations going here; the app does not start new ones.</p>`}
+  <div class="tmform" style="margin-top:16px"><label class="w">Instagram<input id="ptc-ig" maxlength="200" placeholder="@username or profile link" value="${c?esc('@'+c.ig):''}" ${ent}></label>
+   <label>Name<input id="ptc-n" maxlength="80" placeholder="Optional" value="${c?esc(c.nome):''}" ${ent}></label>
+   <label>Type<select id="ptc-t"><option value="artist" ${!c||c.tipo==='artist'?'selected':''}>Artist</option><option value="producer" ${c&&c.tipo==='producer'?'selected':''}>Producer</option></select></label>
+   ${c?'':`<label class="w">Note<input id="ptc-nt" maxlength="1000" placeholder="Optional" ${ent}></label>`}</div>
+  ${c?'':`<label class="ptchk"><input type="checkbox" id="ptc-ok"> I already have a DM conversation with this person</label>`}
+  <p class="hint bad" id="ptc-err" role="alert"></p>
+  <div class="acts" style="justify-content:flex-end;margin-top:16px"><button class="btn" onclick="ptFecha()">Cancel</button><button class="btn pri" id="ptc-y" onclick="ptContatoSalva('${c?esc(c.id):''}')">${c?'Save':'Add'}</button></div></div>`;
+ m.classList.add('on');$('#ptc-ig').focus()}
+async function ptContatoSalva(id){const err=$('#ptc-err'),b=$('#ptc-y');
+ const body={ig:$('#ptc-ig').value,nome:$('#ptc-n').value,tipo:$('#ptc-t').value};
+ if(id)body.id=id;else{if(!$('#ptc-ok').checked){err.textContent='Confirm that you already talk to this person in DMs.';return}body.conversa=true;body.nota=$('#ptc-nt').value}
+ b.disabled=true;err.textContent='';
+ try{const r=await api('/api/pitch/contato',body);PT.d=r;PT.sel=r.contato.id;lsS('studio-pt-sel',PT.sel);PT.arq=false;ptFecha();toast(id?'Contact saved':'@'+r.contato.ig+' added');rPitch()}
+ catch(e){err.textContent=e.message;b.disabled=false}}
+function ptModelos(){if(!PT.d)return;const M=PT.d.modelos,m=$('#modal');
+ const f=(k,l)=>`<label class="w">${l}<textarea id="ptm-${k}" maxlength="1000" rows="3">${esc(M[k])}</textarea></label>`;
+ m.innerHTML=`<div class="mbox alto" role="dialog" aria-modal="true" aria-labelledby="ptmt"><h3 id="ptmt" style="font-size:26px">Message templates</h3>
+  <p class="mu sm" style="margin:8px 0 0">{name} becomes their name (or @), {title} the beat or pack and {link} the private 1CE link. You can still change each message before you send it.</p>
+  <div class="tmform" style="margin-top:16px">${f('beat','Beat')}${f('pack','Pack')}${f('loop','Beat with their loop')}</div><p class="hint bad" id="ptm-err" role="alert"></p>
+  <div class="acts" style="justify-content:flex-end;margin-top:16px"><button class="btn" onclick="ptFecha()">Cancel</button><button class="btn pri" id="ptm-y" onclick="ptModelosSalva()">Save</button></div></div>`;
+ m.classList.add('on')}
+async function ptModelosSalva(){const b=$('#ptm-y');b.disabled=true;
+ try{PT.d=await api('/api/pitch/modelos',{beat:$('#ptm-beat').value,pack:$('#ptm-pack').value,loop:$('#ptm-loop').value});ptFecha();toast('Templates saved');rPitch()}
+ catch(e){$('#ptm-err').textContent=e.message;b.disabled=false}}
+// beats e packs da biblioteca da 1CE (só quando a pessoa vai mandar algo)
+async function ptItens(fresco){if(PT.icarr)return;PT.icarr=true;PT.ierr=null;ptItensPinta();
+ try{PT.itens=await api('/api/pitch/itens'+(fresco?'?fresco=1':''))}catch(e){PT.ierr=e.message}
+ PT.icarr=false;ptItensPinta()}
+function ptItensPinta(){const on=$('#modal').classList.contains('on');if(!on)return;
+ if(PT.env&&PT.env.passo===1&&$('#ptil')){ptEnvLista();ptEnvPrevia()}
+ if(PT.lp&&$('#ptlp'))ptLpLista()}
+function ptItensErro(){return `<div style="padding:12px"><p class="hint bad" style="margin:0 0 10px">${esc(PT.ierr)}</p><div class="acts" style="margin:0"><button class="btn s" onclick="ptItens(true)">${ic('refresh',14)} Try again</button>${/Settings/.test(PT.ierr)?`<button class="btn s" onclick="ptFecha();go('conf')">${ic('conf',14)} Open Settings</button>`:''}</div></div>`}
+function ptModelo(E){const c=ptC(E.cid),it=ptItemDe(E.kind,E.item);if(!c||!it||!PT.d)return '';
+ const loop=E.kind==='beat'&&(c.loops||[]).some(l=>l.item===E.item);
+ return (PT.d.modelos[E.kind==='pack'?'pack':loop?'loop':'beat']||'{link}').split('{name}').join(c.nome||'@'+c.ig).split('{title}').join(it.title)}
+// mandar: escolher o beat/pack, ajustar a mensagem, copiar e abrir a conversa; depois confirmar que mandou
+function ptNovoEnvio(cid,kind,item){if(!ptC(cid))return;
+ PT.env={cid,kind:kind||'beat',item:item||null,q:'',passo:1,ocup:false,err:null,editado:false,envio:null,msg:'',copiado:false};
+ ptEnvR();if(!PT.itens)ptItens()}
+function ptEnvR(){const E=PT.env,m=$('#modal');if(!E)return;const c=ptC(E.cid);if(!c){ptFecha();return}
+ if(E.passo===1){
+  m.innerHTML=`<div class="mbox alto" role="dialog" aria-modal="true" aria-labelledby="pten"><h3 id="pten" style="font-size:26px">Send to @${esc(c.ig)}</h3>
+   <p class="mu sm" style="margin:8px 0 0">The app creates a private 1CE link, copies your message and opens the chat. You paste it and press send in Instagram.</p>
+   <div class="ptbar" style="margin:16px 0 0"><div class="seg" role="tablist" aria-label="Kind"><button role="tab" id="ptk-beat" onclick="ptEnvKind('beat')">Beats</button><button role="tab" id="ptk-pack" onclick="ptEnvKind('pack')">Packs</button></div>
+    <input id="ptiq" placeholder="Search your 1CE library" aria-label="Search your 1CE library" oninput="PT.env.q=this.value;ptEnvLista()"><button class="ib" title="Reload from 1CE" aria-label="Reload from 1CE" onclick="ptItens(true)">${ic('refresh',14)}</button></div>
+   <div class="ptil" id="ptil" role="listbox" aria-label="Beats and packs"></div>
+   <label class="fld">Message<textarea id="ptmsg" rows="4" maxlength="1900" oninput="PT.env.editado=true"></textarea></label>
+   <p class="hint" style="margin-top:-4px">{link} becomes the private 1CE link for @${esc(c.ig)}.</p>
+   <p class="hint bad" id="ptenv-err" role="alert"></p>
+   <div class="acts" style="justify-content:flex-end;margin-top:16px"><button class="btn" onclick="ptFecha()">Cancel</button><button class="btn pri" id="ptenv-y" onclick="ptEnviar()">${ic('copy',15)} Copy message & open chat</button></div></div>`;
+  m.classList.add('on');ptEnvLista();ptEnvPrevia();$('#ptiq').focus();return}
+ m.innerHTML=`<div class="mbox" role="dialog" aria-modal="true" aria-labelledby="pten2"><h3 id="pten2" style="font-size:26px">Did you send it?</h3>
+  <p class="mu" style="margin:10px 0 0">${E.copiado?`Your message is copied. Paste it in the chat with @${esc(c.ig)} and press send.`:`Copy the message below, paste it in the chat with @${esc(c.ig)} and press send.`}</p>
+  <textarea id="ptmsg2" rows="4" readonly style="margin-top:12px">${esc(E.msg)}</textarea>
+  <div class="acts"><button class="btn s" onclick="ptCopia($('#ptmsg2').value).then(ok=>toast(ok?'Message copied':'Select the text and copy it by hand'))">${ic('copy',14)} Copy again</button><button class="btn s" onclick="ptAbrirEnv()">${ic('ig',14)} Open chat again</button></div>
+  <p class="hint bad" id="ptenv-err" role="alert">${esc(E.err||'')}</p>
+  <div class="acts" style="justify-content:flex-end;margin-top:18px"><button class="btn" onclick="ptFecha();toast('Kept as not sent. You can mark it later.')">Not yet</button><button class="btn pri" id="ptenv-y" onclick="ptEnvOk()">${ic('check',15)} Yes, I sent it</button></div></div>`;
+ m.classList.add('on');$('#ptenv-y').focus()}
+function ptEnvLista(){const E=PT.env,box=$('#ptil');if(!E||!box)return;
+ ['beat','pack'].forEach(k=>{const b=$('#ptk-'+k);if(b){b.classList.toggle('on',E.kind===k);b.setAttribute('aria-selected',E.kind===k)}});
+ let h;
+ if(PT.ierr)h=ptItensErro();
+ else if(!PT.itens)h=carrHTML('Reading your 1CE library…');
+ else{const c=ptC(E.cid),q=nrm(E.q),loops=new Set((c&&c.loops||[]).map(l=>l.item)),env=ptEnvs(E.cid);
+  let L=PT.itens[E.kind==='pack'?'packs':'beats'].filter(x=>!q||nrm(x.title+' '+(x.artist||'')).includes(q));
+  if(E.kind==='beat')L=L.slice().sort((a,b)=>loops.has(b.id)-loops.has(a.id));
+  h=L.length?L.slice(0,200).map(x=>{const s=env.find(e=>e.item===x.id&&e.status==='sent');
+   const sub=[fdata(x.created_at),x.song?'Song'+(x.artist?' · '+x.artist:''):'',x.tracks!=null?x.tracks+(x.tracks===1?' track':' tracks'):''].filter(Boolean).join(' · ');
+   return `<button class="ptit ${E.item===x.id?'on':''}" role="option" aria-selected="${E.item===x.id}" onclick="ptEnvItem('${esc(x.id)}')"><span class="ptk">${ic(E.kind==='pack'?'layers':'beats',15)}</span><span class="tx"><b>${esc(x.title)}</b><span>${esc(sub)}</span></span>${loops.has(x.id)?'<span class="pttag ac">Their loop</span>':''}${s?`<span class="pttag ok">Sent ${esc(ptD(s.enviado))}</span>`:''}</button>`}).join('')
+   :`<p class="empty" style="padding:12px">${q?'Nothing matches.':E.kind==='pack'?'No packs in your 1CE library.':'No beats in your 1CE library.'}</p>`}
+ if(box._h!==h){box.innerHTML=h;box._h=h}
+ const y=$('#ptenv-y');if(y)y.disabled=E.ocup||!ptItemDe(E.kind,E.item)}
+function ptEnvKind(k){const E=PT.env;if(!E||E.kind===k)return;E.kind=k;E.item=null;ptEnvLista();ptEnvPrevia()}
+function ptEnvItem(id){const E=PT.env;if(!E)return;E.item=id;ptEnvLista();ptEnvPrevia()}
+// a mensagem segue o modelo até a pessoa mexer nela
+function ptEnvPrevia(){const E=PT.env,t=$('#ptmsg');if(!E||!t||E.editado)return;t.value=ptModelo(E)}
+async function ptEnviar(){const E=PT.env;if(!E||E.ocup)return;const it=ptItemDe(E.kind,E.item),err=$('#ptenv-err');
+ if(!it){err.textContent='Choose a beat or pack.';return}
+ const raw=$('#ptmsg').value.trim()||'{link}';
+ E.ocup=true;err.textContent='';ptEnvLista();const y=$('#ptenv-y');if(y)y.innerHTML='<span class="spin"></span> Creating the link…';
+ try{const r=await api('/api/pitch/link',{contato:E.cid,kind:E.kind,item:it.id,titulo:it.title});PT.d=r;E.envio=r.envio;
+  E.msg=(raw.includes('{link}')?raw.split('{link}').join(r.envio.url):raw+'\n'+r.envio.url).slice(0,2000);
+  E.copiado=await ptCopia(E.msg);E.passo=2;E.err=null;
+  try{await api('/api/pitch/abrir',{contato:E.cid,envio:r.envio.id,mensagem:E.msg})}catch(e){E.err='Could not open the chat: '+e.message}}
+ catch(e){E.err=e.message}
+ E.ocup=false;rPitch();
+ if(PT.env!==E)return;
+ if(E.passo===2){ptEnvR();return}
+ const er=$('#ptenv-err');if(er)er.textContent=E.err||'';const b=$('#ptenv-y');if(b)b.innerHTML=`${ic('copy',15)} Copy message & open chat`;ptEnvLista()}
+async function ptEnvOk(){const E=PT.env;if(!E||!E.envio||E.ocup)return;E.ocup=true;const y=$('#ptenv-y');if(y)y.disabled=true;
+ try{PT.d=await api('/api/pitch/envio',{id:E.envio.id,acao:'enviado'});ptFecha();PT.sel=E.cid;lsS('studio-pt-sel',E.cid);toast('Marked as sent')}
+ catch(e){E.ocup=false;if(y)y.disabled=false;const er=$('#ptenv-err');if(er)er.textContent=e.message}
+ rPitch()}
+function ptAbrirEnv(){const E=PT.env;if(E)api('/api/pitch/abrir',{contato:E.cid}).then(()=>toast('Opening the chat')).catch(e=>toast(e.message))}
+// beats em que o usuário usou loops de um produtor (viram sugestões até ele receber o beat)
+function ptLoopsAdd(){const c=ptC(PT.sel);if(!c)return;const m=$('#modal');
+ PT.lp={cid:c.id,sel:new Set((c.loops||[]).map(l=>l.item)),q:''};
+ m.innerHTML=`<div class="mbox alto" role="dialog" aria-modal="true" aria-labelledby="ptlt"><h3 id="ptlt" style="font-size:26px">Beats with @${esc(c.ig)}'s loops</h3>
+  <p class="mu sm" style="margin:8px 0 0">Mark the beats where you used their loops. Each one shows up as a suggestion until you send it to them.</p>
+  <div class="ptbar" style="margin:16px 0 0"><input id="ptlq" placeholder="Search your 1CE beats" aria-label="Search your 1CE beats" oninput="PT.lp.q=this.value;ptLpLista()"><button class="ib" title="Reload from 1CE" aria-label="Reload from 1CE" onclick="ptItens(true)">${ic('refresh',14)}</button></div>
+  <div class="ptil" id="ptlp"></div><p class="hint bad" id="ptlp-err" role="alert"></p>
+  <div class="acts" style="justify-content:flex-end;margin-top:16px"><button class="btn" onclick="ptFecha()">Cancel</button><button class="btn pri" id="ptlp-y" onclick="ptLpSalva()">Save</button></div></div>`;
+ m.classList.add('on');ptLpLista();if(!PT.itens)ptItens();$('#ptlq').focus()}
+function ptLpLista(){const P=PT.lp,box=$('#ptlp');if(!P||!box)return;let h;
+ if(PT.ierr)h=ptItensErro();
+ else if(!PT.itens)h=carrHTML('Reading your 1CE library…');
+ else{const q=nrm(P.q),L=PT.itens.beats.filter(x=>!q||nrm(x.title).includes(q));
+  h=L.length?L.slice(0,300).map(x=>`<label class="ptit ${P.sel.has(x.id)?'on':''}"><input type="checkbox" ${P.sel.has(x.id)?'checked':''} onchange="ptLpTog('${esc(x.id)}',this)"><span class="tx"><b>${esc(x.title)}</b><span>${esc(fdata(x.created_at))}</span></span></label>`).join('')
+   :`<p class="empty" style="padding:12px">${q?'Nothing matches.':'No beats in your 1CE library.'}</p>`}
+ if(box._h!==h){box.innerHTML=h;box._h=h}}
+function ptLpTog(id,el){const P=PT.lp;if(!P)return;if(el.checked)P.sel.add(id);else P.sel.delete(id);el.closest('label').classList.toggle('on',el.checked);$('#ptlp')._h=null}
+async function ptLpSalva(){const P=PT.lp,c=P&&ptC(P.cid);if(!c)return;const b=$('#ptlp-y');b.disabled=true;
+ const velhos=new Map((c.loops||[]).map(l=>[l.item,l.titulo]));
+ const loops=[...P.sel].map(id=>{const it=ptItemDe('beat',id);return {item:id,titulo:it?it.title:(velhos.get(id)||'Untitled')}});
+ try{PT.d=await api('/api/pitch/contato',{id:c.id,loops});ptFecha();toast('Saved');rPitch()}
+ catch(e){$('#ptlp-err').textContent=e.message;b.disabled=false}}
+function ptLoopTira(item){const c=ptC(PT.sel);if(!c)return;const l=(c.loops||[]).find(x=>x.item===item);if(!l)return;
+ confirma({titulo:'Remove from this list?',ok:'Remove',html:`<p class="mu" style="margin-top:12px">${esc(l.titulo)} stops showing as a beat with @${esc(c.ig)}'s loops. The beat and anything you sent stay as they are.</p>`,
+  fn:()=>ptPost('/api/pitch/contato',{id:c.id,loops:(c.loops||[]).filter(x=>x.item!==item)},'Removed')})}
+
 // ---------- início ----------
-['cal','plus','beats','rev','exp','tim','conf','stats','reset'].forEach(k=>{const e=$('#ic-'+k);if(e)e.innerHTML=ic(k,20)});
+['cal','plus','beats','pitch','rev','exp','tim','conf','stats','reset'].forEach(k=>{const e=$('#ic-'+k);if(e)e.innerHTML=ic(k,20)});
 addEventListener('resize',()=>{if(view==='editor'){rStage();pintaClips()}});
 // atalhos do editor: Ctrl+Z desfaz, espaço toca/pausa, Delete apaga a parte selecionada
 addEventListener('keydown',ev=>{if(view!=='editor'||!C)return;const tg=ev.target,campo=tg.closest&&tg.closest('input,textarea,select,[contenteditable]');

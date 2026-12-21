@@ -1,0 +1,61 @@
+# Pitch (Instagram DM CRM)
+
+The Pitch tab in the Studio keeps a list of Instagram people the producer already
+talks to in DMs (artists and producers) and the private 1CE links sent to each.
+The list lives only on this PC, in `dados/pitch.json`.
+
+## Rules
+
+- A contact is added only after confirming an existing DM conversation
+  (`conversa: true`). The app never starts conversations.
+- Sending is manual. The app creates a private 1CE share link, copies the
+  message and opens `https://ig.me/m/<username>`; the user pastes and sends in
+  Instagram, then confirms "Yes, I sent it".
+- Only 1CE links are sent. The link is always built as
+  `${ONECE_WEB}/shared/<token>`, never from a URL returned by the API.
+- Nothing is hard-deleted: contacts are archived (and restored when added
+  again), unsent links are marked `discarded` and stay in the file.
+- A damaged `pitch.json` is never overwritten; every write fails with a message.
+
+## Data (`v: 1`)
+
+```text
+contatos[]  id, ig, nome, tipo artist|producer,
+            etapa new|sent|replied|interested|placed|passed,
+            nota, loops[{item, titulo}], criado, conversa, arquivado, atualizado,
+            igsid (null until the Meta API)
+envios[]    id, contato, kind beat|pack, item, titulo, url, mensagem,
+            status draft|sent|discarded, canal "manual", criado, aberto,
+            enviado, etapa_antes
+modelos     beat, pack, loop   ({name}, {title}, {link})
+meta        { conectado: false }
+```
+
+A draft for the same contact and item reuses its link; a new send after
+"sent" creates a new link. Marking a send as sent moves a `new` contact to
+`sent` (undo restores it); later stages are left alone.
+
+`loops` lists the user's beats that use that producer's loop; the
+"Loop owners to send" panel suggests those not sent yet.
+
+## 1CE
+
+- `GET /api/library/files/items` lists beats and packs (cached 60 s).
+- `POST /api/public/share/{beat|pack}/{id}` returns `{token}` (each call is a
+  new link). It works with an API key. The Desktop sign-in token is not allowed
+  on this route yet (`desktop_route_forbidden`); the tab then says that 1CE does
+  not let the desktop app do this yet. `ROTA_LINK` in `studio/pitch.py` is the
+  one place to change when 1CE adds a desktop route.
+
+## Meta API later
+
+The official Instagram Messaging API can be added without changing the data:
+a webhook fills `igsid` and the last message time (the 24 h reply window),
+`meta.conectado` turns on the inbox, and sends made by the app use
+`canal: "meta"`. Unofficial bots or automation are out of scope.
+
+## Tests
+
+`python -I tests/studio_pitch_test.py` runs the Studio on port 8899 with a
+temporary data folder and a fake 1CE on 127.0.0.1. No real links, DMs or keys
+are used.
