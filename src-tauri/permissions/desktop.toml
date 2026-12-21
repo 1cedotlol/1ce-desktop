@@ -61,4 +61,6 @@ commands.allow = [
   "task_overlay_drag",
   "studio_status",
   "studio_open",
+  "connected_apps_settings",
+  "save_connected_apps_settings",
 ]

@@ -707,6 +707,66 @@ pub(crate) async fn upload_private_beat(
     result
 }
 
+/// Uploads an exported beat for a connected app (Claude or ChatGPT through the 1CE MCP).
+/// Same files, retry record and private beat as the Export tab, but with the access token of
+/// the Studio's "Sign in with 1CE" session instead of the upload consent. Returns the beat ID.
+pub(crate) async fn upload_beat_with_access(
+    app: &tauri::AppHandle,
+    origin: &str,
+    token: &str,
+    account: &str,
+    title: &str,
+    audio_path: &str,
+    stems_path: Option<&str>,
+) -> Result<String, String> {
+    let retries = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "The upload retry folder is unavailable.")?
+        .join("connected-apps-uploads");
+    let api = UploadApi {
+        client: client()?,
+        origin,
+        token,
+        signed_url: storage_url,
+    };
+    upload_beat_in(&api, &retries, account, title, audio_path, stems_path).await
+}
+
+async fn upload_beat_in(
+    api: &UploadApi<'_>,
+    retries: &Path,
+    account: &str,
+    title: &str,
+    audio_path: &str,
+    stems_path: Option<&str>,
+) -> Result<String, String> {
+    let title = title.trim();
+    if title.is_empty() || title.encode_utf16().count() > 180 {
+        return Err("The beat title must have 1 to 180 characters.".into());
+    }
+    let audio = asset(audio_path, "audio").await?;
+    let stems = match stems_path {
+        Some(path) => Some(asset(path, "stems").await?),
+        None => None,
+    };
+    // One record per 1CE account: file IDs from another account never resume here.
+    let tag: String = account
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(32)
+        .collect();
+    let retry_path = retries.join(format!("{tag}-{}.json", audio.metadata.sha256));
+    let mut journal = Journal::load(&retry_path, 0)?;
+    journal.save(&retry_path)?;
+    let audio_id = api.upload(audio, &mut journal, &retry_path).await?;
+    let stems_id = match stems {
+        Some(stems) => Some(api.upload(stems, &mut journal, &retry_path).await?),
+        None => None,
+    };
+    Ok(api.create_beat(title, audio_id, stems_id).await?.id)
+}
+
 #[cfg(test)]
 #[path = "desktop_upload_tests.rs"]
 mod tests;

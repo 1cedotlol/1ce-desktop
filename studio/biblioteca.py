@@ -478,7 +478,7 @@ def scan():
                 "origem": "Google Drive" if nuvem else "PC" if origem.upper() == "C:" else f"Drive {origem.upper()}",
                 "nuvem": "drive" if nuvem else None,
                 "bpm": bpm, "tom": key, "collab": collab,
-                "data": time.strftime("%Y-%m-%d", time.localtime(mtime)),
+                "data": time.strftime("%Y-%m-%d", time.localtime(mtime)), "mt": mtime,
                 "flp": os.path.join(d, flp), "flps": len(flps),
                 "stems": _stems_em(d, files, todos),
                 "_rs": rs, "_fora": fora,
@@ -550,6 +550,28 @@ def beats(force=False):
             dec = decisoes()
             CACHE["beats"] = {bid: _aplicar(c, dec) for bid, c in CACHE["cru"].items()}
         return CACHE["beats"]
+
+
+def _pai_app(pasta):
+    """Nome da pasta que contém o projeto, para o Claude/ChatGPT agrupar. Some quando é a pasta do
+    usuário do Windows (o nome dela é o usuário) ou a raiz de um disco."""
+    pai = os.path.dirname(os.path.normpath(pasta))
+    nome = os.path.basename(pai)
+    casa = os.path.normcase(os.path.normpath(HOME))
+    if (not nome or os.path.normcase(pai) == casa or nome.lower() == os.path.basename(casa).lower()
+            or os.path.splitdrive(pai)[1] in ("", os.sep, "/")):
+        return None
+    return nome
+
+
+def projetos_app(force=False):
+    """Projetos FL deste PC para os pedidos de export do Claude/ChatGPT (só para o app nativo; o
+    caminho não sai do PC: o app troca cada um por uma chave opaca). Mais recentes primeiro."""
+    lista = [{"pasta": b["pasta"], "nome": b["nome"], "pai": _pai_app(b["pasta"]), "bpm": b.get("bpm"),
+              "modificado": b.get("mt") or 0, "audio": bool(b.get("audio"))}
+             for b in beats(force).values() if b.get("pasta")]
+    lista.sort(key=lambda p: p["modificado"], reverse=True)
+    return lista[:2000]
 
 
 def reaplicar():

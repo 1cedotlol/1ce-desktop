@@ -2595,9 +2595,9 @@ function exNomeSalva(id,el){const b=exPor(id),cancel=el.dataset.cancel==='1';if(
   else{if(!v||v===base)delete EX.nomes[k];else EX.nomes[k]=v;delete EX.dlv[k];EX.erro=null;exSalva()}}
  setTimeout(exPinta,0)}
 function exSmart(){if(exOcup())return;EX.smart=!EX.smart;lsS('studio-exp-smart',String(EX.smart));exPinta()}
-function exStems(){if(exOcup())return;EX.stems=!EX.stems;lsS('studio-exp-stems',String(EX.stems));exPinta()}
+function exStems(){if(exOcup())return;EX.stems=!EX.stems;lsS('studio-exp-stems',String(EX.stems));exPinta();exAgenteSync()}
 function exFmt(f){if(exOcup())return;let w=EX.fmt!=='mp3',m=EX.fmt!=='wav';if(f==='wav')w=!w;else m=!m;if(!w&&!m)return;
- EX.fmt=w&&m?'both':w?'wav':'mp3';lsS('studio-exp-fmt',EX.fmt);exPinta()}
+ EX.fmt=w&&m?'both':w?'wav':'mp3';lsS('studio-exp-fmt',EX.fmt);exPinta();exAgenteSync()}
 function exModo(m){if(EX.rodando||EX.subindo)return;EX.modo=m==='upload'?'upload':'export';lsS('studio-exp-modo',EX.modo);exPinta();if(EX.modo==='upload')exConta()}
 // lê as pastas de novo antes de exportar: o que já foi entregue ou mudou de lugar não entra
 async function exExporta(alvoK,forca){if(exOcup()||exPausa())return;
@@ -2867,6 +2867,7 @@ function ajDeskHTML(){const c=EX.cfg,o=exOcup()||EX.ajOcup,t=EX.timer,rc=EX.recu
   <p class="mu2 sm">Sign in through the browser, separate from the 1CE API key. The queue and review upload as private to your library.</p>
   <label class="tog ${t&&t.enabled?'on':''}" style="margin:12px 0 0"><input type="checkbox" id="ajtim" ${t&&t.enabled?'checked':''} ${t?'':'disabled'} onchange="ajTimer(this.checked)"><span>Production Timer in the Windows tray<small>Tracks Beat, Loop and Mix sessions. Closing the small window keeps the session.</small></span></label>
   <div class="acts" style="margin-top:6px"><button class="lnk" onclick="go('tim')">Open the Timer tab</button></div>
+  ${ajAgenteHTML()}
   <div class="nh" style="margin-top:16px">${ic('refresh',16)} Recover a delivery</div><p class="mu sm">Checks or resumes an export from the recovery records. Music folders only change when you confirm.</p>
   ${rc&&rc.prev&&!rc.rc?`<div class="exdl"><b>${esc(rc.prev.finalName)} · ${esc(rc.prev.key&&rc.prev.key.root||'')} ${esc(rc.prev.key&&(EX_MODO[rc.prev.key.mode]||rc.prev.key.mode)||'')}</b><p class="mu sm" style="word-break:break-all">Source project: ${esc(exMostra(rc.prev.sourceProject))}</p>${ls(rc.prev.destinations)}<div class="acts" style="margin-top:8px"><button class="btn pri s" id="ajret" onclick="ajRetoma()" ${o?'disabled':''}>Resume these paths</button></div></div>`:''}
   ${rc&&rc.rc?`<div class="exdl" role="status"><b>Delivery verified: ${esc(rc.rc.finalName||'')}</b>${ls(rc.rc.destinations)}</div>`:''}
@@ -2889,13 +2890,26 @@ async function ajTpl(){if(exOcup()||EX.ajOcup)return;const i=$('#ajtpl'),d=Strin
   EX.tplErr=true;EX.tplMsg='Use {name}, {bpm}, {key} and {producer}, each one once, and none of < > : " / \\ | ? *.';rAjDesk();return}
  EX.ajOcup=true;rAjDesk();let ok=false;
  try{await exInv('preview_beat_name',{title:'test 140 e @producer',flpBpm:140,detectedKey:null,template:d});
-  EX.tpl=d;EX.tplD=null;lsS('studio-exp-tpl',d);EX.dlv={};ok=true;EX.tplMsg='Template saved. The next folder scans will use it.'}
+  EX.tpl=d;EX.tplD=null;lsS('studio-exp-tpl',d);EX.dlv={};ok=true;EX.tplMsg='Template saved. The next folder scans will use it.';exAgenteSync()}
  catch(e){EX.tplErr=true;EX.tplMsg=exErr(e)}
  finally{EX.ajOcup=false;rAjDesk()}
  if(ok&&EX.fila.length)exRele()}
 async function ajCompat(on){if(exOcup()||EX.ajOcup||!EX.cfg){rAjDesk();return}EX.ajOcup=true;EX.ajErr=null;EX.ajMsg=null;rAjDesk();
  try{EX.cfg=await exInv('save_export_config',{config:{...EX.cfg,compatibilityMode:!!on}});EX.ajMsg=on?'Compatibility mode on.':'Compatibility mode off.'}
  catch(e){EX.ajErr=exErr(e)}finally{EX.ajOcup=false;exPinta();rAjDesk()}}
+// Claude/ChatGPT pelo conector 1CE: pedem export + upload a este PC (o trabalho roda no app nativo)
+function ajAgenteHTML(){const a=EX.agente,on=!!(a&&a.acceptsExports),s=a&&a.status,st=s&&s.state;
+ const dot=!a?'off':!on?'off':st==='ready'||st==='busy'?'pub':st==='working'?'ing':st==='signed_out'||st==='error'?'bad':'tt';
+ return `<label class="tog ${on?'on':''}" style="margin:12px 0 0"><input type="checkbox" id="ajagente" ${on?'checked':''} ${a?'':'disabled'} onchange="ajAgente(this.checked)"><span>Let connected apps export<small>Claude or ChatGPT can ask 1CE Desktop to export and upload your projects.</small></span></label>
+  ${a?`<div class="prow" style="margin-top:6px"><i class="sd ${dot}"></i><span class="ptx mu sm" role="status">${esc(s&&s.message||'')}</span></div>`:''}
+  ${EX.agErr?`<p class="hint bad" role="alert">${esc(EX.agErr)}</p>`:''}`}
+async function ajAgente(on){if(!EX.agente)return;EX.agErr=null;
+ try{EX.agente=await exInv('save_connected_apps_settings',{acceptsExports:!!on})}catch(e){EX.agErr=exErr(e)}
+ const e=$('#ajdesk');if(e)e._h=null;rAjDesk()}
+async function exAgenteLe(){if(!TAURI)return;try{EX.agente=await exInv('connected_apps_settings')}catch(e){}}
+// as escolhas da aba Export valem para os pedidos do Claude/ChatGPT que não escolhem formato ou stems
+async function exAgenteSync(){if(!TAURI)return;const a={format:EX.fmt,stems:!!EX.stems};if(String(EX.tpl||'').includes('{key}'))a.template=EX.tpl;
+ try{EX.agente=await exInv('save_connected_apps_settings',a)}catch(e){}}
 async function ajTimer(on){if(!EX.timer)return;EX.ajErr=null;
  try{EX.timer=await exInv('set_production_timer_enabled',{enabled:!!on})}catch(e){EX.ajErr=exErr(e)}
  const e=$('#ajdesk');if(e)e._h=null;rAjDesk()}
@@ -2912,6 +2926,7 @@ async function exCarrega(){if(!TAURI)return;
  if(c.status==='fulfilled'){EX.cfg=c.value;EX.cfgErr=null}else if(!EX.cfg)EX.cfgErr='Export settings: '+exErr(c.reason);
  if(s.status==='fulfilled')EX.st=s.value;
  if(t.status==='fulfilled')EX.timer=t.value;
+ await exAgenteSync();if(!EX.agente)await exAgenteLe();
  await exConta();exPinta();rAjDesk()}
 // --- fila compacta, Explorer e arrastar ---
 // a fila compacta só pede; as regras são as mesmas do app clássico (canRunQueueAction)
@@ -2978,6 +2993,7 @@ function exPolyfill(){let src=null,alvo=null,dt=null,sx=0,sy=0;
 function exInicia(){if(!TAURI||EX.iniciado)return;EX.iniciado=true;
  exCarrega();exRecs().then(exPinta);exPollE();exPollA();
  setInterval(()=>{exPollE();if(EX.explPend&&!EX.explRod&&!exOcup())exExplorer()},1000);setInterval(exPollA,500);
+ setInterval(()=>{if(view==='conf')exAgenteLe().then(rAjDesk)},4000);
  exOuve('beat-queue-action',e=>exAcao(e&&e.payload));
  exOuve('beat-queue-sync',e=>exAdota(e&&e.payload));
  exOuve('explorer-request',()=>exExplorer());
