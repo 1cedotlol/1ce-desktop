@@ -17,6 +17,19 @@ CHAVE = "1ce_test_key"
 class Falsa1CE(BaseHTTPRequestHandler):
     links = []
     auth = []
+    lotes = []  # os pedidos de aberturas recebidos
+    aberturas = None  # None: a 1CE ainda sem a rota (404); int: status de erro; dict: token -> resposta
+
+    def do_POST_aberturas(self, body):
+        Falsa1CE.lotes.append(body.get("tokens"))
+        a = Falsa1CE.aberturas
+        if a is None:
+            return self.responde(404, {"error": "Not found"})
+        if isinstance(a, int):
+            return self.responde(a, {"error": "Too many requests. Wait a minute."})
+        links = [a.get(t, {"token": t, "found": False, "active": False, "opens": 0}) for t in body["tokens"]]
+        links.append({"token": "x" * 43, "found": True, "active": True, "opens": 99})  # um token que o app não pediu
+        self.responde(200, {"links": links})
 
     def log_message(self, *a):
         pass
@@ -44,7 +57,9 @@ class Falsa1CE(BaseHTTPRequestHandler):
     def do_POST(self):
         Falsa1CE.auth.append(self.headers.get("Authorization"))
         n = int(self.headers.get("Content-Length") or 0)
-        self.rfile.read(n)
+        body = json.loads(self.rfile.read(n) or b"{}")
+        if self.path == "/api/sharing/links/opens":
+            return self.do_POST_aberturas(body)
         m = re.fullmatch(r"/api/public/share/(beat|pack)/([0-9a-f-]{36})", self.path)
         if not m:
             return self.responde(404, {"error": "not found"})
@@ -104,6 +119,8 @@ class Pitch(unittest.TestCase):
             os.remove(pitch.ARQ)
         pitch.esquecer()
         Falsa1CE.links.clear()
+        Falsa1CE.lotes.clear()
+        Falsa1CE.aberturas = None
         ABERTOS.clear()
 
     def novo(self, ig="@Ana.Beats", **extra):
@@ -247,6 +264,72 @@ class Pitch(unittest.TestCase):
         self.assertIn("Nothing was changed", r["erro"])
         with open(pitch.ARQ, encoding="utf-8") as f:
             self.assertEqual(f.read(), "{quebrado")
+
+    def _dois_links(self):
+        c = self.novo()
+        _, r = chama("/api/pitch/link", {"contato": c["id"], "kind": "beat", "item": B1, "titulo": "Night Drive"})
+        enviado = r["envio"]
+        chama("/api/pitch/envio", {"id": enviado["id"], "acao": "enviado"})
+        _, r = chama("/api/pitch/link", {"contato": c["id"], "kind": "pack", "item": PACK, "titulo": "Winter Loops"})
+        rascunho = r["envio"]
+        _, r = chama("/api/pitch/link", {"contato": c["id"], "kind": "beat", "item": B2, "titulo": "Glass"})
+        chama("/api/pitch/envio", {"id": r["envio"]["id"], "acao": "descartar"})
+        tok = lambda e: e["url"].rsplit("/", 1)[1]
+        return enviado, rascunho, tok(enviado), tok(rascunho), tok(r["envio"])
+
+    def test_aberturas_antes_da_1ce_ter_a_rota(self):
+        self._dois_links()
+        st, r = chama("/api/pitch/aberturas")
+        self.assertEqual((st, r), (200, {"disponivel": False, "links": {}, "erro": None}))
+
+    def test_aberturas_por_link(self):
+        enviado, rascunho, t1, t2, t3 = self._dois_links()
+        Falsa1CE.aberturas = {
+            t1: {"token": t1, "found": True, "active": True, "opens": 3, "lastOpenedAt": "2026-12-20T15:00:00.000Z",
+                 "plays": 2, "lastPlayedAt": "2026-12-20T15:01:00.000Z", "downloads": 1},
+            t2: {"token": t2, "found": True, "active": False, "opens": True, "plays": -4, "downloads": "7"}}
+        st, r = chama("/api/pitch/aberturas")
+        self.assertEqual(st, 200)
+        self.assertEqual(len(Falsa1CE.lotes), 1)
+        self.assertEqual(sorted(Falsa1CE.lotes[0]), sorted([t1, t2]), "o link descartado não vai")
+        self.assertNotIn(t3, Falsa1CE.lotes[0])
+        self.assertEqual(r["links"][enviado["id"]], {"ativo": True, "aberturas": 3, "aberto": "2026-12-20T15:00:00.000Z",
+                                                     "plays": 2, "tocado": "2026-12-20T15:01:00.000Z", "downloads": 1})
+        self.assertEqual(r["links"][rascunho["id"]], {"ativo": False, "aberturas": 0, "aberto": None, "plays": 0,
+                                                      "tocado": None, "downloads": 0})
+        self.assertEqual(len(r["links"]), 2, "token que o app não pediu fica de fora")
+        chama("/api/pitch/aberturas")
+        self.assertEqual(len(Falsa1CE.lotes), 1, "60 s de cache")
+        chama("/api/pitch/aberturas?fresco=1")
+        self.assertEqual(len(Falsa1CE.lotes), 2)
+
+    def test_aberturas_em_lotes_de_100_e_so_os_300_mais_novos(self):
+        c = self.novo()
+        with open(pitch.ARQ, encoding="utf-8") as f:
+            d = json.load(f)
+        for i in range(350):
+            d["envios"].append({"id": "%012x" % i, "contato": c["id"], "kind": "beat", "item": B1, "titulo": "t",
+                                "url": "https://1ce.lol/shared/" + ("k%042d" % i), "status": "sent", "criado": 1000 + i})
+        pitch._gravar(d)
+        Falsa1CE.aberturas = {}
+        st, r = chama("/api/pitch/aberturas")
+        self.assertEqual(st, 200)
+        self.assertEqual([len(x) for x in Falsa1CE.lotes], [100, 100, 100])
+        pedidos = {t for x in Falsa1CE.lotes for t in x}
+        self.assertIn("k%042d" % 349, pedidos)
+        self.assertNotIn("k%042d" % 49, pedidos)
+
+    def test_aberturas_com_erro_da_1ce_nao_quebra_a_aba(self):
+        self._dois_links()
+        Falsa1CE.aberturas = 429
+        st, r = chama("/api/pitch/aberturas")
+        self.assertEqual(st, 200)
+        self.assertTrue(r["disponivel"])
+        self.assertEqual(r["links"], {})
+        self.assertIn("pause", r["erro"])
+        Falsa1CE.aberturas = {}
+        chama("/api/pitch/aberturas")
+        self.assertEqual(len(Falsa1CE.lotes), 2, "erro não fica em cache")
 
     def test_post_sem_origem_do_studio(self):
         st, _ = chama("/api/pitch/contato", {"ig": "ana", "conversa": True}, origem="https://evil.example")

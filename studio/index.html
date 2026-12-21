@@ -3106,8 +3106,16 @@ function tmApaga(i){const s=TM.lst[i];if(!s||TM.ocup)return;
 // O app nunca manda DM sozinho: cria o link, copia a mensagem e abre a conversa; a pessoa cola e envia no Instagram.
 const PT_ET={new:['New','var(--mu)'],sent:['Sent','var(--ac)'],replied:['Replied','#7dd3fc'],interested:['Interested','var(--warn)'],placed:['Placed','var(--ok)'],passed:['Passed','var(--mu2)']};
 const PT_TI={artist:'Artist',producer:'Producer'};
-const PT={d:null,carr:false,err:null,sel:lsG('studio-pt-sel')||null,et:'all',tipo:'all',q:'',arq:false,itens:null,icarr:false,ierr:null,ocup:false,env:null,lp:null};
+const PT={d:null,carr:false,err:null,sel:lsG('studio-pt-sel')||null,et:'all',tipo:'all',q:'',arq:false,itens:null,icarr:false,ierr:null,ocup:false,env:null,lp:null,ab:null};
 const ptD=t=>{if(!t)return '';const d=new Date(t*1000);return MESC[d.getMonth()]+' '+d.getDate()+(d.getFullYear()!==new Date().getFullYear()?', '+d.getFullYear():'')};
+const ptDI=s=>{const t=Date.parse(s||'');return isNaN(t)?'':ptD(t/1000)};
+// aberturas do link na 1CE (visitas do próprio dono não contam); null quando a 1CE ainda não tem a rota
+const ptAb=e=>e&&PT.ab&&PT.ab.disponivel&&PT.ab.links&&PT.ab.links[e.id]||null;
+function ptAbTxt(e){const a=ptAb(e);if(!a)return '';
+ if(!a.ativo)return ' · link turned off on 1CE';
+ if(!a.aberturas)return e.status==='sent'?' · not opened yet':'';
+ const n=(k,um,v)=>v===1?um:v+' '+k;
+ return ' · opened '+n('times','once',a.aberturas)+(a.aberto?' (last '+ptDI(a.aberto)+')':'')+(a.plays?' · '+n('plays','1 play',a.plays):'')+(a.downloads?' · '+n('downloads','1 download',a.downloads):'')}
 const ptPill=e=>{const s=PT_ET[e]||PT_ET.new;return `<span class="pill" style="color:${s[1]}">${s[0]}</span>`};
 const ptC=id=>PT.d&&PT.d.contatos.find(c=>c.id===id)||null;
 const ptEnvs=cid=>PT.d?PT.d.envios.filter(e=>e.contato===cid):[];
@@ -3154,7 +3162,8 @@ function ptListaHTML(){
  else if(!l.length)h=`<p class="empty">${PT.arq?'No archived contacts here.':'No contacts match.'}</p>`;
  else h=l.map(c=>{const es=ptEnvs(c.id),e=es.find(x=>x.status==='sent'),dr=es.some(x=>x.status==='draft');
   const sub=[c.nome,PT_TI[c.tipo],e?'Last: '+e.titulo+' · '+ptD(e.enviado):'Nothing sent yet'].filter(Boolean).join(' · ');
-  return `<button class="ptrow ${PT.sel===c.id?'on':''}" onclick="ptSel('${esc(c.id)}')">${ptAv(c)}<span class="tx"><b>@${esc(c.ig)}</b><span>${esc(sub)}</span></span>${dr?'<span class="pttag ac">Draft</span>':''}${ptPill(c.etapa)}</button>`}).join('');
+  const ab=ptAb(e);
+  return `<button class="ptrow ${PT.sel===c.id?'on':''}" onclick="ptSel('${esc(c.id)}')">${ptAv(c)}<span class="tx"><b>@${esc(c.ig)}</b><span>${esc(sub)}</span></span>${dr?'<span class="pttag ac">Draft</span>':''}${ab&&ab.ativo&&ab.aberturas?'<span class="pttag ok" title="They opened your last link">Opened</span>':''}${ptPill(c.etapa)}</button>`}).join('');
  if(na||PT.arq)h+=`<div class="acts" style="margin-top:10px"><button class="btn s gh" onclick="PT.arq=!PT.arq;PT.et='all';rPitch()">${PT.arq?ic('back',14)+' Back to contacts':ic('folder',14)+' Archived ('+na+')'}</button></div>`;
  return h}
 function ptDetHTML(){if(!PT.d)return '';const c=ptC(PT.sel);
@@ -3169,7 +3178,7 @@ function ptDetHTML(){if(!PT.d)return '';const c=ptC(PT.sel);
   <div class="ptsec"><div class="ptsh"><h4>Sent links</h4>${arq?'':`<button class="btn pri s" onclick="ptNovoEnvio('${esc(c.id)}')">${ic('send',14)} Send a beat or pack</button>`}</div>${es.length?es.map(ptEnvHTML).join(''):'<p class="empty">Nothing sent yet.</p>'}</div>
  </div>`}
 function ptEnvHTML(e){const s=e.status==='sent';
- return `<div class="tmrow"><span class="ptk">${ic(e.kind==='pack'?'layers':'beats',16)}</span><div class="tx"><b>${esc(e.titulo)}</b><span>${s?'Sent '+esc(ptD(e.enviado)):'Link made '+esc(ptD(e.criado))+' · not marked as sent'}</span></div>
+ return `<div class="tmrow"><span class="ptk">${ic(e.kind==='pack'?'layers':'beats',16)}</span><div class="tx"><b>${esc(e.titulo)}</b><span>${s?'Sent '+esc(ptD(e.enviado)):'Link made '+esc(ptD(e.criado))+' · not marked as sent'}${esc(ptAbTxt(e))}</span></div>
   ${s?'<span class="pttag ok">Sent</span>':'<span class="pttag ac">Draft</span>'}
   <button class="ib" title="Copy link" aria-label="Copy link" onclick="ptCopiaLink('${esc(e.id)}')">${ic('copy',14)}</button>
   ${s?`<button class="btn s gh" onclick="ptMarca('${esc(e.id)}','desfazer')">Undo</button>`:`<button class="btn s" onclick="ptMarca('${esc(e.id)}','enviado')">Mark sent</button><button class="ib" title="Discard link" aria-label="Discard link" onclick="ptDescarta('${esc(e.id)}')">${ic('x',14)}</button>`}</div>`}
@@ -3180,8 +3189,11 @@ function ptLoopsHTML(c,arq){const ls=c.loops||[],es=ptEnvs(c.id);
   :'<p class="empty">Mark the beats where you used their loops. Each one shows up as a suggestion until you send it to them.</p>'}</div>`}
 function ptDepois(){rPitch();if(!PT.carr)ptCarrega()}
 async function ptCarrega(){PT.carr=true;
- try{PT.d=await api('/api/pitch');PT.err=null;if(PT.sel&&!ptC(PT.sel))PT.sel=null}catch(e){PT.err=e.message}
+ try{PT.d=await api('/api/pitch');PT.err=null;if(PT.sel&&!ptC(PT.sel))PT.sel=null;ptAberturas()}catch(e){PT.err=e.message}
  PT.carr=false;rPitch()}
+// os números chegam depois da lista; um erro aqui não atrapalha a aba (só não mostra as aberturas)
+async function ptAberturas(){if(!PT.d||!PT.d.envios.length)return;
+ try{PT.ab=await api('/api/pitch/aberturas')}catch(e){PT.ab=null}rPitch()}
 function ptSel(id){PT.sel=id;lsS('studio-pt-sel',id);rPitch()}
 async function ptPost(p,b,ok){if(PT.ocup)return null;PT.ocup=true;
  try{const r=await api(p,b);if(r&&r.contatos)PT.d=r;if(ok)toast(ok);return r}catch(e){toast(e.message);return null}

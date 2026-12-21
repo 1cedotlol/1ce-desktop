@@ -42,10 +42,18 @@ A draft for the same contact and item reuses its link; a new send after
 
 - `GET /api/library/files/items` lists beats and packs (cached 60 s).
 - `POST /api/public/share/{beat|pack}/{id}` returns `{token}` (each call is a
-  new link). It works with an API key. The Desktop sign-in token is not allowed
-  on this route yet (`desktop_route_forbidden`); the tab then says that 1CE does
-  not let the desktop app do this yet. `ROTA_LINK` in `studio/pitch.py` is the
-  one place to change when 1CE adds a desktop route.
+  new link, so every person gets their own). Songs use `beat`. It works with an
+  API key, and with the Desktop sign-in once 1CE ships tofdidthat/1ce-v2#211;
+  before that the sign-in gets `desktop_route_forbidden` and the tab says that
+  1CE does not let the desktop app do this yet.
+- `POST /api/sharing/links/opens` with `{tokens}` (1 to 100) returns opens,
+  plays and downloads per link (the owner's own visits do not count). The tab
+  asks for the 300 most recent links that are not discarded, at most once a minute,
+  and shows "opened N times" on each link and an "Opened" tag on the contact.
+  Without the route (404 or 403) the numbers are simply not shown.
+- Link settings (on/off, password, downloads, comments) are per beat or pack on
+  the 1CE web, so they apply to every link of that item. A link turned off
+  there shows as "link turned off on 1CE".
 
 ## Meta API later
 

@@ -35,7 +35,12 @@ MODELOS = {
 }
 # a rota da 1CE que cria um link privado de um beat ou pack; cada chamada cria um link novo
 ROTA_LINK = "/api/public/share/{kind}/{item}"
+# aberturas, plays e downloads por link (até 100 tokens por pedido, 120 pedidos por minuto)
+ROTA_ABERTURAS = "/api/sharing/links/opens"
+LOTE_ABERTURAS, MAX_ABERTURAS = 100, 300  # só os links mais recentes: no máximo 3 pedidos por leitura
+TOKEN_URL_RE = re.compile(r"/shared/([A-Za-z0-9_-]{43})$")
 _itens = {"t": 0, "v": None}
+_abert = {"t": 0, "v": None}
 
 
 def _vazio():
@@ -336,5 +341,48 @@ def itens(fresco=False):
     return _itens["v"]
 
 
+def _n(v):
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
+
+
+def _quando(v):
+    return v[:40] if isinstance(v, str) and v else None
+
+
+def aberturas(fresco=False):
+    """O que aconteceu em cada link mandado: aberturas, plays e downloads (visitas suas não contam).
+    Sem a rota na 1CE (antes da atualização dela) volta disponivel=False e a tela só não mostra os números."""
+    if not fresco and _abert["v"] is not None and time.time() - _abert["t"] < 60:
+        return _abert["v"]
+    with _lock:
+        d = _ler()
+    envs = sorted((e for e in d["envios"] if e.get("status") in ("draft", "sent")),
+                  key=lambda e: e.get("criado") or 0, reverse=True)
+    por_token = {}
+    for e in envs:
+        m = TOKEN_URL_RE.search(str(e.get("url") or ""))
+        if m and (m.group(1) in por_token or len(por_token) < MAX_ABERTURAS):
+            por_token.setdefault(m.group(1), []).append(e["id"])
+    tokens, links = list(por_token), {}
+    try:
+        for i in range(0, len(tokens), LOTE_ABERTURAS):
+            lote = tokens[i:i + LOTE_ABERTURAS]
+            r = sv.onece(ROTA_ABERTURAS, body={"tokens": lote}, method="POST")
+            lista = r.get("links") if isinstance(r, dict) and isinstance(r.get("links"), list) else []
+            for x in lista:
+                if not isinstance(x, dict) or x.get("token") not in lote or x.get("found") is not True:
+                    continue  # link de outra conta ou que a 1CE não conhece: não mostra nada
+                info = {"ativo": x.get("active") is True, "aberturas": _n(x.get("opens")), "aberto": _quando(x.get("lastOpenedAt")),
+                        "plays": _n(x.get("plays")), "tocado": _quando(x.get("lastPlayedAt")), "downloads": _n(x.get("downloads"))}
+                for eid in por_token[x["token"]]:
+                    links[eid] = info
+    except sv.ErroServico as e:
+        fora = e.code == 404 or e.http in (403, 404, 405) or e.codigo == "desktop_route_forbidden"
+        return {"disponivel": not fora, "links": {}, "erro": None if fora else str(e)}
+    _abert.update(t=time.time(), v={"disponivel": True, "links": links, "erro": None})
+    return _abert["v"]
+
+
 def esquecer():
     _itens["v"] = None
+    _abert["v"] = None

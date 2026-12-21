@@ -263,6 +263,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, pitch.estado())
         if path == "/api/pitch/itens":
             return self.send(200, pitch.itens(q.get("fresco") == "1"))
+        if path == "/api/pitch/aberturas":
+            return self.send(200, pitch.aberturas(q.get("fresco") == "1"))
         m = STEMS_RE.match(path)
         if m:
             bid, acao = m.group(1), m.group(2)
