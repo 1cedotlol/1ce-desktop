@@ -1,5 +1,6 @@
 mod audio_queue;
 mod beat_review;
+mod connected_apps;
 mod desktop_upload;
 mod explorer;
 mod flp_metadata;
@@ -74,6 +75,7 @@ pub fn run() {
         .manage(render::ExportState::default())
         .manage(render::finalize::DeliveryState::default())
         .manage(studio::StudioState::default())
+        .manage(connected_apps::ConnectedApps::default())
         .setup(|app| {
             explorer::submit(app.handle(), std::env::args().skip(1));
             let timer = production_timer::ProductionTimerState::load(app.handle())
@@ -84,6 +86,7 @@ pub fn run() {
             task_overlay::setup(app.handle()).map_err(|error| std::io::Error::other(error))?;
             production_timer::start_checkpoint_worker(app.handle());
             studio::setup(app.handle());
+            connected_apps::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -167,7 +170,9 @@ pub fn run() {
             task_overlay::task_overlay_set_expanded,
             task_overlay::task_overlay_drag,
             studio::studio_status,
-            studio::studio_open
+            studio::studio_open,
+            connected_apps::connected_apps_settings,
+            connected_apps::save_connected_apps_settings
         ])
         .build(tauri::generate_context!())
         .expect("failed to build 1CE Desktop")

@@ -25,7 +25,7 @@ struct BatchReset {
     running: Arc<AtomicBool>,
     jobs: Arc<Mutex<Vec<ExportJob>>>,
 }
-fn active(state: &str) -> bool {
+pub(crate) fn active(state: &str) -> bool {
     matches!(
         state,
         "queued"
@@ -56,7 +56,7 @@ impl Drop for BatchReset {
         self.running.store(false, Ordering::Release);
     }
 }
-fn same_folder(a: &str, b: &str) -> bool {
+pub(crate) fn same_folder(a: &str, b: &str) -> bool {
     let key = |p: &str| p.replace('\\', "/").trim_end_matches('/').to_lowercase();
     key(a) == key(b)
 }
@@ -130,6 +130,14 @@ impl ExportState {
             cancel: self.cancel.clone(),
         })
     }
+    /// Rows and the batch flag, for exports that connected apps ask for.
+    pub(crate) fn snapshot(&self) -> (Vec<ExportJob>, bool) {
+        let jobs = self.jobs.lock().map(|l| l.clone()).unwrap_or_default();
+        (jobs, self.running.load(Ordering::Acquire))
+    }
+    pub(crate) fn request_cancel(&self) {
+        self.cancel.store(true, Ordering::Release);
+    }
 }
 
 #[derive(Deserialize)]
@@ -138,6 +146,15 @@ pub struct ExportInput {
     folder: String,
     expected_file: String,
     title: String,
+}
+impl ExportInput {
+    pub(crate) fn new(folder: String, expected_file: String, title: String) -> Self {
+        Self {
+            folder,
+            expected_file,
+            title,
+        }
+    }
 }
 
 #[tauri::command]

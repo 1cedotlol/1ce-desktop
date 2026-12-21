@@ -147,6 +147,27 @@ class H(BaseHTTPRequestHandler):
         except Exception as e:
             return self.send(500, {"erro": f"App error: {str(e)[:200]}"})
 
+    def app_interno(self, path, q):
+        """Rotas só do app nativo (o processo Rust do 1CE Desktop), com a chave local X-Studio-Token.
+        Servem os pedidos de export do Claude/ChatGPT: o token de acesso da sessão 1CE (o refresh fica
+        aqui, ele gira e vale uma vez só) e a lista de projetos deste PC."""
+        dado = (self.headers.get("X-Studio-Token") or "").encode()
+        if not (TOKEN and hmac.compare_digest(dado, TOKEN.encode())):
+            return self.send(403, {"erro": "Forbidden."})
+        sem_cache = {"Cache-Control": "no-store"}
+        if path == "/api/app/acesso":
+            if not sessao.ativa():
+                return self.send(409, {"erro": "Sign in with 1CE in Settings."}, extra=sem_cache)
+            antigo = self.headers.get("X-Studio-Antigo") or None
+            if antigo and not sessao.TOK_A.match(antigo):
+                antigo = None
+            email = str(contas.info("onece").get("email") or "").strip().lower()
+            conta = hashlib.sha256(email.encode()).hexdigest()[:16] if email else "sessao"
+            return self.send(200, {"token": sessao.token(antigo), "conta": conta, "api": sv.ONECE}, extra=sem_cache)
+        if path == "/api/app/projetos":
+            return self.send(200, {"projetos": bib.projetos_app(q.get("rescan") == "1")}, extra=sem_cache)
+        return self.send(404, {"erro": "not found"})
+
     # ---------- GET ----------
     def do_GET(self):
         if not self.host_ok():
@@ -159,6 +180,8 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/ping":
             dado = (self.headers.get("X-Studio-Token") or "").encode()
             return self.send(200, {"app": bool(TOKEN) and hmac.compare_digest(dado, TOKEN.encode())})
+        if path.startswith("/api/app/"):
+            return self.app_interno(path, q)
         if path == "/":
             with open(os.path.join(HERE, "index.html"), "rb") as f:
                 return self.send(200, f.read(), "text/html; charset=utf-8", {"Cache-Control": "no-store"})
