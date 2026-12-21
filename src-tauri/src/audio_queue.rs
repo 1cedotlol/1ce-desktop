@@ -14,6 +14,9 @@ impl Drop for Reservation {
         BUSY.store(false, Ordering::Release);
     }
 }
+pub(crate) fn busy() -> bool {
+    BUSY.load(Ordering::Acquire)
+}
 pub(crate) fn reserve() -> Result<Reservation, String> {
     BUSY.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .map_err(|_| "Another queue operation is running".to_string())?;

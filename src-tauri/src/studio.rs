@@ -312,6 +312,13 @@ pub fn open_view(app: &AppHandle, view: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The Studio's local key while it runs, for the app's own calls to the Studio.
+pub(crate) fn local_token(app: &AppHandle) -> Option<String> {
+    let state = app.try_state::<StudioState>()?;
+    let inner = state.0.lock().ok()?;
+    (inner.state == "ready" && !inner.token.is_empty()).then(|| inner.token.clone())
+}
+
 fn is_ready(app: &AppHandle) -> bool {
     let token = match app.state::<StudioState>().0.lock() {
         Ok(inner) if inner.state == "ready" => inner.token.clone(),
