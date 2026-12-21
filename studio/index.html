@@ -2399,7 +2399,7 @@ const exErr=e=>exTr(e&&e.message!=null?e.message:String(e));
 function exLeFila(v){return Array.isArray(v)?v.filter(b=>b&&typeof b==='object'&&typeof b.folder==='string'&&typeof b.folderName==='string'&&(b.kind===undefined||b.kind==='project'||b.kind==='audio')&&['ready','missing','multiple','invalid'].includes(b.state)).slice(0,EX_MAX):[]}
 const exObj=v=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
 const EX={fila:exLeFila(lsJ('studio-exp-fila',[])),nomes:exObj(lsJ('studio-exp-nomes',{})),ent:exObj(lsJ('studio-exp-entregas',{})),ids:exObj(lsJ('studio-exp-ids',{})),titulos:exObj(lsJ('studio-exp-titulos',{})),
- jobs:[],jobsJ:'',rodando:false,aud:[],audJ:'',audRod:false,up:{},subindo:false,upCancel:false,upBusy:false,conta:null,cfg:null,st:null,rec:[],timer:null,
+ jobs:[],jobsJ:'',rodando:false,aud:[],audJ:'',audRod:false,up:{},subindo:false,upCancel:false,upBusy:false,cfg:null,st:null,rec:[],timer:null,
  modo:lsG('studio-exp-modo')==='upload'?'upload':'export',fmt:['wav','mp3','both'].includes(lsG('studio-exp-fmt'))?lsG('studio-exp-fmt'):'both',
  stems:lsG('studio-exp-stems')!=='false',smart:lsG('studio-exp-smart')==='true',tpl:lsG('studio-exp-tpl')||EX_TPL,
  ocupado:false,erro:null,msg:null,tplMsg:null,aberto:new Set(),fech:new Set(),kd:new Set(),dlv:{},ed:null,epE:0,epA:0,pE:false,pA:false,
@@ -2453,7 +2453,7 @@ function exEstado(){const o=EX.ocupado,r=EX.rodando,a=EX.audRod,su=EX.subindo,ub
  return {queue:JSON.stringify(EX.fila),busy:o,rename:!o&&!r&&!a&&!su&&!rec&&EX.fila.some(exPrecisaRen),
   export:!o&&!a&&!su&&exMotorOk()&&!rec&&EX.fila.some(b=>exPodeUm(b)),exporting:r,
   findKey:!o&&!r&&!a&&!su&&EX.fila.some(exAnalisavel),analyzing:a,mode:EX.modo,
-  upload:!o&&!r&&!a&&!ub&&EX.conta!=null&&exSubiveis().length>0,uploading:su,connected:EX.conta!=null,error:EX.erro}}
+  upload:!o&&!r&&!a&&!ub&&exLig()&&exSubiveis().length>0,uploading:su,connected:exLig(),error:EX.erro}}
 function exSalva(){const ks=new Set(EX.fila.map(b=>exK(b.folder)));
  for(const o of [EX.nomes,EX.ent])for(const k of Object.keys(o))if(!ks.has(k))delete o[k];
  lsS('studio-exp-fila',EX.fila);lsS('studio-exp-nomes',EX.nomes);lsS('studio-exp-entregas',EX.ent);lsS('studio-exp-ids',EX.ids);lsS('studio-exp-titulos',EX.titulos);
@@ -2500,7 +2500,7 @@ function exLinha(b){const k=exK(b.folder),id=exId(b),j=exJob(b),a=exAJ(b),s=exSt
   :`<button class="exnb" data-f="exnb-${id}" title="${esc(tit)}${d?'':' · click to rename'}" onclick="exNomeEdita('${id}')" ${o||b.state!=='ready'||d?'disabled':''}>${esc(tit)}</button>`;
  let ac;
  if(s.t==='render')ac=`<button class="btn s" data-f="exa-${id}" onclick="exCancela('export')" ${EX.rodando&&!exPausa()?'':'disabled'}>${exPausa()?'Stopping…':'Cancel'}</button>`;
- else if(EX.modo==='upload'&&ui&&!feito)ac=`<button class="btn pri s" data-f="exa-${id}" onclick="exSobeUm('${id}')" ${o||EX.conta==null?'disabled':''} title="${EX.conta==null?'Connect your 1CE account first':'Goes to your private 1CE library'}">${ic('upload',13)} Upload</button>`;
+ else if(EX.modo==='upload'&&ui&&!feito)ac=`<button class="btn pri s" data-f="exa-${id}" onclick="exSobeUm('${id}')" ${o||!exLig()?'disabled':''} title="${!exLig()?'Sign in with 1CE in Settings first':'Goes to your private 1CE library'}">${ic('upload',13)} Upload</button>`;
  else if(EX.modo==='export'&&exPodeUm(b))ac=`<button class="btn pri s" data-f="exa-${id}" onclick="exUm('${id}')" ${o||exPausa()||!exMotorOk()||EX.rec.length?'disabled':''} title="Exports only this beat">${ic('exp',13)} ${j&&['failed','key_failed','cancelled'].includes(j.state)?'Try again':'Export'}</button>`;
  else if(s.t==='key'&&exPendente(b))ac=`<button class="btn s" data-f="exa-${id}" onclick="exDet('${id}',true)">Set key</button>`;
  else if(s.t==='disk'&&ui&&!feito)ac=`<button class="btn s" data-f="exa-${id}" onclick="exSobeUm('${id}')" ${o?'disabled':''} title="Goes to your private 1CE library">${ic('upload',13)} Upload</button>`;
@@ -2552,9 +2552,9 @@ function exDl(id,f,val){const b=exPor(id);if(!b)return;const v=EX.dlv[exK(b.fold
 const exRecibo=d=>`<details class="exdl"><summary>Delivered: <b>${esc(d.finalName)}</b>${d.key&&d.key.root?` · ${esc(d.key.root)} ${esc(EX_MODO[d.key.mode]||'')}`:''}</summary><ul class="expaths">${(d.destinations||[]).map(p=>`<li>${esc(exMostra(p))}</li>`).join('')}</ul></details>`;
 function exBarra(){const o=exOcup(),up=EX.modo==='upload',n=EX.fila.length,pe=EX.fila.filter(b=>exPodeUm(b)).length,sub=exSubiveis().length,ren=EX.fila.filter(exPrecisaRen).length,an=EX.fila.some(exAnalisavel),rec=EX.rec.length>0,trava=EX.rodando||EX.subindo;
  const modo=`<div class="seg" role="group" aria-label="Queue mode"><button class="${up?'':'on'}" data-f="exm-e" onclick="exModo('export')" ${trava?'disabled':''} aria-pressed="${!up}">Export</button><button class="${up?'on':''}" data-f="exm-u" onclick="exModo('upload')" ${trava?'disabled':''} aria-pressed="${up}">Upload to 1CE</button></div>`;
- const meio=up?`<span class="chip on" style="cursor:default">1CE library · private</span>${EX.conta==null?`<button class="btn s" data-f="excon" onclick="exConecta()" ${EX.upBusy?'disabled':''}>${ic('key',14)} Connect 1CE</button>`:'<span class="mu sm" style="display:inline-flex;align-items:center;gap:6px"><i class="sd pub"></i>account connected</span>'}`
+ const meio=up?`<span class="chip on" style="cursor:default">1CE library · private</span>${!exLig()?`<button class="btn s" data-f="excon" onclick="exConecta()" ${EX.upBusy||exEntrando()?'disabled':''}>${ic('key',14)} ${exEntrando()?'Finish in your browser…':'Sign in with 1CE'}</button>`:`<span class="mu sm" style="display:inline-flex;align-items:center;gap:6px"><i class="sd pub"></i>${esc(exQuem())}</span>`}`
   :`${EX.audRod?`<button class="chip" data-f="exfk" onclick="exCancela('key')">Cancel Find Key</button>`:`<button class="chip" data-f="exfk" onclick="exFindKey()" ${o||!an?'disabled':''} title="Finds the key of loose audio files in the queue">${ic('key',13)} Find Key</button>`}<button class="chip" data-f="exren" onclick="exRenomeia()" ${o||rec||!ren?'disabled':''} title="Applies the new names to folders and files">Rename${ren?' '+ren:''}</button><button class="chip ${EX.smart?'on':''}" data-f="exsmt" onclick="exSmart()" ${o?'disabled':''} aria-pressed="${EX.smart}" title="Suggests the name from the template in Settings: name, BPM, key and producer">Smart Rename</button><span class="exsep"></span><button class="chip ${EX.fmt!=='mp3'?'on':''}" data-f="exwav" onclick="exFmt('wav')" ${o?'disabled':''} aria-pressed="${EX.fmt!=='mp3'}">WAV</button><button class="chip ${EX.fmt!=='wav'?'on':''}" data-f="exmp3" onclick="exFmt('mp3')" ${o?'disabled':''} aria-pressed="${EX.fmt!=='wav'}">MP3</button><button class="chip ${EX.stems?'on':''}" data-f="exstm" onclick="exStems()" ${o?'disabled':''} aria-pressed="${EX.stems}">Stems</button>`;
- const pri=up?(EX.subindo?`<button class="btn pri s" data-f="expri" onclick="exCancela('upload')" ${EX.upCancel?'disabled':''}>${EX.upCancel?'Stopping…':'Cancel upload'}</button>`:`<button class="btn pri s" data-f="expri" onclick="exSobeFila()" ${o||EX.conta==null||!sub?'disabled':''}>${ic('upload',14)} ${sub?`Upload ${sub} to 1CE`:'Upload to 1CE'}</button>`)
+ const pri=up?(EX.subindo?`<button class="btn pri s" data-f="expri" onclick="exCancela('upload')" ${EX.upCancel?'disabled':''}>${EX.upCancel?'Stopping…':'Cancel upload'}</button>`:`<button class="btn pri s" data-f="expri" onclick="exSobeFila()" ${o||!exLig()||!sub?'disabled':''}>${ic('upload',14)} ${sub?`Upload ${sub} to 1CE`:'Upload to 1CE'}</button>`)
   :(EX.rodando?`<button class="btn pri s" data-f="expri" onclick="exCancela('export')" ${exPausa()?'disabled':''}>${exPausa()?'Stopping…':'Cancel export'}</button>`:`<button class="btn pri s" data-f="expri" onclick="exExporta()" ${o||exPausa()||!pe||!exMotorOk()||rec?'disabled':''}>${ic('exp',14)} ${pe>1?`Export ${pe} pending`:pe===1?'Export 1 pending':'Export'}</button>`);
  return `<div class="exbar">${modo}${meio}<span style="flex:1"></span><button class="ib" data-f="exrel" title="Read folders again" aria-label="Read folders again" onclick="exRele()" ${o||!n?'disabled':''}>${ic('refresh',15)}</button>${pri}</div>`}
 // redesenho que não rouba clique nem digitação: espera o dedo soltar e o campo perder o foco
@@ -2684,30 +2684,32 @@ async function exPollA(){if(!TAURI||EX.pA||EX.iniA)return;EX.pA=true;const ep=EX
  try{const s=await exInv('audio_analysis_status');if(ep!==EX.epA||EX.iniA)return;const jobs=Array.isArray(s&&s.jobs)?s.jobs:[],jj=JSON.stringify(jobs);
   const mud=jj!==EX.audJ||!!s.running!==EX.audRod;EX.aud=jobs;EX.audJ=jj;EX.audRod=!!(s&&s.running);if(mud)exPinta()}
  catch(e){}finally{EX.pA=false}}
-// conta 1CE do app (login pelo navegador); separada da chave de API do Studio
-async function exConta(){if(!TAURI)return;try{const a=await exInv('desktop_upload_account'),c=a==null?null:a;if(c!==EX.conta){EX.conta=c;exPinta();rAjDesk()}}catch(e){}}
-async function exConecta(){if(!TAURI||EX.conectando)return;EX.conectando=true;EX.erro=null;exPinta();rAjDesk();
- try{EX.conta=await exInv('authorize_desktop_upload');EX.msg='1CE account connected for uploads.'}catch(e){EX.erro=exErr(e)}
- finally{EX.conectando=false;exPinta();rAjDesk()}}
-function exDesconecta(){if(EX.upBusy||EX.subindo)return;
- confirma({titulo:'Disconnect uploads to 1CE?',ok:'Disconnect',html:'<p class="mu" style="margin-top:10px">The app stops uploading beats to your library until you connect again. Nothing is deleted on 1CE.</p>',
-  fn:async()=>{try{await exInv('disconnect_desktop_upload');EX.conta=null}catch(e){EX.erro=exErr(e)}exPinta();rAjDesk()}})}
-function exSobeFila(via){if(exOcup()||EX.conta==null)return;const p=exSubiveis();if(!p.length)return;
+// o upload usa o login da 1CE do Studio (Settings › 1CE), o mesmo dos exports pelo Claude e pelo ChatGPT:
+// nada de segunda autorização no navegador
+function exLig(){return !!TAURI&&sessao1ce()}
+function exEntrando(){return ENT.st==='esperando'}
+function exQuem(){const c=CONTAS&&CONTAS.onece;return c&&(c.email||c.usuario)||'signed in'}
+async function exConta(){if(!TAURI)return;if(!CONTAS)await carregaContas();exPinta();rAjDesk()}
+// sem login: Settings e o login da 1CE no navegador; o fim do login repinta a fila (rTudo › exDepois)
+function exConecta(){if(!TAURI||exLig())return;if(view!=='conf')go('conf');if(!exEntrando())entrar()}
+// a 1CE recusou o login: relê a conta para a fila pedir o login de novo
+function exSaiu(){carregaContas().then(()=>{exPinta();rAjDesk()})}
+function exSobeFila(via){if(exOcup()||!exLig())return;const p=exSubiveis();if(!p.length)return;
  const vai=()=>exSobeJa(p.map(x=>exK(x.b.folder)));if(via==='compacta'){vai();return}
  confirma({titulo:p.length===1?'Upload 1 beat to 1CE?':`Upload ${p.length} beats to 1CE?`,ok:'Upload',fn:vai,
   html:`<p class="mu" style="margin-top:10px">They go to your library as private. Audio that is already there is not duplicated.</p><div class="chg">${exLi(p,x=>`<div><b>${esc(x.it.title)}</b>${x.it.stems?' <span class="mu">+ stems</span>':''}</div>`)}</div>`})}
 function exSobeUm(id){const b=exPor(id);if(!b||exOcup())return;const it=exUpItem(b);if(!it){exRevisa(id);return}
- if(EX.conta==null){EX.erro='Connect your 1CE account before uploading.';exPinta();return}
+ if(!exLig()){EX.erro='Sign in with 1CE in Settings before uploading.';exPinta();return}
  confirma({titulo:'Upload to 1CE?',ok:'Upload',fn:()=>exSobeJa([exK(b.folder)]),
   html:`<p class="mu" style="margin-top:10px">Goes to your library as private.</p><div class="chg"><div><b>${esc(it.title)}</b>${it.stems?' <span class="mu">+ stems</span>':''}</div></div>`})}
-async function exSobeJa(ks){if(exOcup())return;let conta=EX.conta;if(conta==null){try{conta=await exInv('desktop_upload_account')}catch(e){}}
- if(conta==null){EX.conta=null;EX.erro='Connect your 1CE account before uploading.';exPinta();return}
+async function exSobeJa(ks){if(exOcup())return;
+ if(!exLig()){EX.erro='Sign in with 1CE in Settings before uploading.';exPinta();return}
  EX.upCancel=false;EX.subindo=true;EX.upBusy=true;EX.erro=null;EX.msg=null;ks.forEach(k=>EX.up[k]={state:'queued',msg:''});exPinta();const falhas=[];let n=0;
  try{for(const k of ks){if(EX.upCancel){if(EX.up[k]&&EX.up[k].state==='queued')delete EX.up[k];continue}
    const b=EX.fila.find(x=>exK(x.folder)===k),it=b&&exUpItem(b);if(!it){delete EX.up[k];continue}
    EX.up[k]={state:'uploading',msg:''};exPinta();
-   try{const r=await exInv('upload_private_beat',{account:conta,title:it.title,audioPath:it.audio,stemsPath:it.stems||null});EX.up[k]={state:'done',msg:r&&r.reused?'Already on 1CE':'On 1CE'};n++}
-   catch(e){const m=exErr(e);falhas.push(`${it.title}: ${m}`);EX.up[k]={state:'error',msg:m};if(/reconnect/i.test(String(e&&e.message||e))){EX.upCancel=true;EX.conta=null}}
+   try{const r=await exInv('upload_signed_in_beat',{title:it.title,audioPath:it.audio,stemsPath:it.stems||null});EX.up[k]={state:'done',msg:r&&r.reused?'Already on 1CE':'On 1CE'};n++}
+   catch(e){const m=exErr(e);falhas.push(`${it.title}: ${m}`);EX.up[k]={state:'error',msg:m};if(/sign in with 1CE/i.test(String(e&&e.message||e))){EX.upCancel=true;exSaiu()}}
    exPinta()}}
  finally{EX.subindo=false;EX.upBusy=false;EX.upCancel=false;if(falhas.length)EX.erro=falhas.join('\n');if(n)EX.msg=n===1?'1 beat in your 1CE library.':n+' beats in your 1CE library.';exPinta();rAjDesk()}}
 async function exCompacta(){try{await exInv('production_timer_set_queue_mode',{enabled:true});await exInv('production_timer_show');exAnuncia(true)}catch(e){EX.erro=exErr(e);exPinta()}}
@@ -2804,7 +2806,7 @@ function exRvPinta(){const r=EX.rv,m=$('#exmodal');if(!r){m.classList.remove('on
    ${up&&up.audio?`<p class="sm" title="${esc(exMostra(up.audio))}">${esc(exBase(up.audio))}${up.stems?' <span class="mu">+ stems ZIP</span>':''}</p>`:''}
    ${u?`<p><span class="pill" style="color:${EX_COR[exUpRot(u).t]}">${esc(exUpRot(u).l)}</span></p>`:''}
    ${d?`<p class="mu sm">Delivered as <b>${esc(d.finalName)}</b></p>`:''}
-   ${EX.conta==null?`<p class="mu sm">To upload, connect the app’s 1CE account.</p><div class="acts" style="margin-top:8px"><button class="btn s" onclick="exConecta()" ${EX.conectando?'disabled':''}>${ic('key',13)} ${EX.conectando?'Opening the browser…':'Connect 1CE'}</button></div>`:''}</div>
+   ${!exLig()?`<p class="mu sm">To upload, sign in with 1CE.</p><div class="acts" style="margin-top:8px"><button class="btn s" onclick="exConecta()" ${exEntrando()?'disabled':''}>${ic('key',13)} ${exEntrando()?'Finish in your browser…':'Sign in with 1CE'}</button></div>`:''}</div>
  </div>
  <div class="card" style="margin-top:14px"><div class="exmn"><div class="nh" style="margin:0">${ic('type',16)} Name preview</div><button class="chip ${EX.smart?'on':''}" id="exrvsm" onclick="exRvSmart()" ${trava?'disabled':''} aria-pressed="${EX.smart}" title="Suggests the name from the template in Settings">Smart Rename</button></div>
   <input id="exrvn" class="exin" style="margin-top:10px" maxlength="120" value="${esc(r.name)}" ${trava?'disabled':''} spellcheck="false" aria-label="Proposed name" oninput="exRvDigita(this)" onkeydown="if(event.key==='Enter'){event.preventDefault();exRvRenomeia()}">
@@ -2841,15 +2843,15 @@ async function exRvRenomeado(old,o,title){const np=o.newPath,ok=exK(old.folder),
   try{const l=await exInv('inspect_review_beat',{path:np});if(EX.rv===r){r.local=l;r.audio=exSelAudio(l)}}catch(e){}}
  exBeatsRe();await exRecs()}
 function exRvSobe(){const r=EX.rv,s=exRvEstado();if(!r||!s||!s.sobe)return;const d={...s.up,title:s.nome};
- if(EX.conta==null){r.notice={t:'Connect your 1CE account first (here, in Settings, or in the queue in Upload to 1CE mode).',err:true};exRvPinta();return}
+ if(!exLig()){r.notice={t:'Sign in with 1CE in Settings first.',err:true};exRvPinta();return}
  confirma({titulo:'Upload to 1CE?',ok:'Upload',fn:()=>exRvSobeJa(s.b,d),
   html:`<p class="mu" style="margin-top:10px">Goes to your library as private. Audio that is already there is not duplicated.</p><div class="chg"><div><i>Name</i><b>${esc(d.title)}</b></div><div><i>Audio</i>${esc(exBase(d.audio))}</div>${d.stems?`<div><i>Stems</i>${esc(exBase(d.stems))}</div>`:''}</div>`})}
-async function exRvSobeJa(b,d){const r=EX.rv,k=exK(b.folder);if(exOcup())return;let conta=EX.conta;if(conta==null){try{conta=await exInv('desktop_upload_account')}catch(e){}}
- if(conta==null){EX.conta=null;if(EX.rv===r){r.notice={t:'Connect your 1CE account first.',err:true};exRvPinta()}return}
+async function exRvSobeJa(b,d){const r=EX.rv,k=exK(b.folder);if(exOcup())return;
+ if(!exLig()){if(EX.rv===r){r.notice={t:'Sign in with 1CE in Settings first.',err:true};exRvPinta()}return}
  EX.upBusy=true;EX.up[k]={state:'uploading',msg:''};if(r){r.op=true;r.notice={t:'Uploading to your 1CE library…'}}exRvPinta();exPinta();
- try{const x=await exInv('upload_private_beat',{account:conta,title:d.title,audioPath:d.audio,stemsPath:d.stems||null});EX.up[k]={state:'done',msg:x&&x.reused?'Already on 1CE':'On 1CE'};
+ try{const x=await exInv('upload_signed_in_beat',{title:d.title,audioPath:d.audio,stemsPath:d.stems||null});EX.up[k]={state:'done',msg:x&&x.reused?'Already on 1CE':'On 1CE'};
   if(r)r.notice={t:x&&x.reused?'This audio is already in your private 1CE library. The existing beat was kept.':'Beat saved in your private 1CE library.'}}
- catch(e){const m=exErr(e);EX.up[k]={state:'error',msg:m};if(r)r.notice={t:m,err:true};if(/reconnect/i.test(String(e&&e.message||e)))EX.conta=null}
+ catch(e){const m=exErr(e);EX.up[k]={state:'error',msg:m};if(r)r.notice={t:m,err:true};if(/sign in with 1CE/i.test(String(e&&e.message||e)))exSaiu()}
  finally{EX.upBusy=false;if(r)r.op=false;if(EX.rv===r)exRvPinta();exPinta()}}
 // --- Ajustes do 1CE Desktop: modelo de nome, pastas do export, conta de envio, timer e recuperação ---
 function ajDeskHTML(){const c=EX.cfg,o=exOcup()||EX.ajOcup,t=EX.timer,rc=EX.recup,tpl=EX.tplD!=null?EX.tplD:EX.tpl;
@@ -2863,8 +2865,8 @@ function ajDeskHTML(){const c=EX.cfg,o=exOcup()||EX.ajOcup,t=EX.timer,rc=EX.recu
   :EX.cfgErr?`<p class="hint bad">${esc(EX.cfgErr)}</p>`:carrHTML('Reading…')}
   ${EX.ajErr?`<p class="hint bad" role="alert">${esc(EX.ajErr)}</p>`:EX.ajMsg?`<p class="hint ok" role="status">${esc(EX.ajMsg)}</p>`:''}</div>`;
  const c2=`<div class="card"><div class="nh">${ic('upload',18)} Upload, timer and recovery</div>
-  <div class="pastas" style="margin-top:0"><div class="prow arm"><i class="sd ${EX.conta!=null?'pub':'off'}"></i><span class="ptx"><b>Upload to 1CE</b><span class="mu"> · ${EX.conta!=null?'connected':'not connected'}</span></span>${EX.conta!=null?`<button class="btn s gh" id="ajup" onclick="exDesconecta()" ${EX.upBusy||EX.subindo?'disabled':''}>Disconnect</button>`:`<button class="btn s" id="ajup" onclick="exConecta()" ${EX.conectando?'disabled':''}>${EX.conectando?'Opening the browser…':'Connect'}</button>`}</div></div>
-  <p class="mu2 sm">Sign in through the browser, separate from the 1CE API key. The queue and review upload as private to your library.</p>
+  <div class="pastas" style="margin-top:0"><div class="prow arm"><i class="sd ${exLig()?'pub':'off'}"></i><span class="ptx"><b>Upload to 1CE</b><span class="mu"> · ${exLig()?'uses your 1CE sign-in':'needs the 1CE sign-in'}</span></span>${exLig()?'':`<button class="btn s" id="ajup" onclick="exConecta()" ${exEntrando()?'disabled':''}>${exEntrando()?'Finish in your browser…':'Sign in with 1CE'}</button>`}</div></div>
+  <p class="mu2 sm">Same sign-in as the 1CE account above and as Claude and ChatGPT exports. The queue and review upload as private to your library.</p>
   <label class="tog ${t&&t.enabled?'on':''}" style="margin:12px 0 0"><input type="checkbox" id="ajtim" ${t&&t.enabled?'checked':''} ${t?'':'disabled'} onchange="ajTimer(this.checked)"><span>Production Timer in the Windows tray<small>Tracks Beat, Loop and Mix sessions. Closing the small window keeps the session.</small></span></label>
   <div class="acts" style="margin-top:6px"><button class="lnk" onclick="go('tim')">Open the Timer tab</button></div>
   ${ajAgenteHTML()}

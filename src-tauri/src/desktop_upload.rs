@@ -730,7 +730,151 @@ pub(crate) async fn upload_beat_with_access(
         token,
         signed_url: storage_url,
     };
-    upload_beat_in(&api, &retries, account, title, audio_path, stems_path).await
+    upload_beat_in(&api, &retries, account, title, audio_path, stems_path)
+        .await
+        .map(|beat| beat.id)
+}
+
+const SIGN_IN: &str = "Sign in with 1CE in Settings to upload.";
+const SIGN_IN_AGAIN: &str = "Your 1CE sign-in expired. Sign in with 1CE again in Settings.";
+
+/// The access token of the Studio's "Sign in with 1CE" session. The Studio keeps the refresh
+/// token and renews the access token; this process never stores either.
+struct StudioAccess {
+    token: String,
+    api: String,
+    account: String,
+}
+
+/// Reads the Studio's `/api/app/acesso` reply.
+fn studio_access_from(status: u16, body: &serde_json::Value) -> Result<StudioAccess, String> {
+    match status {
+        200 => {}
+        401 | 409 => return Err(SIGN_IN.into()),
+        429 => return Err("1CE asked for a pause. Try again in a few minutes.".into()),
+        503 => return Err("No connection to 1CE. Check the internet and try again.".into()),
+        _ => return Err("1CE Desktop could not check your 1CE sign-in. Try again.".into()),
+    }
+    let token = body
+        .get("token")
+        .and_then(serde_json::Value::as_str)
+        .filter(|token| crate::connected_apps::access_shape(token))
+        .ok_or("The Studio returned an invalid 1CE sign-in.")?;
+    let api = body
+        .get("api")
+        .and_then(serde_json::Value::as_str)
+        .and_then(crate::connected_apps::valid_api)
+        .ok_or("The Studio uses an invalid 1CE address.")?;
+    let account: String = body
+        .get("conta")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("sessao")
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(32)
+        .collect();
+    Ok(StudioAccess {
+        token: token.to_owned(),
+        api,
+        account,
+    })
+}
+
+/// Asks the Studio for its 1CE access token; `old` is a token that 1CE refused, so the Studio
+/// renews it.
+async fn studio_access(app: &tauri::AppHandle, old: Option<&str>) -> Result<StudioAccess, String> {
+    let key = crate::studio::local_token(app)
+        .ok_or("1CE Desktop is still starting. Try again in a moment.")?;
+    let local = Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(40))
+        .build()
+        .map_err(|_| "Could not initialize the 1CE connection.")?;
+    let mut request = local
+        .get(format!(
+            "http://127.0.0.1:{}/api/app/acesso",
+            crate::studio::PORT
+        ))
+        .header("X-Studio-Token", key);
+    if let Some(old) = old {
+        request = request.header("X-Studio-Antigo", old);
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|_| "1CE Desktop could not check your 1CE sign-in. Try again.")?;
+    let status = response.status().as_u16();
+    let body: serde_json::Value = response.json().await.unwrap_or_default();
+    studio_access_from(status, &body)
+}
+
+/// One upload with the Studio's access token; when 1CE refuses it, one more with a renewed one.
+async fn with_studio_access<A, AF, U, UF>(
+    mut access: A,
+    mut upload: U,
+) -> Result<BeatResponse, String>
+where
+    A: FnMut(Option<String>) -> AF,
+    AF: std::future::Future<Output = Result<StudioAccess, String>>,
+    U: FnMut(StudioAccess) -> UF,
+    UF: std::future::Future<Output = Result<BeatResponse, String>>,
+{
+    let mut refused = None;
+    for _ in 0..2 {
+        let current = access(refused.take()).await?;
+        let token = current.token.clone();
+        match upload(current).await {
+            Err(error) if error.starts_with("1CE authorization expired") => refused = Some(token),
+            result => return result,
+        }
+    }
+    Err(SIGN_IN_AGAIN.into())
+}
+
+/// Uploads from the Studio's Export tab with the Studio's "Sign in with 1CE" session, the same
+/// sign-in that Claude and ChatGPT exports use. No second browser authorization.
+#[tauri::command]
+pub(crate) async fn upload_signed_in_beat(
+    app: tauri::AppHandle,
+    state: State<'_, UploadState>,
+    title: String,
+    audio_path: String,
+    stems_path: Option<String>,
+) -> Result<BeatResponse, String> {
+    let _busy = state
+        .0
+        .try_lock()
+        .map_err(|_| "A 1CE operation is already running.")?;
+    let retries = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "The upload retry folder is unavailable.")?
+        .join("connected-apps-uploads");
+    let (app, retries) = (&app, &retries);
+    let (title, audio_path, stems_path) = (&title, &audio_path, stems_path.as_deref());
+    with_studio_access(
+        |old| async move { studio_access(app, old.as_deref()).await },
+        |access| async move {
+            let api = UploadApi {
+                client: client()?,
+                origin: &access.api,
+                token: &access.token,
+                signed_url: storage_url,
+            };
+            upload_beat_in(
+                &api,
+                retries,
+                &access.account,
+                title,
+                audio_path,
+                stems_path,
+            )
+            .await
+        },
+    )
+    .await
 }
 
 async fn upload_beat_in(
@@ -740,7 +884,7 @@ async fn upload_beat_in(
     title: &str,
     audio_path: &str,
     stems_path: Option<&str>,
-) -> Result<String, String> {
+) -> Result<BeatResponse, String> {
     let title = title.trim();
     if title.is_empty() || title.encode_utf16().count() > 180 {
         return Err("The beat title must have 1 to 180 characters.".into());
@@ -764,7 +908,7 @@ async fn upload_beat_in(
         Some(stems) => Some(api.upload(stems, &mut journal, &retry_path).await?),
         None => None,
     };
-    Ok(api.create_beat(title, audio_id, stems_id).await?.id)
+    api.create_beat(title, audio_id, stems_id).await
 }
 
 #[cfg(test)]

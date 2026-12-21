@@ -61,6 +61,99 @@ fn retry_record_binds_the_audio_to_the_started_account() {
     );
 }
 
+fn fake_access(token: &str) -> StudioAccess {
+    StudioAccess {
+        token: token.into(),
+        api: "https://api.1ce.lol".into(),
+        account: "acct".into(),
+    }
+}
+
+#[test]
+fn studio_sign_in_reply_is_checked_before_use() {
+    let token = format!("dsk_a_{}", "A".repeat(43));
+    let ok = json!({"token": token, "api": "https://api.1ce.lol/", "conta": "ab12-CD!"});
+    let access = studio_access_from(200, &ok).ok().unwrap();
+    assert_eq!(access.token, token);
+    assert_eq!(access.api, "https://api.1ce.lol");
+    assert_eq!(access.account, "ab12CD");
+    for status in [401, 409] {
+        assert_eq!(studio_access_from(status, &ok).err().unwrap(), SIGN_IN);
+    }
+    assert!(studio_access_from(503, &ok).is_err());
+    let refresh =
+        json!({"token": format!("dsk_r_{}", "A".repeat(43)), "api": "https://api.1ce.lol"});
+    assert!(studio_access_from(200, &refresh).is_err());
+    let plain_http = json!({"token": token, "api": "http://api.1ce.lol"});
+    assert!(studio_access_from(200, &plain_http).is_err());
+}
+
+#[test]
+fn signed_in_upload_renews_a_refused_token_once() {
+    tauri::async_runtime::block_on(async {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let sent = std::cell::RefCell::new(Vec::new());
+        let beat = with_studio_access(
+            |old| {
+                asked.borrow_mut().push(old);
+                let n = asked.borrow().len();
+                async move { Ok::<_, String>(fake_access(&format!("token-{n}"))) }
+            },
+            |access| {
+                sent.borrow_mut().push(access.token.clone());
+                async move {
+                    if access.token == "token-1" {
+                        Err::<BeatResponse, String>(
+                            "1CE authorization expired. Reconnect the same account and retry."
+                                .into(),
+                        )
+                    } else {
+                        Ok(BeatResponse {
+                            id: "beat".into(),
+                            reused: true,
+                        })
+                    }
+                }
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!((beat.id.as_str(), beat.reused), ("beat", true));
+        assert_eq!(*asked.borrow(), vec![None, Some("token-1".to_string())]);
+        assert_eq!(*sent.borrow(), vec!["token-1", "token-2"]);
+
+        let calls = std::cell::Cell::new(0);
+        let error = with_studio_access(
+            |_| async { Ok::<_, String>(fake_access("token")) },
+            |_| {
+                calls.set(calls.get() + 1);
+                async {
+                    Err::<BeatResponse, String>(
+                        "1CE authorization expired. Reconnect the same account and retry.".into(),
+                    )
+                }
+            },
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!((error.as_str(), calls.get()), (SIGN_IN_AGAIN, 2));
+
+        let uploads = std::cell::Cell::new(0);
+        let signed_out = with_studio_access(
+            |_| async { Err::<StudioAccess, String>(SIGN_IN.to_string()) },
+            |_| {
+                uploads.set(uploads.get() + 1);
+                async { Err::<BeatResponse, String>("no upload without a sign-in".into()) }
+            },
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!((signed_out.as_str(), uploads.get()), (SIGN_IN, 0));
+    });
+}
+
 // Run against the isolated T063 HTTP fixture backed by PostgreSQL and in-memory
 // object storage. The ignored test does not start a service in normal test runs.
 #[test]
