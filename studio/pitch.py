@@ -432,6 +432,7 @@ PAUSA_IMP = 1.5  # a 1CE aceita 60 leituras por minuto; sobra espaço para a pes
 ESPERA_IMP = 60  # quando a 1CE ou a Meta pedem pausa
 INTERVALO_IMP = 600  # abrir a aba de novo antes disto não relê nada
 _imp_lock = threading.Lock()
+_imp_ult = [0.0]  # quando começou a última leitura
 _imp = {"st": "parado", "lidas": 0, "links": 0, "novos": 0, "fim": 0, "erro": None, "codigo": None}
 
 
@@ -551,7 +552,8 @@ def _com_pausa(fn, *a):
     """Uma leitura no ritmo permitido; espera quando pedem pausa e tenta de novo uma falha passageira."""
     pausas = falhas = 0
     while True:
-        time.sleep(PAUSA_IMP)
+        time.sleep(max(0, _imp_ult[0] + PAUSA_IMP - time.monotonic()))
+        _imp_ult[0] = time.monotonic()
         try:
             return fn(*a)
         except sv.ErroServico as e:

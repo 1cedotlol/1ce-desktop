@@ -237,6 +237,8 @@ class H(BaseHTTPRequestHandler):
         if path == "/callback":
             # volta do login da 1CE no navegador do sistema; o código sai da barra de endereço com o redirecionamento
             ok = sessao.callback(q)
+            if ok:
+                pitch.importar({"agora": True})  # os contatos recentes já aparecem; conta sem Instagram só fica com o aviso
             self.send_response(303)
             self.send_header("Location", "/entrou?r=" + ("ok" if ok else "erro"))
             self.send_header("Content-Length", "0")

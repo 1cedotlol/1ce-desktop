@@ -480,6 +480,16 @@ class Pitch(unittest.TestCase):
         time.sleep(0.05)
         self.assertEqual(len(vezes), 3)
 
+    def test_login_ja_comeca_a_importar(self):
+        antes, vezes = (sessao.callback, pitch.importar), []
+        self.addCleanup(lambda: (setattr(sessao, "callback", antes[0]), setattr(pitch, "importar", antes[1])))
+        pitch.importar = vezes.append
+        for ok in (False, True):
+            sessao.callback = lambda q, ok=ok: ok
+            with urlopen(BASE + "/callback?state=x") as r:
+                self.assertEqual(r.status, 200)
+            self.assertEqual(vezes, [{"agora": True}] if ok else [])
+
     def test_abrir_pelo_arroba_nao_guarda_nada(self):
         self.assertEqual(chama("/api/pitch/abrir", {"ig": "Ana.Beats"}), (200, {"ok": True, "url": "https://ig.me/m/ana.beats"}))
         for ig in ["", None, 7, "a/b", "a b", "ana\n", "../x", "https://evil.example", "a" * 31]:

@@ -83,6 +83,8 @@ A draft for the same contact and item reuses its link; a new send after
   `{st: "parado"|"lendo"|"ok"|"erro", lidas, links, novos, fim, erro, codigo}`.
   Safe to call each time Pitch opens: it does nothing while one is running or
   within 10 minutes of a good one. `{agora: true}` skips the 10 minutes.
+- It also starts by itself right after a 1CE sign-in. Newest conversations come
+  first and each person is saved at once, so recent contacts show up early.
 - Anyone the owner sent a `1ce.lol/shared/...` or `1ce.lol/u/...` link becomes a
   contact (`origem: "inbox"`, type artist, stage `replied` if they wrote after the
   last link, else `sent`). Each link becomes a send with `canal: "inbox"`. `item`
