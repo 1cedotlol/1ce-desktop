@@ -141,7 +141,8 @@ class H(BaseHTTPRequestHandler):
         try:
             return fn()
         except sv.ErroServico as e:
-            return self.send(e.code if 400 <= e.code < 600 else 502, {"erro": str(e)})
+            return self.send(e.code if 400 <= e.code < 600 else 502,
+                             {"erro": str(e), **({"codigo": e.codigo} if e.codigo else {})})
         except ValueError as e:
             return self.send(400, {"erro": str(e)})
         except (ConnectionError, BrokenPipeError):
@@ -288,6 +289,13 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, pitch.itens(q.get("fresco") == "1"))
         if path == "/api/pitch/aberturas":
             return self.send(200, pitch.aberturas(q.get("fresco") == "1"))
+        # conversas do Instagram: só leitura, nada fica guardado neste PC
+        if path == "/api/pitch/ig":
+            return self.send(200, pitch.ig_status(), extra={"Cache-Control": "no-store"})
+        if path == "/api/pitch/ig/conversas":
+            return self.send(200, pitch.ig_conversas(q.get("after", "")), extra={"Cache-Control": "no-store"})
+        if path == "/api/pitch/ig/conversa":
+            return self.send(200, pitch.ig_conversa(q.get("id", "")), extra={"Cache-Control": "no-store"})
         m = STEMS_RE.match(path)
         if m:
             bid, acao = m.group(1), m.group(2)
