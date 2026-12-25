@@ -94,6 +94,13 @@ A draft for the same contact and item reuses its link; a new send after
 - `dados/pitch-inbox.json` keeps hashed conversation ids and their last update, so
   later runs read only what changed. No message text is stored.
 - Meta shows only the 20 newest messages of a conversation: older links are missed.
+- Screen: when Pitch opens on an account with the Inbox, the page calls the `POST`
+  (at most once a minute), then the `GET` every 3 seconds while `st` is `lendo` and
+  Pitch is open. It reloads `/api/pitch` when `links` or `novos` change and at the
+  end, without touching the search, the note being typed or the focused button.
+- The progress sits next to Contacts | Inbox. Each finished read announces its new
+  contacts once; `studio-pt-imp` keeps only the time of the last one announced.
+- Imported contacts show "From Inbox". Type is a one click switch on the contact.
 
 ## Meta API later
 

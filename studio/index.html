@@ -735,6 +735,11 @@ html.pdrag,html.pdrag *{user-select:none!important;cursor:grabbing!important}
 .pttag.ac{color:var(--ac);background:#a78bfa1a}
 .ptchk{display:flex;align-items:center;gap:10px;margin-top:16px;font-size:13.5px;cursor:pointer}
 .ptvz{padding:6px 2px}
+.ptin{font-style:normal}.ptin svg{vertical-align:-1.5px}
+.ptabs{display:flex;align-items:center;justify-content:space-between;gap:10px 18px;flex-wrap:wrap}
+.ptimp{display:flex;align-items:center;gap:12px;min-width:0;font-size:12.5px;line-height:1.4;color:var(--mu)}
+.ptimp b{display:block;color:var(--tx);font-weight:600}
+.ptimp .btn{flex:none}
 .ptvz p{margin:0 0 14px}
 /* Pitch: conversas do Instagram (só leitura) */
 .ptgrid.pigrid{grid-template-columns:minmax(240px,1fr) minmax(0,1.35fr)}
@@ -2190,7 +2195,7 @@ function entPoll(){const meu=++ENT.poll,ate=Date.now()+10*60*1e3;
   setTimeout(t,1500)};
  setTimeout(t,1500)}
 // o login mudou: os arquivos do Google Drive pela conta e a lista de beats dependem dele
-function entTrocou(){Object.assign(GDC,{lido:false,st:null,arqs:[],erro:null,fluxo:null,msg:null});GDC.poll++;piLimpa();ACV.itens=null;ACV.fontes={};if(view==='beats')carregaAcervo()}
+function entTrocou(){Object.assign(GDC,{lido:false,st:null,arqs:[],erro:null,fluxo:null,msg:null});GDC.poll++;piLimpa();imLimpa();ACV.itens=null;ACV.fontes={};if(view==='beats')carregaAcervo()}
 function ajArmHTML(){const c=AJ.cfg,np=c?c.pastas.filter(p=>p.existe).length:null,nb=BEATS.filter(b=>!b.nuvem).length;
  const t=`<div class="nh">${ic('folder',18)} Storage</div><p class="mu sm">Where your beats come from. Local is always here; others show up when you add them.</p>`;
  if(!CONTAS)return t+carrHTML('Checking…');
@@ -3160,6 +3165,7 @@ function ptAbTxt(e){const a=ptAb(e);if(!a)return '';
 const ptPill=e=>{const s=PT_ET[e]||PT_ET.new;return `<span class="pill" style="color:${s[1]}">${s[0]}</span>`};
 const ptC=id=>PT.d&&PT.d.contatos.find(c=>c.id===id)||null;
 const ptEnvs=cid=>PT.d?PT.d.envios.filter(e=>e.contato===cid):[];
+const ptIn=c=>c.origem==='inbox'?`<i class="ptin">${ic('ig',12)} From Inbox</i> · `:'';
 const ptAv=(c,cls='')=>`<span class="ptav ${cls}">${esc(iniciais(c.nome||c.ig))}</span>`;
 function ptItemDe(kind,id){const L=PT.itens&&PT.itens[kind==='pack'?'packs':'beats'];return L&&L.find(x=>x.id===id)||null}
 async function ptCopia(t){
@@ -3182,13 +3188,18 @@ function vPitch(){if(PI.on&&PI.aba)return vInbox();
    <select id="pttipo" aria-label="Type" onchange="PT.tipo=this.value;rPitch()">${[['all','Everyone'],['artist','Artists'],['producer','Producers']].map(([k,l])=>`<option value="${k}" ${PT.tipo===k?'selected':''}>${l}</option>`).join('')}</select>
    <input id="ptq" placeholder="Search @, name or note" aria-label="Search contacts" value="${esc(PT.q)}" oninput="PT.q=this.value;rPitch()"></div>
   <div class="ptgrid"><div class="card" id="ptlist"></div><div id="ptdet"></div></div>
-  <p class="hint" style="margin-top:14px">Sending is manual: the app never messages anyone by itself.${PI.on?'':' Reading and answering DMs inside the app (Instagram inbox) comes later.'}</p>
+  <p class="hint" style="margin-top:14px">Sending is manual: the app never messages anyone by itself.${PI.on?' People you sent a 1CE link to in Instagram are added here: the @ and the link are saved, the messages are not. Instagram only shows the 20 newest messages of each chat, so older links can be missing.':' Reading and answering DMs inside the app (Instagram inbox) comes later.'}</p>
  </div></div>`}
 // redesenha só o que mudou (não rouba o cursor da busca nem da nota)
 function rPitch(){if(view!=='pitch')return;if(PI.on&&PI.aba){rInbox();return}
- const set=(id,h)=>{const e=document.getElementById(id);if(e&&e._h!==h){e.innerHTML=h;e._h=h}};
+ const at=document.activeElement,nota=at&&at.id==='ptnota'&&at.dataset.c===PT.sel;
+ // a lista se recarrega sozinha durante a importação: o botão com o foco do teclado continua com ele
+ const set=(id,h)=>{const e=document.getElementById(id);if(!e||e._h===h)return;
+  const f=e.contains(at)&&at.getAttribute('onclick');e.innerHTML=h;e._h=h;
+  const b=f&&[...e.querySelectorAll('[onclick]')].find(x=>x.getAttribute('onclick')===f);if(b)b.focus({preventScroll:true})};
+ set('ptimp',imHTML());if(IM.novos)IM.visto=true;
  set('pterr',PT.err?`<p class="exnote bad" role="alert"><span>${esc(PT.err)}</span><button class="btn s" onclick="PT.err=null;ptCarrega()">Try again</button></p>`:'');
- set('ptets',ptEtsHTML());set('ptsug',ptSugHTML());set('ptlist',ptListaHTML());set('ptdet',ptDetHTML())}
+ set('ptets',ptEtsHTML());set('ptsug',ptSugHTML());set('ptlist',ptListaHTML());if(!nota)set('ptdet',ptDetHTML())}
 function ptEtsHTML(){const cs=PT.d?PT.d.contatos.filter(c=>!!c.arquivado===PT.arq):[];
  const b=(k,l,n)=>`<button role="tab" aria-selected="${PT.et===k}" class="${PT.et===k?'on':''}" onclick="PT.et='${k}';rPitch()">${l}${n?` <small>${n}</small>`:''}</button>`;
  return b('all','All',cs.length)+Object.keys(PT_ET).map(k=>b(k,PT_ET[k][0],cs.filter(c=>c.etapa===k).length)).join('')}
@@ -3199,27 +3210,28 @@ function ptSugHTML(){const s=ptSugs();if(!s.length)return '';
 function ptListaHTML(){
  if(!PT.d)return PT.err?'<p class="empty">Could not read your list.</p>':carrHTML('Reading your contacts…');
  const l=ptLista(),na=PT.d.contatos.filter(c=>c.arquivado).length;let h;
- if(!PT.d.contatos.length)h=`<div class="ptvz"><div class="nh">${ic('ig',18)} No contacts yet</div><p class="mu">Add the artists and producers you already talk to in Instagram DMs. Then send them beats with private 1CE links.</p><button class="btn pri s" onclick="ptContato()">${ic('plus',14)} Add contact</button></div>`;
+ if(!PT.d.contatos.length)h=`<div class="ptvz"><div class="nh">${ic('ig',18)} No contacts yet</div><p class="mu">${PI.on?'People you sent a 1CE link to in Instagram DMs show up here by themselves. You can also add the artists and producers you already talk to.':'Add the artists and producers you already talk to in Instagram DMs. Then send them beats with private 1CE links.'}</p><button class="btn pri s" onclick="ptContato()">${ic('plus',14)} Add contact</button></div>`;
  else if(!l.length)h=`<p class="empty">${PT.arq?'No archived contacts here.':'No contacts match.'}</p>`;
  else h=l.map(c=>{const es=ptEnvs(c.id),e=es.find(x=>x.status==='sent'),dr=es.some(x=>x.status==='draft');
   const sub=[c.nome,PT_TI[c.tipo],e?'Last: '+e.titulo+' · '+ptD(e.enviado):'Nothing sent yet'].filter(Boolean).join(' · ');
   const ab=ptAb(e);
-  return `<button class="ptrow ${PT.sel===c.id?'on':''}" onclick="ptSel('${esc(c.id)}')">${ptAv(c)}<span class="tx"><b>@${esc(c.ig)}</b><span>${esc(sub)}</span></span>${dr?'<span class="pttag ac">Draft</span>':''}${ab&&ab.ativo&&ab.aberturas?'<span class="pttag ok" title="They opened your last link">Opened</span>':''}${ptPill(c.etapa)}</button>`}).join('');
+  return `<button class="ptrow ${PT.sel===c.id?'on':''}" onclick="ptSel('${esc(c.id)}')">${ptAv(c)}<span class="tx"><b>@${esc(c.ig)}</b><span>${ptIn(c)}${esc(sub)}</span></span>${dr?'<span class="pttag ac">Draft</span>':''}${ab&&ab.ativo&&ab.aberturas?'<span class="pttag ok" title="They opened your last link">Opened</span>':''}${ptPill(c.etapa)}</button>`}).join('');
  if(na||PT.arq)h+=`<div class="acts" style="margin-top:10px"><button class="btn s gh" onclick="PT.arq=!PT.arq;PT.et='all';rPitch()">${PT.arq?ic('back',14)+' Back to contacts':ic('folder',14)+' Archived ('+na+')'}</button></div>`;
  return h}
 function ptDetHTML(){if(!PT.d)return '';const c=ptC(PT.sel);
  if(!c)return `<div class="card"><div class="nh">${ic('send',18)} Pick a contact</div><p class="mu" style="margin:0">Choose someone on the list to see what you sent, change the stage or send a new beat.</p></div>`;
  const es=ptEnvs(c.id),arq=!!c.arquivado;
- return `<div class="card"><div class="pthd">${ptAv(c,'lg')}<div style="min-width:0"><h2>@${esc(c.ig)}</h2><p class="mu sm" style="margin:6px 0 0">${esc([c.nome,PT_TI[c.tipo],'added '+ptD(c.criado)].filter(Boolean).join(' · '))}</p></div>
+ return `<div class="card"><div class="pthd">${ptAv(c,'lg')}<div style="min-width:0"><h2>@${esc(c.ig)}</h2><p class="mu sm" style="margin:6px 0 0">${ptIn(c)}${esc([c.nome,PT_TI[c.tipo],'added '+ptD(c.criado)].filter(Boolean).join(' · '))}</p></div>
   <div class="acts">${arq?`<button class="btn s" onclick="ptArquivar(false)">${ic('undo',14)} Restore</button>`:`<button class="btn s" onclick="ptAbrir()">${ic('ig',14)} Open chat</button><button class="btn s" onclick="ptContato('${esc(c.id)}')">Edit</button><button class="ib" title="Archive contact" aria-label="Archive contact" onclick="ptArquivar(true)">${ic('folder',14)}</button>`}</div></div>
   ${arq?`<p class="exnote warn" style="margin:14px 0 0">Archived on ${esc(ptD(c.arquivado))}. Restore the contact to send again.</p>`:''}
+  <div class="ptsec"><h4>Type</h4><div class="ptst">${Object.keys(PT_TI).map(k=>`<button class="chip ${c.tipo===k?'on':''}" ${arq?'disabled':''} aria-pressed="${c.tipo===k}" onclick="ptTipo('${k}')">${PT_TI[k]}</button>`).join('')}</div></div>
   <div class="ptsec"><h4>Stage</h4><div class="ptst">${Object.keys(PT_ET).map(k=>`<button class="chip ${c.etapa===k?'on':''}" ${arq?'disabled':''} aria-pressed="${c.etapa===k}" onclick="ptEtapa('${k}')">${PT_ET[k][0]}</button>`).join('')}</div></div>
-  <div class="ptsec"><h4>Note</h4><textarea id="ptnota" maxlength="1000" placeholder="What they like, what they said, next step…" onchange="ptNota(this.value)">${esc(c.nota||'')}</textarea></div>
+  <div class="ptsec"><h4>Note</h4><textarea id="ptnota" data-c="${esc(c.id)}" maxlength="1000" placeholder="What they like, what they said, next step…" onchange="ptNota(this.value)" onblur="setTimeout(()=>PT.ocup||rPitch(),300)">${esc(c.nota||'')}</textarea></div>
   ${c.tipo==='producer'?ptLoopsHTML(c,arq):''}
   <div class="ptsec"><div class="ptsh"><h4>Sent links</h4>${arq?'':`<button class="btn pri s" onclick="ptNovoEnvio('${esc(c.id)}')">${ic('send',14)} Send a beat or pack</button>`}</div>${es.length?es.map(ptEnvHTML).join(''):'<p class="empty">Nothing sent yet.</p>'}</div>
  </div>`}
 function ptEnvHTML(e){const s=e.status==='sent';
- return `<div class="tmrow"><span class="ptk">${ic(e.kind==='pack'?'layers':'beats',16)}</span><div class="tx"><b>${esc(e.titulo)}</b><span>${s?'Sent '+esc(ptD(e.enviado)):'Link made '+esc(ptD(e.criado))+' · not marked as sent'}${esc(ptAbTxt(e))}</span></div>
+ return `<div class="tmrow"><span class="ptk">${ic(e.canal==='inbox'&&!e.item?'send':e.kind==='pack'?'layers':'beats',16)}</span><div class="tx"><b>${esc(e.titulo)}</b><span>${s?'Sent '+esc(ptD(e.enviado))+(e.canal==='inbox'?' · found in your Inbox':''):'Link made '+esc(ptD(e.criado))+' · not marked as sent'}${esc(ptAbTxt(e))}</span></div>
   ${s?'<span class="pttag ok">Sent</span>':'<span class="pttag ac">Draft</span>'}
   <button class="ib" title="Copy link" aria-label="Copy link" onclick="ptCopiaLink('${esc(e.id)}')">${ic('copy',14)}</button>
   ${s?`<button class="btn s gh" onclick="ptMarca('${esc(e.id)}','desfazer')">Undo</button>`:`<button class="btn s" onclick="ptMarca('${esc(e.id)}','enviado')">Mark sent</button><button class="ib" title="Discard link" aria-label="Discard link" onclick="ptDescarta('${esc(e.id)}')">${ic('x',14)}</button>`}</div>`}
@@ -3228,7 +3240,7 @@ function ptLoopsHTML(c,arq){const ls=c.loops||[],es=ptEnvs(c.id);
   ${ls.length?ls.map(l=>{const ok=es.some(e=>e.item===l.item&&e.status==='sent');
    return `<div class="tmrow"><span class="ptk">${ic('beats',16)}</span><div class="tx"><b>${esc(l.titulo)}</b><span>${ok?'Sent to them':'Not sent yet'}</span></div>${ok||arq?'':`<button class="btn s" onclick="ptNovoEnvio('${esc(c.id)}','beat','${esc(l.item)}')">${ic('send',13)} Send</button>`}${arq?'':`<button class="ib" title="Remove from this list" aria-label="Remove from this list" onclick="ptLoopTira('${esc(l.item)}')">${ic('x',14)}</button>`}</div>`}).join('')
   :'<p class="empty">Mark the beats where you used their loops. Each one shows up as a suggestion until you send it to them.</p>'}</div>`}
-function ptDepois(){rPitch();if(!PT.carr)ptCarrega();piVe();if(PI.on&&PI.aba)piEntra()}
+function ptDepois(){if(IM.visto){IM.visto=false;IM.novos=0}rPitch();if(!PT.carr)ptCarrega();piVe();if(PI.on&&PI.aba)piEntra()}
 async function ptCarrega(){PT.carr=true;
  try{PT.d=await api('/api/pitch');PT.err=null;if(PT.sel&&!ptC(PT.sel))PT.sel=null;ptAberturas()}catch(e){PT.err=e.message}
  PT.carr=false;rPitch()}
@@ -3240,6 +3252,7 @@ async function ptPost(p,b,ok){if(PT.ocup)return null;PT.ocup=true;
  try{const r=await api(p,b);if(r&&r.contatos)PT.d=r;if(ok)toast(ok);return r}catch(e){toast(e.message);return null}
  finally{PT.ocup=false;rPitch()}}
 function ptEtapa(k){const c=ptC(PT.sel);if(c&&c.etapa!==k)ptPost('/api/pitch/contato',{id:c.id,etapa:k},'Stage: '+PT_ET[k][0])}
+function ptTipo(k){const c=ptC(PT.sel);if(c&&c.tipo!==k)ptPost('/api/pitch/contato',{id:c.id,tipo:k},'Type: '+PT_TI[k])}
 function ptNota(v){const c=ptC(PT.sel);if(c&&v!==c.nota)ptPost('/api/pitch/contato',{id:c.id,nota:v},'Note saved')}
 function ptArquivar(a){const c=ptC(PT.sel);if(!c)return;
  if(!a){ptPost('/api/pitch/arquivar',{id:c.id,arquivar:false},'Contact restored');return}
@@ -3377,7 +3390,8 @@ function ptLoopTira(item){const c=ptC(PT.sel);if(!c)return;const l=(c.loops||[])
   fn:()=>ptPost('/api/pitch/contato',{id:c.id,loops:(c.loops||[]).filter(x=>x.item!==item)},'Removed')})}
 
 // ---------- Pitch: conversas do Instagram (só leitura) ----------
-// As mensagens vêm da Meta pela 1CE a cada abertura e ficam só na memória desta página: nada vai para arquivo nem localStorage.
+// As mensagens vêm da Meta pela 1CE a cada abertura e ficam só na memória desta página: o texto nunca vai para arquivo nem localStorage.
+// (o app lê as mesmas conversas para pôr em Contacts o @ e o link de quem recebeu um link da 1CE; ver IM, abaixo)
 // Sem atualização automática (limite de 60 pedidos por minuto). O texto é de terceiros: sempre esc(), nunca HTML.
 const PI={on:lsG('studio-pt-inbox')==='1',aba:false,vendo:false,me:null,l:null,next:null,em:0,carr:false,mais:false,err:null,sel:null,d:null,dcarr:false,derr:null,n:0};
 // nestes casos a conta não pode mais ler as mensagens: some da tela o que já tinha sido lido
@@ -3390,8 +3404,8 @@ const piNome=c=>c&&c.participant&&c.participant.username||'';
 const piArr=c=>piNome(c)?'@'+piNome(c):'Instagram user';
 const piAv=(c,cls)=>ptAv({nome:'',ig:piNome(c)},cls);
 const piContato=c=>PT.d&&piNome(c)&&PT.d.contatos.find(x=>!x.arquivado&&x.ig.toLowerCase()===piNome(c).toLowerCase())||null;
-async function piGet(p){let r,j=null;
- try{r=await fetch('/api/pitch/ig'+p,{cache:'no-store'})}catch(e){throw new Error('The app did not answer. Try again.')}
+async function piGet(p,body){let r,j=null;
+ try{r=await fetch('/api/pitch/ig'+p,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'})}catch(e){throw new Error('The app did not answer. Try again.')}
  try{j=await r.json()}catch(e){}
  if(r.ok&&j)return j;
  // sem código e 502 é resposta que o app não conhece: o texto cru não ajuda ninguém
@@ -3399,17 +3413,17 @@ async function piGet(p){let r,j=null;
  e.code=r.status===401?'sign_in_required':c;e.st=r.status;throw e}
 function piLimpa(){PI.n++;Object.assign(PI,{me:null,l:null,next:null,em:0,carr:false,mais:false,err:null,sel:null,d:null,dcarr:false,derr:null})}
 const piErro=e=>{if(PI_FORA.includes(e.code))piLimpa();return {t:e.message,conf:e.code==='sign_in_required'}};
-function piLiga(on){if(PI.on===on)return;PI.on=on;lsS('studio-pt-inbox',on?'1':'0');if(!on){PI.aba=false;piLimpa()}if(view==='pitch')render()}
+function piLiga(on){if(PI.on===on)return;PI.on=on;lsS('studio-pt-inbox',on?'1':'0');if(!on){PI.aba=false;piLimpa();imLimpa()}if(view==='pitch')render()}
 // a aba só aparece para contas liberadas; sem resposta (offline, sem login) vale o que se sabia antes
 async function piVe(){if(PI.vendo)return;PI.vendo=true;
  try{piLiga((await piGet('')).available===true)}catch(e){if(e.code==='instagram_messages_unavailable'||e.st===404)piLiga(false)}
- PI.vendo=false}
-function piAbas(){return PI.on?`<div class="ctabs"><div class="seg" role="tablist" aria-label="Pitch">${[[false,'pitch','Contacts'],[true,'ig','Inbox']].map(([v,i,l])=>`<button role="tab" aria-selected="${PI.aba===v}" class="${PI.aba===v?'on':''}" onclick="piAba(${v})">${ic(i,14)} ${l}</button>`).join('')}</div></div>`:''}
+ PI.vendo=false;if(PI.on)imInicia()}
+function piAbas(){return PI.on?`<div class="ctabs ptabs"><div class="seg" role="tablist" aria-label="Pitch">${[[false,'pitch','Contacts'],[true,'ig','Inbox']].map(([v,i,l])=>`<button role="tab" aria-selected="${PI.aba===v}" class="${PI.aba===v?'on':''}" onclick="piAba(${v})">${ic(i,14)} ${l}</button>`).join('')}</div><div class="ptimp" id="ptimp"></div></div>`:''}
 function piAba(v){if(PI.aba===v)return;PI.aba=v;render()}
 function vInbox(){
  return `<div class="pad"><div class="wrap"><div class="thd"><div><span class="badge">Instagram DMs · read only</span><h1 class="big chrome">Pitch</h1><p class="mu">Your Instagram conversations, newest first. Read them here and answer in Instagram.</p></div></div>
   ${piAbas()}<div class="ptgrid pigrid"><div class="card" id="pilist"></div><div id="pidet"></div></div>
-  <p class="hint" style="margin-top:14px">Messages come straight from Instagram and are never saved on this PC. The list updates when you open this tab or press Refresh.</p>
+  <p class="hint" style="margin-top:14px">Messages come straight from Instagram and their text is never saved. When you sent someone a 1CE link, their @ and that link go to Contacts. Instagram only shows the 20 newest messages of each chat, so older links can be missing. The list updates when you open this tab or press Refresh.</p>
  </div></div>`}
 // redesenha o que mudou sem perder a rolagem da lista nem o foco do teclado
 function rInbox(){const foco=document.activeElement&&document.activeElement.dataset.pi,rol=$('#pilst')?$('#pilst').scrollTop:0;
@@ -3470,6 +3484,36 @@ async function piAbre(id){if(PI.dcarr&&PI.sel===id)return;Object.assign(PI,{sel:
  if(!vale())return;
  PI.dcarr=false;if(err){const x=piErro(err);if(PI.l)PI.derr=x;else PI.err=x}else PI.d=d;
  rPitch()}
+// ---------- Pitch: contatos que vêm do Inbox ----------
+// O app lê as conversas em segundo plano e salva na hora quem recebeu um link da 1CE. Aqui só pede a leitura, mostra o
+// andamento e recarrega a lista a cada pessoa nova. Um relógio só, e apenas com o Pitch aberto.
+const IM={s:null,err:null,novos:0,visto:false,pend:false,em:0,t:0,n:0};
+function imLimpa(){IM.n++;clearTimeout(IM.t);Object.assign(IM,{s:null,err:null,novos:0,visto:false,pend:false,em:0})}
+function imEspera(ms){clearTimeout(IM.t);if(view==='pitch'&&(IM.pend||IM.s&&IM.s.st==='lendo'))IM.t=setTimeout(imTick,ms)}
+async function imInicia(agora){
+ if(!agora&&Date.now()-IM.em<60e3){imEspera(500);return}
+ const n=++IM.n;IM.em=Date.now();
+ try{const s=await piGet('/importar',agora?{agora:true}:{});if(n!==IM.n)return;imVeio(s)}
+ catch(e){if(n!==IM.n)return;if(agora||e.st&&e.st!==404)Object.assign(IM,{s:null,err:{t:e.message,conf:e.code==='sign_in_required'}})}
+ rPitch();imEspera(1500)}
+function imVeio(s){const a=IM.s,lia=a&&a.st==='lendo',lendo=s.st==='lendo';IM.s=s;IM.err=null;
+ if(lia?!lendo||s.links!==a.links||s.novos!==a.novos:lendo&&s.links)IM.pend=true;
+ if(lendo)IM.novos=0;
+ // cada leitura avisa uma vez só, mesmo a que acabou antes de o Pitch abrir (só a hora do fim fica guardada)
+ else if(s.st==='ok'&&s.novos&&String(s.fim)!==lsG('studio-pt-imp')){IM.novos=s.novos;IM.pend=true;lsS('studio-pt-imp',String(s.fim))}}
+async function imTick(){if(view!=='pitch')return;const n=IM.n;
+ if(IM.s&&IM.s.st==='lendo')try{const s=await piGet('/importar');if(n!==IM.n)return;imVeio(s)}catch(e){}
+ if(IM.pend)await imLista();
+ if(n===IM.n){rPitch();imEspera(3000)}}
+// uma resposta mais velha que algo que a pessoa acabou de salvar não entra: tenta de novo na próxima volta
+async function imLista(){if(PT.ocup||PT.carr)return;const a=PT.d;
+ try{const d=await api('/api/pitch');if(PT.ocup||PT.d!==a)return;PT.d=d;PT.err=null}catch(e){}
+ IM.pend=false;if(!IM.s||IM.s.st!=='lendo')ptAberturas()}
+function imHTML(){const s=IM.s||{},n=(v,um,k)=>v===1?um:v.toLocaleString('en-US')+' '+k,
+  e=s.st==='erro'?{t:s.erro||'Could not finish reading your Inbox.',conf:s.codigo==='sign_in_required'}:IM.err;
+ if(e)return `<span role="alert"><b>${esc(e.t)}</b>${s.novos?n(s.novos,'1 contact','contacts')+' added before it stopped':''}</span>${e.conf?`<button class="btn s" onclick="go('conf')">Open Settings</button>`:`<button class="btn s" onclick="imInicia(true)">Try again</button>`}`;
+ if(s.st==='lendo')return `<span class="spin"></span><span title="You can keep using the app"><b>Checking your Inbox for 1CE links</b>${s.lidas?[n(s.lidas,'1 conversation','conversations')+' read',s.novos&&s.novos.toLocaleString('en-US')+' added',s.lidas>=10&&'the first time takes a few minutes'].filter(Boolean).join(' · '):''}</span>`;
+ return IM.novos?`${ic('check',16)}<span role="status"><b>${n(IM.novos,'1 contact','contacts')} added from your Inbox</b></span>`:''}
 // contato salvo abre pelo id; os outros, pelo @ (sem isso no servidor, o link vai para a área de transferência)
 async function piInsta(){const c=PI.l&&PI.l.find(x=>x.id===PI.sel);if(!c)return;const ct=piContato(c),ig=piNome(c);
  try{await api('/api/pitch/abrir',ct?{contato:ct.id}:{ig});toast('Opening the chat')}
