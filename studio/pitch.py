@@ -276,7 +276,11 @@ def _abrir_no_navegador(url):
 
 
 def abrir(body):
-    """Abre a conversa com o contato no Instagram (navegador ou app) e guarda a mensagem que foi copiada."""
+    """Abre a conversa com o contato no Instagram (navegador ou app) e guarda a mensagem que foi copiada.
+    Só com "ig" (alguém do Inbox que não está nos contatos), abre a conversa sem guardar nada."""
+    if "contato" not in body and "ig" in body:
+        ig = body["ig"].lower() if isinstance(body["ig"], str) else ""
+        return _abrir_ig(ig)
     with _lock:
         d = _ler()
         c = _contato(d, body.get("contato"), ativo=True)
@@ -289,7 +293,11 @@ def abrir(body):
             e["aberto"] = int(time.time())
             _gravar(d)
         ig = c["ig"]
-    if not IG_RE.match(ig):
+    return _abrir_ig(ig)
+
+
+def _abrir_ig(ig):
+    if not IG_RE.fullmatch(ig):
         raise ValueError("Invalid Instagram username.")
     url = "https://ig.me/m/" + ig
     _abrir_no_navegador(url)

@@ -377,6 +377,13 @@ class Pitch(unittest.TestCase):
             self.assertEqual(chama(rota)[0], 400, rota)
         self.assertEqual(Falsa1CE.ig_pedidos, [])
 
+    def test_abrir_pelo_arroba_nao_guarda_nada(self):
+        self.assertEqual(chama("/api/pitch/abrir", {"ig": "Ana.Beats"}), (200, {"ok": True, "url": "https://ig.me/m/ana.beats"}))
+        for ig in ["", None, 7, "a/b", "a b", "ana\n", "../x", "https://evil.example", "a" * 31]:
+            self.assertEqual(chama("/api/pitch/abrir", {"ig": ig})[0], 400, ig)
+        self.assertEqual(ABERTOS, ["https://ig.me/m/ana.beats"])
+        self.assertFalse(os.path.exists(pitch.ARQ))
+
     def test_post_sem_origem_do_studio(self):
         st, _ = chama("/api/pitch/contato", {"ig": "ana", "conversa": True}, origem="https://evil.example")
         self.assertEqual(st, 403)
