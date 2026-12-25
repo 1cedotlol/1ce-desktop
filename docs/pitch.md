@@ -76,6 +76,23 @@ A draft for the same contact and item reuses its link; a new send after
 - Unsupported messages, blank ones and media without a link show a quiet
   "Open in Instagram to see this".
 
+## Contacts from the Inbox (T193)
+
+- `POST /api/pitch/ig/importar` starts a background read of the conversations and
+  returns the state; `GET` on the same path returns it:
+  `{st: "parado"|"lendo"|"ok"|"erro", lidas, links, novos, fim, erro, codigo}`.
+  Safe to call each time Pitch opens: it does nothing while one is running or
+  within 10 minutes of a good one. `{agora: true}` skips the 10 minutes.
+- Anyone the owner sent a `1ce.lol/shared/...` or `1ce.lol/u/...` link becomes a
+  contact (`origem: "inbox"`, type artist, stage `replied` if they wrote after the
+  last link, else `sent`). Each link becomes a send with `canal: "inbox"`. `item`
+  is null when 1CE does not know the link.
+- Existing contacts only gain missing sends, and `new` moves to `sent`. A draft
+  found in the chat is marked as sent once. Archived contacts stay as they are.
+- `dados/pitch-inbox.json` keeps hashed conversation ids and their last update, so
+  later runs read only what changed. No message text is stored.
+- Meta shows only the 20 newest messages of a conversation: older links are missed.
+
 ## Meta API later
 
 Sending through the official Instagram Messaging API can be added without

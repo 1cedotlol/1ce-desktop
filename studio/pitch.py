@@ -3,7 +3,8 @@
 # Versão manual: o app cria o link na 1CE, copia a mensagem e abre a conversa; você cola e envia no Instagram.
 # A API da Meta (caixa de entrada e envio pelo app) entra depois sem mudar estes dados: "canal" no envio,
 # "igsid" no contato e "meta" no topo já existem para isso (docs/pitch.md).
-import json, os, re, threading, time, uuid
+import hashlib, json, os, re, threading, time, uuid
+from datetime import datetime
 from urllib.parse import quote, urlsplit
 
 import biblioteca as bib
@@ -420,6 +421,213 @@ def ig_conversa(ident):
     if not IG_ID_RE.fullmatch(ident or ""):
         raise ValueError("Invalid request.")
     return _ig("conversations/" + quote(ident, safe=""))
+
+
+# ---------- importar do Inbox quem já recebeu link da 1CE (T193) ----------
+# Lê as conversas uma a uma, em segundo plano, e guarda só o @, a data e o link: nunca o texto das mensagens.
+# A Meta só mostra as 20 mensagens mais novas de cada conversa: um link mais antigo que isso não aparece.
+ARQ_IMP = os.path.join(bib.DADOS, "pitch-inbox.json")
+LINK_1CE_RE = re.compile(r"(?<![\w.@/-])(?:https?://)?(?:www\.)?1ce\.lol/(shared/[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])|u/[A-Za-z0-9._-]{1,64})", re.I)
+PAUSA_IMP = 1.5  # a 1CE aceita 60 leituras por minuto; sobra espaço para a pessoa usar o Inbox
+ESPERA_IMP = 60  # quando a 1CE ou a Meta pedem pausa
+INTERVALO_IMP = 600  # abrir a aba de novo antes disto não relê nada
+_imp_lock = threading.Lock()
+_imp = {"st": "parado", "lidas": 0, "links": 0, "novos": 0, "fim": 0, "erro": None, "codigo": None}
+
+
+def _ts(iso):
+    try:
+        return int(datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return 0
+
+
+def _links_da_conversa(c):
+    """[(url, quando)] dos links da 1CE que o dono mandou, do mais antigo ao mais novo, e se a pessoa escreveu depois."""
+    out, respondeu = {}, False
+    for m in c.get("messages") or []:
+        if not isinstance(m, dict):
+            continue
+        if m.get("mine") is not True:
+            respondeu = bool(out)
+            continue
+        for x in LINK_1CE_RE.finditer(str(m.get("text") or "")):
+            caminho = x.group(1)
+            tipo, resto = caminho.split("/", 1)
+            url = f"{sessao.WEB}/{tipo.lower()}/{resto.rstrip('.')}"
+            out.setdefault(url, _ts(m.get("at")))
+            respondeu = False
+    return list(out.items()), respondeu
+
+
+def _itens_dos_links(urls):
+    """O beat ou pack de cada link privado, quando a 1CE sabe dizer (só links desta conta)."""
+    tokens = [m.group(1) for m in map(TOKEN_URL_RE.search, urls) if m]
+    if not tokens:
+        return {}
+    try:
+        r = sv.onece(ROTA_ABERTURAS, body={"tokens": tokens}, method="POST", timeout=30)
+    except sv.ErroServico:
+        return {}  # sem o título o contato entra do mesmo jeito
+    out = {}
+    for x in (r.get("links") if isinstance(r, dict) else None) or []:
+        i = x.get("item") if isinstance(x, dict) else None
+        if isinstance(i, dict) and i.get("kind") in KINDS and UUID_RE.match(str(i.get("id") or "").lower()):
+            out[f"{sessao.WEB}/shared/{x.get('token')}"] = {
+                "kind": i["kind"], "item": str(i["id"]).lower(), "titulo": str(i.get("title") or "Untitled")[:200]}
+    return out
+
+
+def _importar_pessoa(ig, igsid, links, respondeu):
+    """Cria o contato (ou completa o que já existe) e registra os links que faltam. Devolve 1 se o contato é novo.
+    Quem está arquivado continua arquivado; nome, tipo, nota e etapa escolhidos pela pessoa não mudam."""
+    with _lock:
+        d = _ler()
+        c = next((x for x in d["contatos"] if igsid and x.get("igsid") == igsid), None) \
+            or next((x for x in d["contatos"] if x.get("ig") == ig), None)
+        if c and c.get("arquivado"):
+            return 0
+        tem = {e.get("url"): e for e in d["envios"] if c and e.get("contato") == c["id"]}
+        faltam = [(u, t) for u, t in links if u not in tem]
+    info = _itens_dos_links([u for u, _ in faltam]) if faltam else {}  # fora do lock: a 1CE pode demorar
+    agora = int(time.time())
+    with _lock:
+        d = _ler()
+        c = next((x for x in d["contatos"] if igsid and x.get("igsid") == igsid), None) \
+            or next((x for x in d["contatos"] if x.get("ig") == ig), None)
+        if c and c.get("arquivado"):
+            return 0
+        ultimo = max(t for _, t in links) or agora
+        novo = c is None
+        mudou = novo
+        if novo:
+            if len(d["contatos"]) >= MAX_CONTATOS:
+                raise sv.ErroServico(f"Your list is full ({MAX_CONTATOS} contacts).", 409, "pitch_list_full")
+            c = {"id": uuid.uuid4().hex[:12], "ig": ig, "nome": "", "tipo": "artist",
+                 "etapa": "replied" if respondeu else "sent", "nota": "", "loops": [], "criado": agora,
+                 "conversa": min(t for _, t in links) or agora, "arquivado": None, "igsid": igsid,
+                 "origem": "inbox", "atualizado": ultimo}
+            d["contatos"].append(c)
+        elif igsid and not c.get("igsid"):
+            c["igsid"] = igsid
+            mudou = True
+        tem = {e.get("url"): e for e in d["envios"] if e.get("contato") == c["id"]}
+        for url, t in links:
+            e = tem.get(url)
+            if e:
+                # o rascunho feito aqui apareceu na conversa: foi mandado (só uma vez, para respeitar um "Undo")
+                if e.get("status") != "draft" or e.get("visto_ig"):
+                    continue
+                e.update(status="sent", enviado=t or agora, visto_ig=True)
+            else:
+                if len(d["envios"]) >= MAX_ENVIOS:
+                    break
+                e = {"id": uuid.uuid4().hex[:12], "contato": c["id"], "kind": "beat", "item": None,
+                     "titulo": "1CE profile" if "/u/" in url else "1CE link", **info.get(url, {}), "url": url,
+                     "mensagem": "", "status": "sent", "canal": "inbox", "criado": t or agora, "aberto": None,
+                     "enviado": t or agora, "etapa_antes": None, "visto_ig": True}
+                d["envios"].append(e)
+            mudou = True
+            if c.get("etapa") == "new":
+                e["etapa_antes"], c["etapa"] = "new", "sent"
+                c["atualizado"] = agora
+        if mudou:
+            _gravar(d)
+        return int(novo)
+
+
+def _ler_imp():
+    try:
+        with open(ARQ_IMP, encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict) and isinstance(d.get("lidas"), dict):
+            return d
+    except (OSError, ValueError):
+        pass
+    return {"v": 1, "conta": None, "completo": False, "lidas": {}}
+
+
+def _com_pausa(fn, *a):
+    """Uma leitura no ritmo permitido; espera quando pedem pausa e tenta de novo uma falha passageira."""
+    pausas = falhas = 0
+    while True:
+        time.sleep(PAUSA_IMP)
+        try:
+            return fn(*a)
+        except sv.ErroServico as e:
+            if e.codigo == "instagram_rate_limited" and pausas < 5:
+                pausas += 1
+                time.sleep(ESPERA_IMP)
+            elif e.codigo == "instagram_unavailable" and falhas < 2:
+                falhas += 1
+            else:
+                raise
+
+
+def _varrer():
+    memo, after = _ler_imp(), ""
+    while True:
+        pag = _com_pausa(ig_conversas, after)
+        conta = str(pag.get("username") or "").lower()
+        if memo.get("conta") != conta:  # outra conta do Instagram: começa do zero
+            memo = {"v": 1, "conta": conta, "completo": False, "lidas": {}}
+        mudaram = 0
+        for c in pag.get("conversations") or []:
+            p = c.get("participant") if isinstance(c.get("participant"), dict) else {}
+            ig, ident = str(p.get("username") or "").lower(), str(c.get("id") or "")
+            if not IG_RE.fullmatch(ig) or not IG_ID_RE.fullmatch(ident):
+                continue
+            chave, versao = hashlib.sha256(ident.encode()).hexdigest()[:16], str(c.get("updatedAt") or "")
+            if versao and memo["lidas"].get(chave) == versao:
+                continue
+            mudaram += 1
+            try:
+                links, respondeu = _links_da_conversa(_com_pausa(ig_conversa, ident))
+            except sv.ErroServico as e:
+                if e.codigo not in ("instagram_conversation_not_found", "instagram_unavailable"):
+                    raise
+                continue  # esta fica para a próxima vez
+            if links:
+                novo = _importar_pessoa(ig, str(p.get("id") or "") or None, links, respondeu)
+                _imp["novos"] += novo
+                _imp["links"] += 1
+            memo["lidas"][chave] = versao
+            _imp["lidas"] += 1
+        after = pag.get("next") or ""
+        if not after:
+            memo["completo"] = True
+        bib.gravar_json(ARQ_IMP, memo)
+        # as conversas vêm da mais nova para a mais antiga: página sem novidade encerra, se tudo já foi lido um dia
+        if not after or (memo["completo"] and not mudaram):
+            return
+
+
+def _importar():
+    try:
+        _varrer()
+        _imp.update(st="ok", erro=None, codigo=None)
+    except sv.ErroServico as e:
+        _imp.update(st="erro", erro=str(e), codigo=e.codigo)
+    except Exception:
+        _imp.update(st="erro", erro="Could not finish reading your Inbox. Try again.", codigo=None)
+    finally:
+        _imp["fim"] = int(time.time())
+
+
+def importar_estado():
+    return dict(_imp)
+
+
+def importar(body):
+    """Começa a leitura em segundo plano. Sem "agora", não repete se terminou bem há menos de 10 minutos."""
+    if not sessao.ativa():
+        raise sv.ErroServico("Sign in to 1CE in Settings to import from your Inbox.", 409, "sign_in_required")
+    with _imp_lock:
+        recente = _imp["st"] == "ok" and time.time() - _imp["fim"] < INTERVALO_IMP
+        if _imp["st"] != "lendo" and (body.get("agora") is True or not recente):
+            _imp.update(st="lendo", lidas=0, links=0, novos=0, erro=None, codigo=None)
+            threading.Thread(target=_importar, daemon=True).start()
+    return importar_estado()
 
 
 def esquecer():

@@ -1,7 +1,7 @@
 # Testes da aba Pitch do Studio (studio/pitch.py e as rotas /api/pitch* do server.py).
 # Usa uma pasta de dados temporária e uma 1CE falsa em 127.0.0.1: nenhum link real é criado e nenhuma DM é aberta.
 # Rodar: python -I tests/studio_pitch_test.py
-import json, os, re, shutil, sys, tempfile, threading, unittest
+import json, os, re, shutil, sys, tempfile, threading, time, unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -48,7 +48,8 @@ class Falsa1CE(BaseHTTPRequestHandler):
         Falsa1CE.auth.append(self.headers.get("Authorization"))
         if self.path.startswith("/api/instagram/inbox/"):
             Falsa1CE.ig_pedidos.append(self.path[len("/api/instagram/inbox/"):])
-            return self.responde(*Falsa1CE.ig)
+            r = Falsa1CE.ig
+            return self.responde(*(r(Falsa1CE.ig_pedidos[-1]) if callable(r) else r))
         if self.path == "/api/library/files/items":
             return self.responde(200, {"beats": [
                 {"id": B1, "title": "Night Drive", "created_at": "2026-12-01T10:00:00Z", "track_type": "beat"},
@@ -376,6 +377,108 @@ class Pitch(unittest.TestCase):
                      "/api/pitch/ig/conversas?after=a%26b"]:
             self.assertEqual(chama(rota)[0], 400, rota)
         self.assertEqual(Falsa1CE.ig_pedidos, [])
+
+    # ---- importar do Inbox (T193) ----
+    def caixa(self, conversas, paginas=1):
+        """conversas: {id: (ig, updatedAt, [(minha, texto, at)])}, da mais nova para a mais antiga."""
+        def resp(rota):
+            rota, _, q = rota.partition("?after=")
+            if rota == "conversations":
+                ids, n = list(conversas), int(q or 0)
+                tam = -(-len(ids) // paginas) or 1
+                return 200, {"username": "dono", "next": str(n + 1) if (n + 1) * tam < len(ids) else None, "conversations": [
+                    {"id": i, "updatedAt": conversas[i][1], "participant": {"id": "9" + i[1:], "username": conversas[i][0]}, "last": None}
+                    for i in ids[n * tam:(n + 1) * tam]]}
+            c = conversas[rota.split("/")[1]]
+            if isinstance(c[2], int):
+                return c[2], {"error": "instagram_conversation_not_found"}
+            return 200, {"id": rota, "participant": None, "messages": [
+                {"id": "m", "at": a, "mine": m, "text": t, "attachments": [], "unsupported": False} for m, t, a in c[2]]}
+        Falsa1CE.ig = resp
+
+    def importa(self, **body):
+        pitch.PAUSA_IMP = pitch.ESPERA_IMP = 0
+        pitch._imp.update(st="parado", fim=0)
+        self.addCleanup(lambda: os.path.exists(pitch.ARQ_IMP) and os.remove(pitch.ARQ_IMP))
+        self.assertEqual(chama("/api/pitch/ig/importar", body)[0], 200)
+        for _ in range(500):
+            st, r = chama("/api/pitch/ig/importar")
+            if r["st"] != "lendo":
+                return r
+            time.sleep(0.01)
+        self.fail("a leitura não terminou")
+
+    def test_importa_quem_recebeu_link(self):
+        self.com_login()
+        t1, t2 = "A" * 43, "B" * 43
+        Falsa1CE.aberturas = {t1: {"token": t1, "found": True, "active": True, "item": {"kind": "pack", "id": PACK, "title": "Winter Loops"}}}
+        T = "2026-12-%02dT10:00:00.000Z"
+        self.caixa({
+            "c1": ("Ana.Beats", T % 9, [(True, f"segredo https://1ce.lol/shared/{t1}", T % 2), (False, "valeu segredo", T % 3)]),
+            "c2": ("bia", T % 8, [(False, "oi", T % 1), (True, f"1ce.lol/shared/{t2}. e https://www.1ce.lol/u/tofdidthat.", T % 4)]),
+            "c3": ("caio", T % 7, [(False, f"https://1ce.lol/shared/{t1}", T % 1)]),  # ele que mandou
+            "c4": ("duda", T % 6, [(True, f"https://evil1ce.lol/shared/{t1} https://x.com/1ce.lol/u/a https://1ce.lol/app", T % 1)]),
+            "c5": ("edu", T % 5, 404),
+        }, paginas=2)
+        r = self.importa()
+        self.assertEqual((r["st"], r["novos"], r["links"], r["lidas"]), ("ok", 2, 2, 4))
+        d = chama("/api/pitch")[1]
+        cs = {c["ig"]: c for c in d["contatos"]}
+        self.assertEqual({k: c["etapa"] for k, c in cs.items()}, {"ana.beats": "replied", "bia": "sent"})
+        es = {(e["contato"], e["url"].rsplit("/", 1)[1]): e for e in d["envios"]}
+        ana, bia = cs["ana.beats"]["id"], cs["bia"]["id"]
+        self.assertEqual(len(es), 3)
+        self.assertEqual([es[ana, t1][k] for k in ("kind", "item", "titulo", "status")], ["pack", PACK, "Winter Loops", "sent"])
+        self.assertEqual((es[bia, t2]["item"], es[bia, t2]["titulo"]), (None, "1CE link"))
+        self.assertEqual(es[bia, "tofdidthat"]["titulo"], "1CE profile")
+        for n in os.listdir(DADOS):
+            if os.path.isfile(os.path.join(DADOS, n)):
+                with open(os.path.join(DADOS, n), "rb") as f:
+                    self.assertNotIn(b"segredo", f.read(), n)
+        # de novo: relê só a que falhou e não duplica nada
+        Falsa1CE.ig_pedidos.clear()
+        self.assertEqual(self.importa()["novos"], 0)
+        self.assertEqual([p for p in Falsa1CE.ig_pedidos if "/" in p], [])
+        self.assertEqual(chama("/api/pitch")[1], d)
+
+    def test_importar_respeita_o_que_a_pessoa_ja_tem(self):
+        self.com_login()
+        ana = self.novo("ana", tipo="producer", nota="minha nota", etapa="interested")["id"]
+        bia = self.novo("bia")["id"]
+        chama("/api/pitch/arquivar", {"id": bia})
+        _, r = chama("/api/pitch/link", {"contato": ana, "kind": "beat", "item": B1, "titulo": "Night Drive"})
+        url, eid = r["envio"]["url"], r["envio"]["id"]
+        T = "2026-12-05T10:00:00.000Z"
+        self.caixa({"c1": ("ana", T, [(True, url, T)]), "c2": ("bia", T, [(True, url, T)])})
+        self.assertEqual(self.importa()["novos"], 0)
+        d = chama("/api/pitch")[1]
+        c = {x["id"]: x for x in d["contatos"]}
+        self.assertEqual([c[ana][k] for k in ("tipo", "nota", "etapa")], ["producer", "minha nota", "interested"])
+        self.assertTrue(c[bia]["arquivado"])
+        self.assertEqual([(e["id"], e["status"]) for e in d["envios"]], [(eid, "sent")])
+        # "Undo" depois disso vale, mesmo com mensagem nova na conversa
+        chama("/api/pitch/envio", {"id": eid, "acao": "desfazer"})
+        self.caixa({"c1": ("ana", "2026-12-06T10:00:00.000Z", [(True, url, T)])})
+        self.importa()
+        self.assertEqual(chama("/api/pitch")[1]["envios"][0]["status"], "draft")
+
+    def test_importar_erros_e_intervalo(self):
+        Falsa1CE.ig_pedidos.clear()
+        st, r = chama("/api/pitch/ig/importar", {})
+        self.assertEqual((st, r["codigo"]), (409, "sign_in_required"))
+        self.com_login()
+        Falsa1CE.ig = (409, {"error": "instagram_reconnect_required"})
+        r = self.importa()
+        self.assertEqual((r["st"], r["codigo"]), ("erro", "instagram_reconnect_required"))
+        vezes = []
+        self.caixa({})
+        normal = Falsa1CE.ig
+        Falsa1CE.ig = lambda p: (vezes.append(p), (429, {"error": "instagram_rate_limited"}) if len(vezes) < 3 else normal(p))[1]
+        self.assertEqual(self.importa()["st"], "ok")
+        self.assertEqual(len(vezes), 3)
+        chama("/api/pitch/ig/importar", {})  # acabou agora: não lê de novo
+        time.sleep(0.05)
+        self.assertEqual(len(vezes), 3)
 
     def test_abrir_pelo_arroba_nao_guarda_nada(self):
         self.assertEqual(chama("/api/pitch/abrir", {"ig": "Ana.Beats"}), (200, {"ok": True, "url": "https://ig.me/m/ana.beats"}))
