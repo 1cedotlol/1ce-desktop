@@ -289,6 +289,11 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, pitch.estado())
         if path == "/api/pitch/itens":
             return self.send(200, pitch.itens(q.get("fresco") == "1"))
+        if path in ("/api/pitch/capa", "/api/pitch/foto"):
+            b, tipo = pitch.capa(q.get("f", "")) if path.endswith("capa") else pitch.foto(q.get("p", ""))
+            return self.send(200, b, tipo, {"Cache-Control": "private, max-age=604800"})
+        if path == "/api/pitch/fotos":
+            return self.send(200, pitch.fotos(), extra={"Cache-Control": "no-store"})
         if path == "/api/pitch/aberturas":
             return self.send(200, pitch.aberturas(q.get("fresco") == "1"))
         # conversas do Instagram: só leitura, nada fica guardado neste PC

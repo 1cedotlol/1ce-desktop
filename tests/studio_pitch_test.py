@@ -14,6 +14,9 @@ PACK, SUMIU, BLOQ, RUIM = ("44444444-4444-4444-8444-444444444444", "55555555-555
 CHAVE = "1ce_test_key"
 
 
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+
+
 class Falsa1CE(BaseHTTPRequestHandler):
     links = []
     auth = []
@@ -50,10 +53,16 @@ class Falsa1CE(BaseHTTPRequestHandler):
             Falsa1CE.ig_pedidos.append(self.path[len("/api/instagram/inbox/"):])
             r = Falsa1CE.ig
             return self.responde(*(r(Falsa1CE.ig_pedidos[-1]) if callable(r) else r))
+        if self.path == "/api/library/files/cover/77":
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(PNG)))
+            self.end_headers()
+            return self.wfile.write(PNG)
         if self.path == "/api/library/files/items":
             return self.responde(200, {"beats": [
-                {"id": B1, "title": "Night Drive", "created_at": "2026-12-01T10:00:00Z", "track_type": "beat"},
-                {"id": B2, "title": "Glass", "created_at": "2026-11-20T10:00:00Z", "track_type": "beat"},
+                {"id": B1, "title": "Night Drive", "created_at": "2026-12-01T10:00:00Z", "track_type": "beat", "cover_file_id": 77},
+                {"id": B2, "title": "Glass", "created_at": "2026-11-20T10:00:00Z", "track_type": "beat",
+                 "cover_style": {"color": "wine", "template": "boss-cd-cristal", "showTitle": True}},
                 {"id": SONG, "title": "Glass (vocals)", "created_at": "2026-11-21T10:00:00Z", "track_type": "song", "artist_name": "Ana"},
                 {"id": "not-a-uuid", "title": "Broken"}],
                 "packs": [{"id": PACK, "title": "Winter Loops", "created_at": "2026-10-01T10:00:00Z", "track_count": 8}],
@@ -242,7 +251,17 @@ class Pitch(unittest.TestCase):
         self.assertEqual([b["id"] for b in r["beats"]], [B1, B2, SONG])
         self.assertTrue(r["beats"][2]["song"])
         self.assertEqual(r["beats"][2]["artist"], "Ana")
-        self.assertEqual(r["packs"], [{"id": PACK, "title": "Winter Loops", "created_at": "2026-10-01T10:00:00Z", "tracks": 8}])
+        self.assertEqual(r["packs"], [{"id": PACK, "title": "Winter Loops", "created_at": "2026-10-01T10:00:00Z", "tracks": 8,
+                                       "capa": "https://1ce.lol/share-cards/boss-pack-sai-gira-%s.jpg?v=1" % pitch._cor_auto(PACK + ":0")}])
+        self.assertEqual([b["capa"] for b in r["beats"]], [
+            "/api/pitch/capa?f=77", "https://1ce.lol/share-cards/boss-cd-cristal-giro-wine.jpg?v=1",
+            "https://1ce.lol/share-cards/boss-cd-fosco-plum.jpg?v=1"])
+        ruim = {"id": PACK, "owner_id": "2", "cover_file_id": "../x", "cover_style": {"color": "x", "template": "../../a"}}
+        self.assertRegex(pitch._capa("pack", ruim), r"^https://1ce\.lol/share-cards/boss-pack-sai-gira-[a-z]+\.jpg\?v=1$")
+        with urlopen(BASE + "/api/pitch/capa?f=77") as x:
+            self.assertEqual((x.read(), x.headers["Content-Type"]), (PNG, "image/png"))
+        self.assertEqual(chama("/api/pitch/capa?f=../items")[0], 400)
+        self.assertEqual(chama("/api/pitch/capa?f=78")[0], 404)
 
     def test_loops_do_produtor(self):
         c = self.novo("loopmaker", tipo="producer")
@@ -479,6 +498,49 @@ class Pitch(unittest.TestCase):
         chama("/api/pitch/ig/importar", {})  # acabou agora: não lê de novo
         time.sleep(0.05)
         self.assertEqual(len(vezes), 3)
+
+    def test_fotos_de_perfil(self):
+        self.assertEqual(chama("/api/pitch/fotos")[1], {"faltam": 0, "fotos": {}})  # sem login não busca nada
+        self.com_login()
+        velho = sv.baixar
+        self.addCleanup(lambda: setattr(sv, "baixar", velho))
+        baixadas = []
+        sv.baixar = lambda url, limite: (baixadas.append(url), PNG if "ana" in url else b"<html>")[1]
+        pessoas = {"11": (200, {"id": "11", "photo": "https://scontent.cdninstagram.com/ana.jpg"}),
+                   "12": (200, {"id": "12", "photo": None}), "13": (200, {"id": "13", "photo": "https://evil.example/ana.jpg"}),
+                   "14": (502, {"error": "instagram_unavailable"}), "15": (200, {"id": "15", "photo": "https://x.fbcdn.net/html"})}
+        Falsa1CE.ig_pedidos.clear()
+        Falsa1CE.ig = lambda p: pessoas[p.split("/")[1]] if p.startswith("people/") else (200, {"username": "eu", "next": None, "conversations": [
+            {"id": "c%s" % i, "participant": {"id": i, "username": "P%s" % i}} for i in pessoas]})
+        pitch.PAUSA_IMP = pitch.ESPERA_IMP = 0
+        pitch._fotos.update(v=None, fila={}, rodando=False, depois=0)
+        chama("/api/pitch/ig/conversas")
+
+        def espera():
+            for _ in range(200):
+                r = chama("/api/pitch/fotos")[1]
+                if not r["faltam"]:
+                    return r
+                time.sleep(0.02)
+            self.fail("photos did not finish")
+        r = espera()
+        self.assertEqual(list(r["fotos"]), ["p11"])  # quem não tem foto não aparece
+        self.assertEqual(len(baixadas), 2)  # nunca baixa de fora da Meta
+        with urlopen(BASE + r["fotos"]["p11"]) as x:
+            self.assertEqual(x.read(), PNG)
+        self.assertEqual(chama("/api/pitch/foto?p=..%2Ffotos")[0], 400)
+        self.assertEqual(chama("/api/pitch/foto?p=12")[0], 404)
+        n = len(Falsa1CE.ig_pedidos)
+        pitch._fotos["v"] = None  # como reabrir o app: lê do disco e não busca de novo
+        chama("/api/pitch/ig/conversas")
+        self.assertEqual(espera()["fotos"], r["fotos"])
+        self.assertEqual(len(Falsa1CE.ig_pedidos), n + 1)
+        # a 1CE ainda sem a rota: desiste e espera
+        Falsa1CE.ig = (404, {"error": "not_found"})
+        pitch._pedir_fotos([{"ig": "nova", "igsid": "16"}, {"ig": "nova2", "igsid": "17"}])
+        espera()
+        self.assertEqual(Falsa1CE.ig_pedidos[-1], "people/16")
+        self.assertGreater(pitch._fotos["depois"], time.time())
 
     def test_login_ja_comeca_a_importar(self):
         antes, vezes = (sessao.callback, pitch.importar), []
