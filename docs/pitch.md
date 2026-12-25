@@ -102,6 +102,22 @@ A draft for the same contact and item reuses its link; a new send after
   contacts once; `studio-pt-imp` keeps only the time of the last one announced.
 - Imported contacts show "From Inbox". Type is a one click switch on the contact.
 
+## Pictures (T194)
+
+- `GET /api/pitch/itens`: each beat and pack has `capa`, an image address with the
+  same rules as the website: `/api/pitch/capa?f=<file id>` for an uploaded cover,
+  or the public `https://1ce.lol/share-cards/<template>-<color>.jpg` (1200x630,
+  the disc or sleeve is centred, so a square crop works).
+- `GET /api/pitch/fotos` returns `{faltam, fotos: {<username>: "/api/pitch/foto?p=..."}}`
+  and starts fetching what is missing for contacts, in the background, at the same
+  pace as the Inbox import. Opening the Inbox list queues the people in it too.
+- 1CE's `/api/instagram/inbox/people/:id` gives the photo link. Meta only shows the
+  photo of someone who already wrote to the account; everyone else keeps the letters.
+- Meta's links expire, so the image is kept in `dados/pitch-fotos` on this PC and
+  refreshed after 7 days. After an error it waits 10 minutes.
+- Screen: use the picture when there is one, and the icon or letters when there is
+  none or it fails to load.
+
 ## Meta API later
 
 Sending through the official Instagram Messaging API can be added without

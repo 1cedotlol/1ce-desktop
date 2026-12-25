@@ -338,6 +338,62 @@ def marcar(body):
 
 
 # ---------- biblioteca da 1CE ----------
+# As mesmas regras do site (cover-templates-v2.ts): sem imagem enviada, a capa é um modelo pintado de uma cor.
+CORES_CAPA = ("plum", "navy", "petrol", "moss", "olive", "caramel", "brick", "wine", "slate", "graphite")
+CAPA_PADRAO = {"beat": "boss-cd-fosco", "pack": "boss-pack-sai-gira"}
+# modelos que a 1CE juntou com a versão animada
+CAPA_JUNTA = {"boss-cd-cristal": "boss-cd-cristal-giro", "boss-cd-impresso": "boss-cd-impresso-giro",
+              "boss-cd-vinil-gravado": "boss-cd-vinil-giro", "boss-pack-acrilico": "boss-pack-acrilico-brilho",
+              "boss-pack-mecanico": "boss-pack-mecanico-giro", "boss-pack-fosco": "boss-pack-sai-gira"}
+CAPA_RE = {"beat": re.compile(r"(?:boss|edu)-cd-[a-z0-9-]{1,40}"), "pack": re.compile(r"(?:boss|edu)-pack-[a-z0-9-]{1,40}")}
+MAX_CAPA = 16 * 1024 * 1024
+
+
+def _cor_auto(semente):
+    h = 0x811C9DC5
+    for ch in semente:
+        h = ((h ^ ord(ch)) * 0x01000193) & 0xFFFFFFFF
+    return CORES_CAPA[h % len(CORES_CAPA)]
+
+
+def _capa(kind, x):
+    """O endereço da capa: a imagem enviada (pelo Studio, com o login) ou o desenho público do modelo na 1CE."""
+    f = str(x.get("cover_file_id") or "")
+    if re.fullmatch(r"[0-9]{1,18}", f):
+        return "/api/pitch/capa?f=" + f
+    st = x.get("cover_style") if isinstance(x.get("cover_style"), dict) else {}
+    t = CAPA_JUNTA.get(str(st.get("template")), str(st.get("template") or ""))
+    if not CAPA_RE[kind].fullmatch(t):
+        t = CAPA_PADRAO[kind]
+    cor = st.get("color")
+    if cor not in CORES_CAPA:
+        # um CD no automático é sempre plum; um pack tem a sua cor, tirada do id dele e do dono
+        cor = "plum" if kind == "beat" else _cor_auto(f"{x['id']}:{x.get('owner_id') or 0}")
+    return f"{sessao.WEB}/share-cards/{t}-{cor}.jpg?v=1"
+
+
+def _tipo_imagem(b):
+    if b[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if b[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def capa(f):
+    """(bytes, tipo) de uma capa enviada para a 1CE."""
+    if not re.fullmatch(r"[0-9]{1,18}", f or ""):
+        raise ValueError("Invalid request.")
+    with sv.onece_stream("/api/library/files/cover/" + f) as r:
+        b = r.read(MAX_CAPA + 1)
+    tipo = _tipo_imagem(b)
+    if not tipo or len(b) > MAX_CAPA:
+        raise sv.ErroServico("1CE could not open this cover.", 502)
+    return b, tipo
+
+
 def itens(fresco=False):
     """Beats e packs da biblioteca da 1CE para escolher o que mandar (só o que a tela precisa)."""
     if fresco or not _itens["v"] or time.time() - _itens["t"] > 60:
@@ -345,10 +401,11 @@ def itens(fresco=False):
         r = r if isinstance(r, dict) else {}
         beats = [{"id": str(b["id"]).lower(), "title": str(b.get("title") or "Untitled")[:200],
                   "created_at": str(b.get("created_at") or ""), "song": b.get("track_type") == "song",
-                  "artist": str(b.get("artist_name") or "")[:80]}
+                  "artist": str(b.get("artist_name") or "")[:80], "capa": _capa("beat", b)}
                  for b in r.get("beats") or [] if isinstance(b, dict) and UUID_RE.match(str(b.get("id") or "").lower())]
         packs = [{"id": str(p["id"]).lower(), "title": str(p.get("title") or "Untitled")[:200],
-                  "created_at": str(p.get("created_at") or ""), "tracks": int(p.get("track_count") or 0)}
+                  "created_at": str(p.get("created_at") or ""), "tracks": int(p.get("track_count") or 0),
+                  "capa": _capa("pack", p)}
                  for p in r.get("packs") or [] if isinstance(p, dict) and UUID_RE.match(str(p.get("id") or "").lower())]
         _itens.update(t=time.time(), v={"beats": beats, "packs": packs})
     return _itens["v"]
@@ -411,10 +468,14 @@ def ig_status():
     return _ig("status")
 
 
-def ig_conversas(after=""):
+def ig_conversas(after="", com_fotos=True):
     if after and not IG_CURSOR_RE.fullmatch(after):
         raise ValueError("Invalid request.")
-    return _ig("conversations" + ("?after=" + quote(after, safe="") if after else ""))
+    r = _ig("conversations" + ("?after=" + quote(after, safe="") if after else ""))
+    if com_fotos:  # a importação passa por todo mundo: lá só interessa a foto de quem vira contato
+        _pedir_fotos([c["participant"] for c in r.get("conversations") or []
+                      if isinstance(c, dict) and isinstance(c.get("participant"), dict)], "username", "id")
+    return r
 
 
 def ig_conversa(ident):
@@ -432,6 +493,7 @@ PAUSA_IMP = 1.5  # a 1CE aceita 60 leituras por minuto; sobra espaço para a pes
 ESPERA_IMP = 60  # quando a 1CE ou a Meta pedem pausa
 INTERVALO_IMP = 600  # abrir a aba de novo antes disto não relê nada
 _imp_lock = threading.Lock()
+_ritmo = threading.Lock()
 _imp_ult = [0.0]  # quando começou a última leitura
 _imp = {"st": "parado", "lidas": 0, "links": 0, "novos": 0, "fim": 0, "erro": None, "codigo": None}
 
@@ -552,8 +614,9 @@ def _com_pausa(fn, *a):
     """Uma leitura no ritmo permitido; espera quando pedem pausa e tenta de novo uma falha passageira."""
     pausas = falhas = 0
     while True:
-        time.sleep(max(0, _imp_ult[0] + PAUSA_IMP - time.monotonic()))
-        _imp_ult[0] = time.monotonic()
+        with _ritmo:  # a importação e as fotos dividem o mesmo ritmo
+            time.sleep(max(0, _imp_ult[0] + PAUSA_IMP - time.monotonic()))
+            _imp_ult[0] = time.monotonic()
         try:
             return fn(*a)
         except sv.ErroServico as e:
@@ -569,7 +632,7 @@ def _com_pausa(fn, *a):
 def _varrer():
     memo, after = _ler_imp(), ""
     while True:
-        pag = _com_pausa(ig_conversas, after)
+        pag = _com_pausa(ig_conversas, after, False)
         conta = str(pag.get("username") or "").lower()
         if memo.get("conta") != conta:  # outra conta do Instagram: começa do zero
             memo = {"v": 1, "conta": conta, "completo": False, "lidas": {}}
@@ -630,6 +693,118 @@ def importar(body):
             _imp.update(st="lendo", lidas=0, links=0, novos=0, erro=None, codigo=None)
             threading.Thread(target=_importar, daemon=True).start()
     return importar_estado()
+
+
+# ---------- fotos de perfil (T194) ----------
+# A Meta só mostra a foto de quem já escreveu para a conta, por um link que vence em dias: a imagem fica neste PC.
+DIR_FOTOS = os.path.join(bib.DADOS, "pitch-fotos")
+ARQ_FOTOS = os.path.join(DIR_FOTOS, "fotos.json")
+IGSID_RE = re.compile(r"[0-9]{1,32}")
+FOTO_URL_RE = re.compile(r"https://[a-z0-9.-]+\.(?:cdninstagram\.com|fbcdn\.net|fbsbx\.com)/", re.I)
+FOTO_VALE = 7 * 86400  # depois disto busca de novo (a pessoa pode ter trocado a foto ou respondido)
+FOTO_ESPERA = 600  # depois de um erro da 1CE ou da Meta
+MAX_FOTO = 3 * 1024 * 1024
+_fotos_lock = threading.Lock()
+_fotos = {"v": None, "fila": {}, "rodando": False, "depois": 0}
+
+
+def _ler_fotos():
+    """{@: {"id", "t", "tem"}}. Chamar com _fotos_lock."""
+    if _fotos["v"] is None:
+        try:
+            with open(ARQ_FOTOS, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            d = None
+        _fotos["v"] = {k: x for k, x in d.items() if IG_RE.fullmatch(k) and isinstance(x, dict)
+                       and IGSID_RE.fullmatch(str(x.get("id"))) and isinstance(x.get("t"), int)} if isinstance(d, dict) else {}
+    return _fotos["v"]
+
+
+def _pedir_fotos(pessoas, campo_ig="ig", campo_id="igsid"):
+    """Põe na fila quem ainda não tem foto (ou tem uma antiga) e busca em segundo plano."""
+    agora = int(time.time())
+    with _fotos_lock:
+        if agora < _fotos["depois"] or not sessao.ativa():
+            return
+        v = _ler_fotos()
+        for p in pessoas:
+            ig, ident = str(p.get(campo_ig) or "").lower(), str(p.get(campo_id) or "")
+            if IG_RE.fullmatch(ig) and IGSID_RE.fullmatch(ident) and agora - v.get(ig, {}).get("t", 0) > FOTO_VALE:
+                _fotos["fila"].setdefault(ig, ident)
+        if _fotos["fila"] and not _fotos["rodando"]:
+            _fotos["rodando"] = True
+            threading.Thread(target=_buscar_fotos, daemon=True).start()
+
+
+def _baixar_foto(url):
+    if not FOTO_URL_RE.match(url):
+        return None
+    try:
+        b = sv.baixar(url, MAX_FOTO)
+    except (OSError, ValueError, sv.ErroServico):
+        return None
+    return b if _tipo_imagem(b) else None
+
+
+def _buscar_fotos():
+    falhas = 0
+    while True:
+        with _fotos_lock:
+            if not _fotos["fila"]:
+                _fotos["rodando"] = False
+                return
+            ig, ident = next(iter(_fotos["fila"].items()))
+        try:
+            try:
+                url = str(_com_pausa(_ig, "people/" + ident).get("photo") or "")
+                falhas = 0
+            except sv.ErroServico as e:
+                falhas += 1
+                if e.codigo != "instagram_unavailable" or falhas > 2:
+                    raise
+                url = "falhou"  # só esta pessoa: segue para a próxima
+            b = _baixar_foto(url) if url else None
+            with _fotos_lock:
+                v = _ler_fotos()
+                if b:
+                    os.makedirs(DIR_FOTOS, exist_ok=True)
+                    tmp = os.path.join(DIR_FOTOS, ident + ".tmp")
+                    with open(tmp, "wb") as f:
+                        f.write(b)
+                    os.replace(tmp, os.path.join(DIR_FOTOS, ident + ".img"))
+                antes = v.get(ig, {})
+                # sem foto nova, a que já estava aqui continua; um download que falhou tenta de novo no dia seguinte
+                t = int(time.time()) - (FOTO_VALE - 86400 if url and not b else 0)
+                v[ig] = {"id": ident, "t": t, "tem": bool(b) or (antes.get("tem") is True and antes.get("id") == ident)}
+                os.makedirs(DIR_FOTOS, exist_ok=True)
+                bib.gravar_json(ARQ_FOTOS, v)
+                _fotos["fila"].pop(ig, None)
+        except Exception:  # 1CE sem a rota, sem conexão ou sem permissão: ficam as letras e tenta mais tarde
+            with _fotos_lock:
+                _fotos.update(fila={}, rodando=False, depois=int(time.time()) + FOTO_ESPERA)
+            return
+
+
+def fotos():
+    """As fotos que já estão neste PC, por @, e quantas faltam. Abrir a aba começa a busca do que falta."""
+    with _lock:
+        d = _ler()
+    _pedir_fotos([c for c in d["contatos"] if not c.get("arquivado")])
+    with _fotos_lock:
+        return {"faltam": len(_fotos["fila"]),
+                "fotos": {ig: f"/api/pitch/foto?p={x['id']}&v={x['t']}" for ig, x in _ler_fotos().items() if x.get("tem") is True}}
+
+
+def foto(p):
+    if not IGSID_RE.fullmatch(p or ""):
+        raise ValueError("Invalid request.")
+    try:
+        with open(os.path.join(DIR_FOTOS, p + ".img"), "rb") as f:
+            b = f.read()
+    except OSError:
+        raise sv.ErroServico("No photo for this person.", 404)
+    return b, _tipo_imagem(b) or "application/octet-stream"
 
 
 def esquecer():
