@@ -64,13 +64,24 @@ A draft for the same contact and item reuses its link; a new send after
 - Errors are `{erro, codigo}`; the screen decides by `codigo`.
 - Messages are never written to `dados/`. Message text comes from other people:
   show it as plain text. Media links expire.
+- Screen: the Contacts | Inbox switch only shows when `available` is true. That
+  answer is kept as `studio-pt-inbox` (a flag, no messages), so being offline
+  does not hide it. There is no reply field.
+- Messages stay in the memory of the page and are cleared when the account can no
+  longer read them. No polling: the list reloads when the tab opens (at most once
+  a minute) or with Refresh.
+- Conversations with a saved contact carry a "Contact" tag. "Open chat" goes
+  through `POST /api/pitch/abrir`: `{contato}` for contacts, `{ig}` for others.
+  When the server refuses `{ig}`, the page copies the `ig.me` link instead.
+- Unsupported messages, blank ones and media without a link show a quiet
+  "Open in Instagram to see this".
 
 ## Meta API later
 
-The official Instagram Messaging API can be added without changing the data:
-a webhook fills `igsid` and the last message time (the 24 h reply window),
-`meta.conectado` turns on the inbox, and sends made by the app use
-`canal: "meta"`. Unofficial bots or automation are out of scope.
+Sending through the official Instagram Messaging API can be added without
+changing the data: a webhook fills `igsid` and the last message time (the 24 h
+reply window), and sends made by the app use `canal: "meta"`. Unofficial bots or
+automation are out of scope.
 
 ## Tests
 
