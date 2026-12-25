@@ -76,6 +76,32 @@ A draft for the same contact and item reuses its link; a new send after
 - Unsupported messages, blank ones and media without a link show a quiet
   "Open in Instagram to see this".
 
+## Contacts from the Inbox (T193)
+
+- `POST /api/pitch/ig/importar` starts a background read of the conversations and
+  returns the state; `GET` on the same path returns it:
+  `{st: "parado"|"lendo"|"ok"|"erro", lidas, links, novos, fim, erro, codigo}`.
+  Safe to call each time Pitch opens: it does nothing while one is running or
+  within 10 minutes of a good one. `{agora: true}` skips the 10 minutes.
+- It also starts by itself right after a 1CE sign-in. Newest conversations come
+  first and each person is saved at once, so recent contacts show up early.
+- Anyone the owner sent a `1ce.lol/shared/...` or `1ce.lol/u/...` link becomes a
+  contact (`origem: "inbox"`, type artist, stage `replied` if they wrote after the
+  last link, else `sent`). Each link becomes a send with `canal: "inbox"`. `item`
+  is null when 1CE does not know the link.
+- Existing contacts only gain missing sends, and `new` moves to `sent`. A draft
+  found in the chat is marked as sent once. Archived contacts stay as they are.
+- `dados/pitch-inbox.json` keeps hashed conversation ids and their last update, so
+  later runs read only what changed. No message text is stored.
+- Meta shows only the 20 newest messages of a conversation: older links are missed.
+- Screen: when Pitch opens on an account with the Inbox, the page calls the `POST`
+  (at most once a minute), then the `GET` every 3 seconds while `st` is `lendo` and
+  Pitch is open. It reloads `/api/pitch` when `links` or `novos` change and at the
+  end, without touching the search, the note being typed or the focused button.
+- The progress sits next to Contacts | Inbox. Each finished read announces its new
+  contacts once; `studio-pt-imp` keeps only the time of the last one announced.
+- Imported contacts show "From Inbox". Type is a one click switch on the contact.
+
 ## Meta API later
 
 Sending through the official Instagram Messaging API can be added without

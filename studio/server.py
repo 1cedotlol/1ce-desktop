@@ -26,7 +26,7 @@ MIDIA_RE = re.compile(r"^/midia/([0-9a-f]{16}\.[a-z0-9]{2,4})$")
 STEMS_RE = re.compile(r"^/api/stems/([0-9a-f]{10})/(faixas|refs|enviar|voto|a/(\d{1,3}))$")
 CONTA_RE = re.compile(r"^/api/contas/(samply|onece|drive)(/sair)?$")
 TAG_RE = re.compile(r"^@?[\w.]{2,40}$")
-PITCH_RE = re.compile(r"^/api/pitch/(contato|arquivar|modelos|link|abrir|envio)$")
+PITCH_RE = re.compile(r"^/api/pitch/(contato|arquivar|modelos|link|abrir|envio|ig/importar)$")
 
 
 def _config_publica():
@@ -237,6 +237,8 @@ class H(BaseHTTPRequestHandler):
         if path == "/callback":
             # volta do login da 1CE no navegador do sistema; o código sai da barra de endereço com o redirecionamento
             ok = sessao.callback(q)
+            if ok:
+                pitch.importar({"agora": True})  # os contatos recentes já aparecem; conta sem Instagram só fica com o aviso
             self.send_response(303)
             self.send_header("Location", "/entrou?r=" + ("ok" if ok else "erro"))
             self.send_header("Content-Length", "0")
@@ -292,6 +294,8 @@ class H(BaseHTTPRequestHandler):
         # conversas do Instagram: só leitura, nada fica guardado neste PC
         if path == "/api/pitch/ig":
             return self.send(200, pitch.ig_status(), extra={"Cache-Control": "no-store"})
+        if path == "/api/pitch/ig/importar":
+            return self.send(200, pitch.importar_estado(), extra={"Cache-Control": "no-store"})
         if path == "/api/pitch/ig/conversas":
             return self.send(200, pitch.ig_conversas(q.get("after", "")), extra={"Cache-Control": "no-store"})
         if path == "/api/pitch/ig/conversa":
@@ -407,7 +411,8 @@ class H(BaseHTTPRequestHandler):
         if m:
             # Pitch: contatos de DM e links da 1CE (pitch.py); o app não manda nada no Instagram sozinho
             fn = {"contato": pitch.salvar_contato, "arquivar": pitch.arquivar, "modelos": pitch.modelos,
-                  "link": pitch.criar_link, "abrir": pitch.abrir, "envio": pitch.marcar}[m.group(1)]
+                  "link": pitch.criar_link, "abrir": pitch.abrir, "envio": pitch.marcar,
+                  "ig/importar": pitch.importar}[m.group(1)]
             return self.send(200, fn(body))
         m = STEMS_RE.match(path)
         if m and m.group(2) == "voto":
