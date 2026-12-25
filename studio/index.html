@@ -716,7 +716,11 @@ html.pdrag,html.pdrag *{user-select:none!important;cursor:grabbing!important}
 .ptrow .tx span,.ptit .tx span{display:block;color:var(--mu);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ptav{flex:none;width:36px;height:36px;border-radius:999px;display:grid;place-items:center;font:800 13px/1 var(--cond);background:linear-gradient(135deg,#a78bfa38,#e1306c30);border:1px solid var(--ln2);color:var(--tx)}
 .ptav.lg{width:54px;height:54px;font-size:19px}
-.ptk{flex:none;width:30px;height:30px;border-radius:10px;display:grid;place-items:center;background:#ffffff08;color:var(--ac)}
+.ptk{flex:none;width:44px;height:44px;border-radius:10px;display:grid;place-items:center;background:#ffffff08;color:var(--ac)}
+.ptav,.ptk{position:relative}
+.ptav img,.ptk img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit;background:var(--p2);opacity:0;pointer-events:none}
+.ptav img{inset:-1px;width:calc(100% + 2px);height:calc(100% + 2px)}
+.ptav img.on,.ptk img.on{opacity:1}
 .pthd{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .pthd h2{font:800 28px/1 var(--cond);text-transform:uppercase;margin:0;overflow-wrap:anywhere}
 .pthd .acts{margin:0 0 0 auto}
@@ -3166,7 +3170,30 @@ const ptPill=e=>{const s=PT_ET[e]||PT_ET.new;return `<span class="pill" style="c
 const ptC=id=>PT.d&&PT.d.contatos.find(c=>c.id===id)||null;
 const ptEnvs=cid=>PT.d?PT.d.envios.filter(e=>e.contato===cid):[];
 const ptIn=c=>c.origem==='inbox'?`<i class="ptin">${ic('ig',12)} From Inbox</i> · `:'';
-const ptAv=(c,cls='')=>`<span class="ptav ${cls}">${esc(iniciais(c.nome||c.ig))}</span>`;
+const ptAv=(c,cls='')=>`<span class="ptav ${cls}" data-im="f${esc(String(c.ig||'').toLowerCase())}">${esc(iniciais(c.nome||c.ig))}</span>`;
+const ptK=(id,i)=>`<span class="ptk" data-im="c${esc(id||'')}">${ic(i,16)}</span>`;
+// Capas (c + id do item) e fotos de perfil (f + @). A imagem entra por cima do ícone ou das letras só depois de carregar;
+// sem ela, ou se falhar, a tela fica como estava. Não faz parte do HTML das listas: assim uma foto que chega não redesenha
+// nada, e a busca, a nota sendo digitada, o foco e a rolagem ficam onde estão.
+const PF={f:new Map(),c:new Map(),ok:new Set(),ruim:new Set(),t:0,n:0,em:0};
+function ptImgs(r=document){r.querySelectorAll('[data-im]').forEach(e=>{const k=e.dataset.im,u=PF[k[0]].get(k.slice(1)),a=[...e.querySelectorAll('img')];
+ if(!u){a.forEach(x=>x.remove());return}
+ if(PF.ruim.has(u)||a.length&&a[a.length-1].getAttribute('src')===u)return;
+ const i=new Image(),ja=PF.ok.has(u);i.alt='';i.referrerPolicy='no-referrer';
+ // a que já apareceu volta no mesmo quadro quando a lista é redesenhada; as outras só carregam perto da tela
+ if(ja)i.decoding='sync';else i.loading='lazy';
+ i.onload=()=>{PF.ok.add(u);i.classList.add('on');a.forEach(x=>x.remove())};
+ i.onerror=()=>{PF.ruim.add(u);i.remove()};
+ i.src=u;if(ja&&i.complete)i.classList.add('on');e.append(i)})}
+const ptCapasDe=r=>['beats','packs'].forEach(k=>(r[k]||[]).forEach(x=>{if(x.capa)PF.c.set(x.id,x.capa)}));
+// as capas do que já foi mandado, sem mexer na lista da janela de envio; no máximo uma tentativa por minuto
+async function ptCapas(){if(!PT.d||Date.now()-PF.em<60e3)return;
+ const falta=x=>x.item&&!PF.c.has(x.item);if(!PT.d.envios.some(falta)&&!PT.d.contatos.some(c=>(c.loops||[]).some(falta)))return;
+ PF.em=Date.now();try{ptCapasDe(await api('/api/pitch/itens'));ptImgs()}catch(e){}}
+// o app busca as fotos que faltam aos poucos; um relógio só, e apenas com o Pitch aberto
+async function ptFotos(){clearTimeout(PF.t);PF.t=0;if(view!=='pitch')return;const n=++PF.n;
+ try{const r=await api('/api/pitch/fotos');if(n!==PF.n)return;PF.f=new Map(Object.entries(r.fotos||{}));ptImgs();
+  if(r.faltam>0&&view==='pitch')PF.t=setTimeout(ptFotos,5e3)}catch(e){}}
 function ptItemDe(kind,id){const L=PT.itens&&PT.itens[kind==='pack'?'packs':'beats'];return L&&L.find(x=>x.id===id)||null}
 async function ptCopia(t){
  try{await navigator.clipboard.writeText(t);return true}catch(e){}
@@ -3195,7 +3222,7 @@ function rPitch(){if(view!=='pitch')return;if(PI.on&&PI.aba){rInbox();return}
  const at=document.activeElement,nota=at&&at.id==='ptnota'&&at.dataset.c===PT.sel;
  // a lista se recarrega sozinha durante a importação: o botão com o foco do teclado continua com ele
  const set=(id,h)=>{const e=document.getElementById(id);if(!e||e._h===h)return;
-  const f=e.contains(at)&&at.getAttribute('onclick');e.innerHTML=h;e._h=h;
+  const f=e.contains(at)&&at.getAttribute('onclick');e.innerHTML=h;e._h=h;ptImgs(e);
   const b=f&&[...e.querySelectorAll('[onclick]')].find(x=>x.getAttribute('onclick')===f);if(b)b.focus({preventScroll:true})};
  set('ptimp',imHTML());if(IM.novos)IM.visto=true;
  set('pterr',PT.err?`<p class="exnote bad" role="alert"><span>${esc(PT.err)}</span><button class="btn s" onclick="PT.err=null;ptCarrega()">Try again</button></p>`:'');
@@ -3231,18 +3258,18 @@ function ptDetHTML(){if(!PT.d)return '';const c=ptC(PT.sel);
   <div class="ptsec"><div class="ptsh"><h4>Sent links</h4>${arq?'':`<button class="btn pri s" onclick="ptNovoEnvio('${esc(c.id)}')">${ic('send',14)} Send a beat or pack</button>`}</div>${es.length?es.map(ptEnvHTML).join(''):'<p class="empty">Nothing sent yet.</p>'}</div>
  </div>`}
 function ptEnvHTML(e){const s=e.status==='sent';
- return `<div class="tmrow"><span class="ptk">${ic(e.canal==='inbox'&&!e.item?'send':e.kind==='pack'?'layers':'beats',16)}</span><div class="tx"><b>${esc(e.titulo)}</b><span>${s?'Sent '+esc(ptD(e.enviado))+(e.canal==='inbox'?' · found in your Inbox':''):'Link made '+esc(ptD(e.criado))+' · not marked as sent'}${esc(ptAbTxt(e))}</span></div>
+ return `<div class="tmrow">${ptK(e.item,e.canal==='inbox'&&!e.item?'send':e.kind==='pack'?'layers':'beats')}<div class="tx"><b>${esc(e.titulo)}</b><span>${s?'Sent '+esc(ptD(e.enviado))+(e.canal==='inbox'?' · found in your Inbox':''):'Link made '+esc(ptD(e.criado))+' · not marked as sent'}${esc(ptAbTxt(e))}</span></div>
   ${s?'<span class="pttag ok">Sent</span>':'<span class="pttag ac">Draft</span>'}
   <button class="ib" title="Copy link" aria-label="Copy link" onclick="ptCopiaLink('${esc(e.id)}')">${ic('copy',14)}</button>
   ${s?`<button class="btn s gh" onclick="ptMarca('${esc(e.id)}','desfazer')">Undo</button>`:`<button class="btn s" onclick="ptMarca('${esc(e.id)}','enviado')">Mark sent</button><button class="ib" title="Discard link" aria-label="Discard link" onclick="ptDescarta('${esc(e.id)}')">${ic('x',14)}</button>`}</div>`}
 function ptLoopsHTML(c,arq){const ls=c.loops||[],es=ptEnvs(c.id);
  return `<div class="ptsec"><div class="ptsh"><h4>Beats with their loops</h4>${arq?'':`<button class="btn s" onclick="ptLoopsAdd()">${ic('plus',14)} Add beats</button>`}</div>
   ${ls.length?ls.map(l=>{const ok=es.some(e=>e.item===l.item&&e.status==='sent');
-   return `<div class="tmrow"><span class="ptk">${ic('beats',16)}</span><div class="tx"><b>${esc(l.titulo)}</b><span>${ok?'Sent to them':'Not sent yet'}</span></div>${ok||arq?'':`<button class="btn s" onclick="ptNovoEnvio('${esc(c.id)}','beat','${esc(l.item)}')">${ic('send',13)} Send</button>`}${arq?'':`<button class="ib" title="Remove from this list" aria-label="Remove from this list" onclick="ptLoopTira('${esc(l.item)}')">${ic('x',14)}</button>`}</div>`}).join('')
+   return `<div class="tmrow">${ptK(l.item,'beats')}<div class="tx"><b>${esc(l.titulo)}</b><span>${ok?'Sent to them':'Not sent yet'}</span></div>${ok||arq?'':`<button class="btn s" onclick="ptNovoEnvio('${esc(c.id)}','beat','${esc(l.item)}')">${ic('send',13)} Send</button>`}${arq?'':`<button class="ib" title="Remove from this list" aria-label="Remove from this list" onclick="ptLoopTira('${esc(l.item)}')">${ic('x',14)}</button>`}</div>`}).join('')
   :'<p class="empty">Mark the beats where you used their loops. Each one shows up as a suggestion until you send it to them.</p>'}</div>`}
-function ptDepois(){if(IM.visto){IM.visto=false;IM.novos=0}rPitch();if(!PT.carr)ptCarrega();piVe();if(PI.on&&PI.aba)piEntra()}
+function ptDepois(){if(IM.visto){IM.visto=false;IM.novos=0}PF.ruim.clear();rPitch();if(!PT.carr)ptCarrega();ptFotos();piVe();if(PI.on&&PI.aba)piEntra()}
 async function ptCarrega(){PT.carr=true;
- try{PT.d=await api('/api/pitch');PT.err=null;if(PT.sel&&!ptC(PT.sel))PT.sel=null;ptAberturas()}catch(e){PT.err=e.message}
+ try{PT.d=await api('/api/pitch');PT.err=null;if(PT.sel&&!ptC(PT.sel))PT.sel=null;ptAberturas();ptCapas()}catch(e){PT.err=e.message}
  PT.carr=false;rPitch()}
 // os números chegam depois da lista; um erro aqui não atrapalha a aba (só não mostra as aberturas)
 async function ptAberturas(){if(!PT.d||!PT.d.envios.length)return;
@@ -3295,8 +3322,8 @@ async function ptModelosSalva(){const b=$('#ptm-y');b.disabled=true;
  catch(e){$('#ptm-err').textContent=e.message;b.disabled=false}}
 // beats e packs da biblioteca da 1CE (só quando a pessoa vai mandar algo)
 async function ptItens(fresco){if(PT.icarr)return;PT.icarr=true;PT.ierr=null;ptItensPinta();
- try{PT.itens=await api('/api/pitch/itens'+(fresco?'?fresco=1':''))}catch(e){PT.ierr=e.message}
- PT.icarr=false;ptItensPinta()}
+ try{PT.itens=await api('/api/pitch/itens'+(fresco?'?fresco=1':''));ptCapasDe(PT.itens);PF.ruim.clear()}catch(e){PT.ierr=e.message}
+ PT.icarr=false;ptItensPinta();ptImgs()}
 function ptItensPinta(){const on=$('#modal').classList.contains('on');if(!on)return;
  if(PT.env&&PT.env.passo===1&&$('#ptil')){ptEnvLista();ptEnvPrevia()}
  if(PT.lp&&$('#ptlp'))ptLpLista()}
@@ -3337,9 +3364,9 @@ function ptEnvLista(){const E=PT.env,box=$('#ptil');if(!E||!box)return;
   if(E.kind==='beat')L=L.slice().sort((a,b)=>loops.has(b.id)-loops.has(a.id));
   h=L.length?L.slice(0,200).map(x=>{const s=env.find(e=>e.item===x.id&&e.status==='sent');
    const sub=[fdata(x.created_at),x.song?'Song'+(x.artist?' · '+x.artist:''):'',x.tracks!=null?x.tracks+(x.tracks===1?' track':' tracks'):''].filter(Boolean).join(' · ');
-   return `<button class="ptit ${E.item===x.id?'on':''}" role="option" aria-selected="${E.item===x.id}" onclick="ptEnvItem('${esc(x.id)}')"><span class="ptk">${ic(E.kind==='pack'?'layers':'beats',15)}</span><span class="tx"><b>${esc(x.title)}</b><span>${esc(sub)}</span></span>${loops.has(x.id)?'<span class="pttag ac">Their loop</span>':''}${s?`<span class="pttag ok">Sent ${esc(ptD(s.enviado))}</span>`:''}</button>`}).join('')
+   return `<button class="ptit ${E.item===x.id?'on':''}" role="option" aria-selected="${E.item===x.id}" onclick="ptEnvItem('${esc(x.id)}')">${ptK(x.id,E.kind==='pack'?'layers':'beats')}<span class="tx"><b>${esc(x.title)}</b><span>${esc(sub)}</span></span>${loops.has(x.id)?'<span class="pttag ac">Their loop</span>':''}${s?`<span class="pttag ok">Sent ${esc(ptD(s.enviado))}</span>`:''}</button>`}).join('')
    :`<p class="empty" style="padding:12px">${q?'Nothing matches.':E.kind==='pack'?'No packs in your 1CE library.':'No beats in your 1CE library.'}</p>`}
- if(box._h!==h){box.innerHTML=h;box._h=h}
+ if(box._h!==h){box.innerHTML=h;box._h=h;ptImgs(box)}
  const y=$('#ptenv-y');if(y)y.disabled=E.ocup||!ptItemDe(E.kind,E.item)}
 function ptEnvKind(k){const E=PT.env;if(!E||E.kind===k)return;E.kind=k;E.item=null;ptEnvLista();ptEnvPrevia()}
 function ptEnvItem(id){const E=PT.env;if(!E)return;E.item=id;ptEnvLista();ptEnvPrevia()}
@@ -3376,9 +3403,9 @@ function ptLpLista(){const P=PT.lp,box=$('#ptlp');if(!P||!box)return;let h;
  if(PT.ierr)h=ptItensErro();
  else if(!PT.itens)h=carrHTML('Reading your 1CE library…');
  else{const q=nrm(P.q),L=PT.itens.beats.filter(x=>!q||nrm(x.title).includes(q));
-  h=L.length?L.slice(0,300).map(x=>`<label class="ptit ${P.sel.has(x.id)?'on':''}"><input type="checkbox" ${P.sel.has(x.id)?'checked':''} onchange="ptLpTog('${esc(x.id)}',this)"><span class="tx"><b>${esc(x.title)}</b><span>${esc(fdata(x.created_at))}</span></span></label>`).join('')
+  h=L.length?L.slice(0,300).map(x=>`<label class="ptit ${P.sel.has(x.id)?'on':''}"><input type="checkbox" ${P.sel.has(x.id)?'checked':''} onchange="ptLpTog('${esc(x.id)}',this)">${ptK(x.id,'beats')}<span class="tx"><b>${esc(x.title)}</b><span>${esc(fdata(x.created_at))}</span></span></label>`).join('')
    :`<p class="empty" style="padding:12px">${q?'Nothing matches.':'No beats in your 1CE library.'}</p>`}
- if(box._h!==h){box.innerHTML=h;box._h=h}}
+ if(box._h!==h){box.innerHTML=h;box._h=h;ptImgs(box)}}
 function ptLpTog(id,el){const P=PT.lp;if(!P)return;if(el.checked)P.sel.add(id);else P.sel.delete(id);el.closest('label').classList.toggle('on',el.checked);$('#ptlp')._h=null}
 async function ptLpSalva(){const P=PT.lp,c=P&&ptC(P.cid);if(!c)return;const b=$('#ptlp-y');b.disabled=true;
  const velhos=new Map((c.loops||[]).map(l=>[l.item,l.titulo]));
@@ -3427,7 +3454,7 @@ function vInbox(){
  </div></div>`}
 // redesenha o que mudou sem perder a rolagem da lista nem o foco do teclado
 function rInbox(){const foco=document.activeElement&&document.activeElement.dataset.pi,rol=$('#pilst')?$('#pilst').scrollTop:0;
- const set=(id,h)=>{const e=document.getElementById(id);if(!e||e._h===h)return false;e.innerHTML=h;e._h=h;return true};
+ const set=(id,h)=>{const e=document.getElementById(id);if(!e||e._h===h)return false;e.innerHTML=h;e._h=h;ptImgs(e);return true};
  if(set('pilist',piListaHTML())){const l=$('#pilst');if(l){l.scrollTop=rol;const b=foco&&[...l.querySelectorAll('[data-pi]')].find(x=>x.dataset.pi===foco);if(b)b.focus({preventScroll:true})}}
  if(set('pidet',piDetHTML())){const m=$('#pimsgs');if(m)piFim(m)}}
 // abre na mensagem mais nova; foto que carrega depois não empurra ela para fora, a não ser que a pessoa já esteja rolando
@@ -3470,12 +3497,12 @@ async function piCarrega(){if(PI.carr)return;const n=++PI.n;PI.carr=true;PI.mais
  try{const r=await piGet('/conversas');if(n!==PI.n)return;
   Object.assign(PI,{me:r.username||null,l:r.conversations||[],next:r.next||null,em:Date.now()});
   const c=PI.l.find(x=>x.id===PI.sel);
-  if(!c)Object.assign(PI,{sel:null,d:null,derr:null,dcarr:false});else if(PI.d&&PI.d.updatedAt!==c.updatedAt)piAbre(c.id)}
+  if(!c)Object.assign(PI,{sel:null,d:null,derr:null,dcarr:false});else if(PI.d&&PI.d.updatedAt!==c.updatedAt)piAbre(c.id);ptFotos()}
  catch(e){if(n!==PI.n)return;PI.err=piErro(e)}
  PI.carr=false;rPitch()}
 async function piMais(){if(PI.mais||PI.carr||!PI.next)return;const n=PI.n;PI.mais=true;PI.err=null;rPitch();
  try{const r=await piGet('/conversas?after='+encodeURIComponent(PI.next));if(n!==PI.n)return;
-  const tem=new Set(PI.l.map(c=>c.id));PI.l=PI.l.concat((r.conversations||[]).filter(c=>!tem.has(c.id)));PI.next=r.next||null}
+  const tem=new Set(PI.l.map(c=>c.id));PI.l=PI.l.concat((r.conversations||[]).filter(c=>!tem.has(c.id)));PI.next=r.next||null;ptFotos()}
  catch(e){if(n!==PI.n)return;PI.err={...piErro(e),mais:true}}
  PI.mais=false;rPitch()}
 async function piAbre(id){if(PI.dcarr&&PI.sel===id)return;Object.assign(PI,{sel:id,d:null,derr:null,dcarr:true});rPitch();
@@ -3507,8 +3534,8 @@ async function imTick(){if(view!=='pitch')return;const n=IM.n;
  if(n===IM.n){rPitch();imEspera(3000)}}
 // uma resposta mais velha que algo que a pessoa acabou de salvar não entra: tenta de novo na próxima volta
 async function imLista(){if(PT.ocup||PT.carr)return;const a=PT.d;
- try{const d=await api('/api/pitch');if(PT.ocup||PT.d!==a)return;PT.d=d;PT.err=null}catch(e){}
- IM.pend=false;if(!IM.s||IM.s.st!=='lendo')ptAberturas()}
+ try{const d=await api('/api/pitch');if(PT.ocup||PT.d!==a)return;PT.d=d;PT.err=null;if(!PF.t)ptFotos()}catch(e){}
+ IM.pend=false;if(!IM.s||IM.s.st!=='lendo'){ptAberturas();ptCapas()}}
 function imHTML(){const s=IM.s||{},n=(v,um,k)=>v===1?um:v.toLocaleString('en-US')+' '+k,
   e=s.st==='erro'?{t:s.erro||'Could not finish reading your Inbox.',conf:s.codigo==='sign_in_required'}:IM.err;
  if(e)return `<span role="alert"><b>${esc(e.t)}</b>${s.novos?n(s.novos,'1 contact','contacts')+' added before it stopped':''}</span>${e.conf?`<button class="btn s" onclick="go('conf')">Open Settings</button>`:`<button class="btn s" onclick="imInicia(true)">Try again</button>`}`;
