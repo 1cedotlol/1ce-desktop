@@ -1,6 +1,6 @@
 [package]
 name = "onece-desktop"
-version = "0.2.0-alpha.14"
+version = "0.2.0-alpha.15"
 description = "1CE Desktop — local beat production workflow"
 authors = ["1CE"]
 edition = "2021"
