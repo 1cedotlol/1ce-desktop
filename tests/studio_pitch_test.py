@@ -18,6 +18,8 @@ class Falsa1CE(BaseHTTPRequestHandler):
     links = []
     auth = []
     lotes = []  # os pedidos de aberturas recebidos
+    ig = (200, {})  # o que a 1CE falsa responde nas conversas do Instagram
+    ig_pedidos = []
     aberturas = None  # None: a 1CE ainda sem a rota (404); int: status de erro; dict: token -> resposta
 
     def do_POST_aberturas(self, body):
@@ -44,6 +46,9 @@ class Falsa1CE(BaseHTTPRequestHandler):
 
     def do_GET(self):
         Falsa1CE.auth.append(self.headers.get("Authorization"))
+        if self.path.startswith("/api/instagram/inbox/"):
+            Falsa1CE.ig_pedidos.append(self.path[len("/api/instagram/inbox/"):])
+            return self.responde(*Falsa1CE.ig)
         if self.path == "/api/library/files/items":
             return self.responde(200, {"beats": [
                 {"id": B1, "title": "Night Drive", "created_at": "2026-12-01T10:00:00Z", "track_type": "beat"},
@@ -330,6 +335,47 @@ class Pitch(unittest.TestCase):
         Falsa1CE.aberturas = {}
         chama("/api/pitch/aberturas")
         self.assertEqual(len(Falsa1CE.lotes), 2, "erro não fica em cache")
+
+    def com_login(self):
+        antes = sessao.ativa, sessao.token
+        sessao.ativa, sessao.token = lambda: True, lambda antigo=None: CHAVE
+        self.addCleanup(lambda: (setattr(sessao, "ativa", antes[0]), setattr(sessao, "token", antes[1])))
+        Falsa1CE.ig_pedidos.clear()
+
+    def test_conversas_do_instagram_passam_sem_ser_guardadas(self):
+        self.com_login()
+        msg = {"id": "m1", "at": "2026-12-24T19:11:07.000Z", "mine": False, "text": "<b>segredo</b>", "attachments": [], "unsupported": False}
+        for rota, pedido in [("/api/pitch/ig", "status"), ("/api/pitch/ig/conversas", "conversations"),
+                             ("/api/pitch/ig/conversas?after=QVFI%3D", "conversations?after=QVFI%3D"),
+                             ("/api/pitch/ig/conversa?id=aWdf%3D%3D", "conversations/aWdf%3D%3D")]:
+            Falsa1CE.ig = (200, {"rota": pedido, "messages": [msg]})
+            self.assertEqual(chama(rota), (200, Falsa1CE.ig[1]))
+            self.assertEqual(Falsa1CE.ig_pedidos[-1], pedido)
+        for pasta, _, nomes_ in os.walk(DADOS):
+            for n in nomes_:
+                with open(os.path.join(pasta, n), "rb") as f:
+                    self.assertNotIn(b"segredo", f.read(), n)
+
+    def test_conversas_erros_chegam_com_o_codigo(self):
+        self.com_login()
+        for http, codigo, esperado in [(403, "instagram_messages_unavailable", 403), (409, "instagram_not_connected", 409),
+                                       (409, "instagram_messages_permission_required", 409), (409, "instagram_reconnect_required", 409),
+                                       (429, "instagram_rate_limited", 429), (404, "instagram_conversation_not_found", 404),
+                                       (502, "instagram_unavailable", 503)]:
+            Falsa1CE.ig = (http, {"error": codigo})
+            st, r = chama("/api/pitch/ig/conversas")
+            self.assertEqual((st, r["codigo"]), (esperado, codigo))
+            self.assertNotIn(codigo, r["erro"])
+
+    def test_conversas_pedem_login_e_recusam_ids_estranhos(self):
+        Falsa1CE.ig_pedidos.clear()
+        st, r = chama("/api/pitch/ig/conversas")  # com chave de API, sem login
+        self.assertEqual((st, r["codigo"]), (409, "sign_in_required"))
+        self.com_login()
+        for rota in ["/api/pitch/ig/conversa", "/api/pitch/ig/conversa?id=..%2Fstatus", "/api/pitch/ig/conversa?id=a%0A",
+                     "/api/pitch/ig/conversas?after=a%26b"]:
+            self.assertEqual(chama(rota)[0], 400, rota)
+        self.assertEqual(Falsa1CE.ig_pedidos, [])
 
     def test_post_sem_origem_do_studio(self):
         st, _ = chama("/api/pitch/contato", {"ig": "ana", "conversa": True}, origem="https://evil.example")

@@ -43,6 +43,14 @@ CODIGOS = {
     "base_is_song": ("A song with vocals cannot be the base of another song. Choose the beat.", 409),
     "beat_has_songs": ("This beat already has songs with vocals linked to it, so it cannot become a song.", 409),
     "track_type_mismatch": ("On 1CE this file has a different type (beat or song with vocals).", 409),
+    # conversas do Instagram na aba Pitch (contrato T191; esta rota manda o código em "error")
+    "instagram_messages_unavailable": ("Instagram conversations are not available for your 1CE account yet.", 403),
+    "instagram_not_connected": ("Connect your Instagram on the 1CE website first.", 409),
+    "instagram_reconnect_required": ("Your Instagram connection expired. Connect it again on the 1CE website.", 409),
+    "instagram_messages_permission_required": ("Allow messages for your Instagram on the 1CE website.", 409),
+    "instagram_rate_limited": ("Instagram asked for a pause. Try again in a minute.", 429),
+    "instagram_conversation_not_found": ("Instagram no longer shows this conversation.", 404),
+    "instagram_unavailable": ("Instagram is not answering right now. Try again in a minute.", 503),
     "song_publish_unavailable": ("This item is published or in a sale, so it cannot become a song with vocals.", 409),
 }
 TIPO_1CE = {"song": "a song with vocals", "beat": "a beat"}
@@ -60,6 +68,8 @@ def _erro_http(e, servico):
     except ValueError:
         j, codigo = {}, None
     j = j if isinstance(j, dict) else {}
+    if codigo is None and isinstance(j.get("error"), str) and j["error"] in CODIGOS:
+        codigo = j["error"]
     if codigo == "track_type_mismatch" and j.get("trackType") in TIPO_1CE:
         return ErroServico(f"On 1CE this file is already {TIPO_1CE[j['trackType']]}. Nothing was changed.",
                            409, codigo, e.code, j)

@@ -55,6 +55,16 @@ A draft for the same contact and item reuses its link; a new send after
   the 1CE web, so they apply to every link of that item. A link turned off
   there shows as "link turned off on 1CE".
 
+## Instagram conversations (read only, T191)
+
+- `GET /api/pitch/ig`, `/api/pitch/ig/conversas?after=` and
+  `/api/pitch/ig/conversa?id=` pass through 1CE's `/api/instagram/inbox/*`
+  (shape in tofdidthat/1ce-v2 `docs/instagram-integration.md`).
+- They need the Desktop sign-in; a 1CE key gets `sign_in_required`.
+- Errors are `{erro, codigo}`; the screen decides by `codigo`.
+- Messages are never written to `dados/`. Message text comes from other people:
+  show it as plain text. Media links expire.
+
 ## Meta API later
 
 The official Instagram Messaging API can be added without changing the data:

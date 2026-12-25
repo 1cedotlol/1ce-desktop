@@ -4,7 +4,7 @@
 # A API da Meta (caixa de entrada e envio pelo app) entra depois sem mudar estes dados: "canal" no envio,
 # "igsid" no contato e "meta" no topo já existem para isso (docs/pitch.md).
 import json, os, re, threading, time, uuid
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import biblioteca as bib
 import servicos as sv
@@ -39,6 +39,10 @@ ROTA_LINK = "/api/public/share/{kind}/{item}"
 ROTA_ABERTURAS = "/api/sharing/links/opens"
 LOTE_ABERTURAS, MAX_ABERTURAS = 100, 300  # só os links mais recentes: no máximo 3 pedidos por leitura
 TOKEN_URL_RE = re.compile(r"/shared/([A-Za-z0-9_-]{43})$")
+# as conversas do Instagram passam pela 1CE (contrato T191) e nunca são guardadas aqui
+ROTA_IG = "/api/instagram/inbox/"
+IG_ID_RE = re.compile(r"[A-Za-z0-9_=-]{1,512}")
+IG_CURSOR_RE = re.compile(r"[A-Za-z0-9_=-]{1,1024}")
 _itens = {"t": 0, "v": None}
 _abert = {"t": 0, "v": None}
 
@@ -381,6 +385,33 @@ def aberturas(fresco=False):
         return {"disponivel": not fora, "links": {}, "erro": None if fora else str(e)}
     _abert.update(t=time.time(), v={"disponivel": True, "links": links, "erro": None})
     return _abert["v"]
+
+
+# ---------- conversas do Instagram (só leitura) ----------
+def _ig(rota):
+    if not sessao.ativa():  # a 1CE recusa chaves de API nesta rota
+        raise sv.ErroServico("Sign in to 1CE in Settings to see your Instagram conversations. A 1CE key cannot read them.",
+                             409, "sign_in_required")
+    r = sv.onece(ROTA_IG + rota, timeout=30)
+    if not isinstance(r, dict):
+        raise sv.ErroServico("1CE returned an unexpected answer.", 502)
+    return r
+
+
+def ig_status():
+    return _ig("status")
+
+
+def ig_conversas(after=""):
+    if after and not IG_CURSOR_RE.fullmatch(after):
+        raise ValueError("Invalid request.")
+    return _ig("conversations" + ("?after=" + quote(after, safe="") if after else ""))
+
+
+def ig_conversa(ident):
+    if not IG_ID_RE.fullmatch(ident or ""):
+        raise ValueError("Invalid request.")
+    return _ig("conversations/" + quote(ident, safe=""))
 
 
 def esquecer():
