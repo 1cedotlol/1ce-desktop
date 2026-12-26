@@ -67,6 +67,12 @@ A draft for the same contact and item reuses its link; a new send after
 - Screen: the Contacts | Inbox switch only shows when `available` is true. That
   answer is kept as `studio-pt-inbox` (a flag, no messages), so being offline
   does not hide it. There is no reply field.
+- Screen, while Instagram still has to be connected (T197): Contacts shows the
+  invitation next to the switch and Inbox shows it as a card in place of the list,
+  with Connect Instagram, Allow messages or Connect again, from `connected`,
+  `messagesGranted` and `expired`. Nothing is imported or listed until then. The
+  page asks `fluxo` every 2 seconds only while a window is open, also from another
+  screen, and the Inbox loads by itself when it ends well. The website has no notice.
 - Messages stay in the memory of the page and are cleared when the account can no
   longer read them. No polling: the list reloads when the tab opens (at most once
   a minute) or with Refresh.
