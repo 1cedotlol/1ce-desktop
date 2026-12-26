@@ -31,6 +31,8 @@ MSG_FLUXO = {
     "google_drive_file_limit": "You reached the limit of 500 Google Drive files. Forget some first.",
     "google_drive_scope_missing": "Google did not give access to the files. Try again and allow access.",
     "google_drive_unavailable": "Google Drive is not answering right now. Try again in a minute.",
+    "google_drive_session_missing": "Your browser is not signed in to 1CE. Sign in at 1ce.lol there, then try again.",
+    "google_drive_other_account": "Your browser is signed in to another 1CE account. Switch to the account you use in this app, then try again.",
 }
 
 

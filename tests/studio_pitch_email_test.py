@@ -175,6 +175,8 @@ class PitchEmail(unittest.TestCase):
                                            ("error", "gmail_scope_missing", "error", "permission to send"),
                                            ("error", "gmail_denied", "error", "did not allow"),
                                            ("error", "gmail_unavailable", "error", "not responding"),
+                                           ("error", "gmail_session_missing", "error", "not signed in to 1CE"),
+                                           ("error", "gmail_other_account", "error", "another 1CE account"),
                                            ("error", "<script>", "error", "did not finish"),
                                            ("error", None, "error", "did not finish")]:
             chama("/api/pitch/email/conectar", {})
