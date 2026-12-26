@@ -21,6 +21,8 @@ MSG_FLUXO = {
     "gmail_denied": "Google did not allow this connection. Try again.",
     "gmail_scope_missing": "Google did not give permission to send e-mail. Connect again and allow it.",
     "gmail_unavailable": "Gmail is not responding. Try again.",
+    "gmail_session_missing": "Your browser is not signed in to 1CE. Sign in at 1ce.lol there, then connect again.",
+    "gmail_other_account": "Your browser is signed in to another 1CE account. Switch to the account you use in this app, then connect again.",
 }
 
 
