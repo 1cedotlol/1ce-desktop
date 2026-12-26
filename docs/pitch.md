@@ -76,6 +76,23 @@ A draft for the same contact and item reuses its link; a new send after
 - Unsupported messages, blank ones and media without a link show a quiet
   "Open in Instagram to see this".
 
+## Connecting Instagram from Pitch (T196)
+
+- `POST /api/pitch/ig/conectar` asks 1CE for a sign-in link and opens it in the
+  default browser. That browser must be signed in to the same 1CE account. Meta
+  returns to 1CE, and 1CE returns to `GET /instagram` here with a one-time state
+  and a result, never a code or a token (`studio/ig_conta.py`).
+- `GET /api/pitch/ig/fluxo`: `{st: null}`, `{st: "pending", ate}`,
+  `{st: "connected", mensagens}`, `{st: "cancelled"|"expired", msg}` or
+  `{st: "error", codigo, msg}`. A result is given once, then `null`.
+- `POST /api/pitch/ig/reabrir` starts a new window, because 1CE's link opens only
+  once; `POST /api/pitch/ig/cancelar` forgets the current one. If the person still
+  finishes in the browser after that, Instagram is connected all the same.
+- Errors are `{erro, codigo}`: `sign_in_required`, `instagram_messages_unavailable`,
+  `instagram_not_configured`, `instagram_rate_limited`.
+- With `mensagens: true` the read of the Inbox below starts by itself.
+- `GET /api/pitch/ig` also has `expired`: connected before, needs to connect again.
+
 ## Contacts from the Inbox (T193)
 
 - `POST /api/pitch/ig/importar` starts a background read of the conversations and

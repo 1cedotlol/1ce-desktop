@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # roda com python -I, que não põe a pasta do script no caminho
 
 import biblioteca as bib
-import acervo, contas, gdrive, gdrive_conta, migracao, musica, nomes, pitch, sessao, stems
+import acervo, contas, gdrive, gdrive_conta, ig_conta, migracao, musica, nomes, pitch, sessao, stems
 import servicos as sv
 
 PORT = int(os.environ.get("STUDIO_PORT", "8795"))  # 8787 continua sendo a prévia do James
@@ -26,7 +26,7 @@ MIDIA_RE = re.compile(r"^/midia/([0-9a-f]{16}\.[a-z0-9]{2,4})$")
 STEMS_RE = re.compile(r"^/api/stems/([0-9a-f]{10})/(faixas|refs|enviar|voto|a/(\d{1,3}))$")
 CONTA_RE = re.compile(r"^/api/contas/(samply|onece|drive)(/sair)?$")
 TAG_RE = re.compile(r"^@?[\w.]{2,40}$")
-PITCH_RE = re.compile(r"^/api/pitch/(contato|arquivar|modelos|link|abrir|envio|ig/importar)$")
+PITCH_RE = re.compile(r"^/api/pitch/(contato|arquivar|modelos|link|abrir|envio|ig/(?:importar|conectar|reabrir|cancelar))$")
 
 
 def _config_publica():
@@ -94,6 +94,7 @@ def _conectar(svc, body):
     if svc == "onece":
         sv.onece_esquecer()
         pitch.esquecer()
+        ig_conta.cancelar()
     return _contas()
 
 
@@ -238,6 +239,7 @@ class H(BaseHTTPRequestHandler):
             # volta do login da 1CE no navegador do sistema; o código sai da barra de endereço com o redirecionamento
             ok = sessao.callback(q)
             if ok:
+                ig_conta.cancelar()  # uma janela do Instagram aberta era da conta anterior
                 pitch.importar({"agora": True})  # os contatos recentes já aparecem; conta sem Instagram só fica com o aviso
             self.send_response(303)
             self.send_header("Location", "/entrou?r=" + ("ok" if ok else "erro"))
@@ -248,6 +250,20 @@ class H(BaseHTTPRequestHandler):
         if path == "/entrou":
             ok = q.get("r") == "ok" and sessao.ativa()
             return self.send(200, sessao.pagina(ok, sessao.ULTIMO["msg"] if not ok else None), "text/html; charset=utf-8",
+                             {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+        if path == "/instagram":
+            # volta da autorização do Instagram: só um resultado, que também sai da barra de endereço
+            r = ig_conta.callback(q)
+            if r and r.get("mensagens") and sessao.ativa():
+                pitch.importar({"agora": True})
+            self.send_response(303)
+            self.send_header("Location", "/conectou" + ("" if r else "?r=velha"))
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            return self.end_headers()
+        if path == "/conectou":
+            return self.send(200, ig_conta.pagina(q.get("r") == "velha"), "text/html; charset=utf-8",
                              {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
         if path == "/api/onece/entrar":
             return self.send(200, sessao.publico())
@@ -299,6 +315,8 @@ class H(BaseHTTPRequestHandler):
         # conversas do Instagram: só leitura, nada fica guardado neste PC
         if path == "/api/pitch/ig":
             return self.send(200, pitch.ig_status(), extra={"Cache-Control": "no-store"})
+        if path == "/api/pitch/ig/fluxo":
+            return self.send(200, ig_conta.fluxo(), extra={"Cache-Control": "no-store"})
         if path == "/api/pitch/ig/importar":
             return self.send(200, pitch.importar_estado(), extra={"Cache-Control": "no-store"})
         if path == "/api/pitch/ig/conversas":
@@ -354,6 +372,7 @@ class H(BaseHTTPRequestHandler):
                 if svc == "onece":
                     sv.onece_esquecer()
                     pitch.esquecer()
+                    ig_conta.cancelar()
                     gdrive_conta.esquecer_cache()
                 return self.send(200, _contas())
             return self.send(200, _conectar(svc, body))
@@ -417,7 +436,8 @@ class H(BaseHTTPRequestHandler):
             # Pitch: contatos de DM e links da 1CE (pitch.py); o app não manda nada no Instagram sozinho
             fn = {"contato": pitch.salvar_contato, "arquivar": pitch.arquivar, "modelos": pitch.modelos,
                   "link": pitch.criar_link, "abrir": pitch.abrir, "envio": pitch.marcar,
-                  "ig/importar": pitch.importar}[m.group(1)]
+                  "ig/importar": pitch.importar, "ig/conectar": lambda b: ig_conta.conectar(PORT),
+                  "ig/reabrir": lambda b: ig_conta.reabrir(PORT), "ig/cancelar": lambda b: ig_conta.cancelar()}[m.group(1)]
             return self.send(200, fn(body))
         m = STEMS_RE.match(path)
         if m and m.group(2) == "voto":
