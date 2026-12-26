@@ -19,7 +19,7 @@ function screen(engine = {}) {
     exK: (v) => String(v ?? '').toLowerCase(), exLig: () => true, exMotorOk: () => true, exBeatsRe() {}, exSaiu() {}, exTr: (t) => String(t ?? ''), exPct: Math.round,
     exPinta() {}, exSalva() {}, toast() {}, addEventListener() {}, $: () => null, document: { querySelector: () => null, querySelectorAll: () => [] },
   };
-  vm.runInNewContext(`${block}\nObject.assign(globalThis,{FL,flBpm,flDest,flSemMotor,flEd,flFalta,flEnvia,flPara,flTira,flPoe,flLe,flComeca,flNaFila,flNota,flStatus,flSub});`, box);
+  vm.runInNewContext(`${block}\nObject.assign(globalThis,{FL,flBpm,flDest,flSemMotor,flEd,flFalta,flEnvia,flPara,flTira,flPoe,flLe,flComeca,flNaFila,flNota,flStatus,flSub,flNovo});`, box);
   return box;
 }
 const can = (o = {}) => ({ confirm: false, retry: false, cancel: false, remove: false, changeDestination: false, ...o });
@@ -36,6 +36,27 @@ test('the export starts right away, without stems unless they were ticked', asyn
   await Promise.all([s.flComeca(), s.flComeca()]);
   assert.deepEqual(s.calls, [['fl_send_start', { project, stems: false, template: '{name}', destination: { type: 'library' } }]]);
   assert.equal(s.flNaFila({ folder: 'd:\\test\\demo' }), true, 'the same folder cannot enter another export');
+});
+
+test('a project saved while the app is open shows up when "Send to 1CE" opens', async () => {
+  // Like the server: the plain list is the last folder read, and only a rescan sees what was saved after it.
+  const old = { id: 'a1', nome: 'Old Demo', pasta: 'D:\\Test\\Old Demo', data: '2026-01-01' };
+  const fresh = { id: 'b2', nome: 'New Demo', pasta: 'D:\\Test\\New Demo', data: '2026-01-02' };
+  const urls = [];
+  const s = screen();
+  const nodes = { '#modal': { classList: { add() {}, remove() {}, contains: () => true } }, '#fldlg': {}, '#fllp': {} };
+  Object.assign(s, {
+    ACV: { itens: [] }, MU: {}, BEATS: [], $: (q) => nodes[q] ?? null, ptImgs() {}, nrm: (v) => String(v ?? '').toLowerCase(),
+    esc: String, ic: () => '', fdata: String, carrHTML: (v) => v,
+    api: async (url) => { urls.push(url); return { beats: url.includes('rescan=1') ? [old, fresh] : [old] }; },
+  });
+  vm.runInContext(['poeBeats', 'recarregaBeats'].map((name) => page.match(new RegExp(`^function ${name}\\(.*$`, 'm'))[0]).join('\n'), s);
+  s.FL.ok = true;
+  s.flNovo();
+  assert.match(nodes['#fllp'].innerHTML, /Looking for new projects/, 'no "nothing found" while the folders are being read');
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(urls, ['/api/beats?rescan=1']);
+  assert.match(nodes['#fllp'].innerHTML, /New Demo[\s\S]*Old Demo/, 'the newest project comes first');
 });
 
 test('only the click uploads, once, with the checked details', async () => {

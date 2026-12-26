@@ -1785,7 +1785,8 @@ function confirma(o){const m=$('#modal');
  m.classList.add('on');$('#cfn').focus()}
 const aviso=(t,msg)=>confirma({titulo:t,html:`<p class="hint bad" style="font-size:13.5px;margin-top:12px">${esc(msg)}</p>`,sem:'Got it'});
 function poeBeats(j){BEATS=(j.beats||[]).sort((a,b)=>String(b.data).localeCompare(String(a.data)));if(j.musicas_pendentes!=null)MU.pend=j.musicas_pendentes}
-function recarregaBeats(){return api('/api/beats').then(j=>{poeBeats(j);ACV.itens=null}).catch(()=>{})}
+// sem o rescan, o servidor devolve a última leitura das pastas, sem o que foi salvo depois
+function recarregaBeats(rele){return api('/api/beats'+(rele?'?rescan=1':'')).then(j=>{poeBeats(j);ACV.itens=null}).catch(()=>{})}
 // um som por vez: referência, mixer de stems e o player do Studio se pausam entre si
 function pausaRefs(ex){document.querySelectorAll('audio.rva').forEach(a=>{if(a!==ex&&!a.paused)a.pause()})}
 document.addEventListener('play',e=>{const a=e.target;if(!a||!a.classList||!a.classList.contains('rva'))return;pausaRefs(a);if(!A.paused)A.pause();mxPara()},true);
@@ -3232,9 +3233,11 @@ function flCaixa(){if(!FL.ok)return '';
 const flDest=d=>d.type==='pack'?(d.packId?{type:'pack',packId:d.packId}:{type:'pack',newTitle:limpaN(d.newTitle)}):d.type==='pitch'?{type:'pitch',contact:d.contact}:{type:'library'};
 const flAberta=()=>!!(FL.dlg&&$('#fldlg')&&$('#modal').classList.contains('on'));
 function flFecha(){FL.dlg=null;$('#modal').classList.remove('on')}
-function flNovo(qid){if(!TAURI||!FL.ok)return;FL.dlg={id:null,proj:null,dest:{type:'library'},stems:false,q:'',qd:'',err:null,work:false,lendo:false};
- const b=qid&&exPor(qid);if(b&&exPodeUm(b))FL.dlg.proj=flProj(b);
- flDlg();if(!CONTAS)exConta().then(flVeTrava)}
+function flNovo(qid){if(!TAURI||!FL.ok)return;FL.dlg={id:null,proj:null,dest:{type:'library'},stems:false,q:'',qd:'',err:null,work:false,lendo:false,relendo:true};
+ const D=FL.dlg,b=qid&&exPor(qid);if(b&&exPodeUm(b))D.proj=flProj(b);
+ flDlg();if(!CONTAS)exConta().then(flVeTrava);
+ // relê as pastas do PC: um projeto salvo agora no FL Studio entra na lista sem passar por Beats
+ recarregaBeats(true).then(()=>{D.relendo=false;if(FL.dlg===D)flListaP()})}
 function flMuda(id){const j=flPor(id);if(!flPode(j,'changeDestination'))return;const e=FL.ed[id],d=e&&e.dest||j.destination||{};
  FL.dlg={id,proj:null,dest:{type:['pack','pitch'].includes(d.type)?d.type:'library',packId:d.packId||null,newTitle:d.newTitle||'',novo:d.type==='pack'&&!d.packId,contact:d.contact||null,label:d.label||''},q:'',qd:'',err:null,work:false};flDlg();flCarregaD()}
 const flProj=b=>({folder:b.folder,expectedFile:b.projectFile,title:exManual(b)||b.folderName});
@@ -3273,7 +3276,7 @@ function flProjs(q){const s=new Set(),o=[],ok=t=>!q||nrm(t).includes(q),ic1=`<sp
   if(ok(b.nome))o.push(flOpc(false,`flUsaBeat('${esc(b.id)}')`,ic1,b.nome,[fdata(b.data),b.bpm?b.bpm+' BPM':'',b.tom||''].filter(Boolean).join(' · ')))}
  return o}
 function flListaP(){const D=FL.dlg,box=$('#fllp');if(!D||!box)return;const q=nrm(D.q),o=flProjs(q);
- flPinL(box,D.lendo?carrHTML('Reading the project…'):o.length?o.slice(0,150).join('')+(o.length>150?`<p class="empty" style="padding:12px">Search to see the other ${o.length-150}.</p>`:''):`<p class="empty" style="padding:12px">${q?'Nothing matches.':'No projects found yet. Choose the folder that has the .flp file.'}</p>`)}
+ flPinL(box,D.lendo?carrHTML('Reading the project…'):!o.length&&D.relendo?carrHTML('Looking for new projects…'):o.length?o.slice(0,150).join('')+(o.length>150?`<p class="empty" style="padding:12px">Search to see the other ${o.length-150}.</p>`:''):`<p class="empty" style="padding:12px">${q?'Nothing matches.':'No projects found yet. Choose the folder that has the .flp file.'}</p>`)}
 function flSemProj(){const D=FL.dlg;if(D&&!D.work){D.proj=null;D.err=null;flDlg()}}
 function flUsaFila(id){const D=FL.dlg,b=exPor(id);if(D&&b){D.proj=flProj(b);D.err=null;flDlg();flCarregaD()}}
 function flUsaBeat(id){const b=BEATS.find(x=>String(x.id)===String(id));if(b&&b.pasta)flLePasta(b.pasta)}
