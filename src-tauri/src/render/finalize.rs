@@ -570,6 +570,84 @@ pub(super) fn automatic(
     finish_delivery(&plan, config, cancel, |_, _| {})
 }
 
+/// The validated audio of an export, from its private attempt folder. These copies keep the
+/// checksums of the render and stay on this PC after the named files are delivered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AttemptAudio {
+    pub(crate) file: String,
+    pub(crate) sha256: String,
+    pub(crate) bytes: u64,
+}
+pub(crate) fn attempt_audio(attempt: &Path) -> Result<Vec<AttemptAudio>, String> {
+    attempt_audio_in(attempt, &exports_private_root()?)
+}
+fn attempt_audio_in(attempt: &Path, root: &Path) -> Result<Vec<AttemptAudio>, String> {
+    let attempt = regular_path(attempt, true)?;
+    if attempt.parent() != Some(root) {
+        return Err("Choose a private export attempt".into());
+    }
+    let record: AudioRecord = read_json(&attempt.join("audio-validated.json"))?;
+    if record.state != "audio_exported" {
+        return Err("Audio export is not validated".into());
+    }
+    record
+        .artifacts
+        .into_iter()
+        .map(|artifact| {
+            crate::rename::valid_name(&artifact.file)?;
+            regular_path(&attempt.join(&artifact.file), false)?;
+            Ok(AttemptAudio {
+                file: artifact.file,
+                sha256: artifact.fingerprint.sha256,
+                bytes: artifact.fingerprint.bytes,
+            })
+        })
+        .collect()
+}
+
+/// The key of a delivery that already started for this attempt, and whether it finished.
+pub(crate) fn attempt_delivery(attempt: &Path) -> Option<(ReviewedKey, bool)> {
+    let plan: Plan = read_json(&attempt.join("delivery-plan.json")).ok()?;
+    Some((
+        plan.request.key,
+        attempt.join("source-move-complete.json").exists(),
+    ))
+}
+
+/// The scale that Find Key wrote for this attempt, when it was conclusive.
+pub(crate) fn attempt_detected_key(attempt: &Path) -> Option<(String, String)> {
+    let analysis: crate::key::Analysis = read_json(&attempt.join("key-analysis.json")).ok()?;
+    analysis
+        .candidate
+        .map(|candidate| (candidate.root, candidate.mode))
+}
+
+/// Names and delivers a validated export, or finishes a delivery that stopped halfway. The same
+/// checks as the automatic delivery of the Export tab, whose row follows along.
+pub(crate) fn deliver_attempt(
+    config: &ExportConfig,
+    exports: &jobs::ExportState,
+    mut request: Request,
+) -> Result<Receipt, String> {
+    let operation = exports.reserve_operation()?;
+    let journal = request.attempt.join("delivery-plan.json");
+    if journal.exists() {
+        let attempt = request.attempt;
+        request = read_json::<Plan>(&journal)?.request;
+        request.attempt = attempt;
+    }
+    let attempt = request.attempt.clone();
+    let saving = "Copying and verifying final files…";
+    operation.status(&attempt, "delivering", saving, false);
+    let cancel = operation.cancel.clone();
+    let result = automatic(config, request, &cancel);
+    match &result {
+        Ok(receipt) => operation.receipt(&attempt, receipt),
+        Err(e) => operation.status(&attempt, "delivery_failed", e, false),
+    }
+    result
+}
+
 // Destructive step is restricted to automatic Export, after all final copies
 // have been published and verified. A source changed meanwhile is never removed.
 fn finish_source_move(plan: &Plan, cancel: &AtomicBool) -> Result<(), String> {
@@ -1507,6 +1585,46 @@ mod tests {
         );
         assert!(!before.1.is_empty());
         assert!(receipt.source_action.starts_with("moved"));
+    }
+    #[test]
+    fn attempt_helpers_read_validated_audio_and_finish_its_delivery_once() {
+        let f = Fixture::new(false);
+        let attempt = f.request.attempt.clone();
+        let home = attempt.parent().unwrap();
+        let audio = attempt_audio_in(&attempt, home).unwrap();
+        assert_eq!(audio.len(), audio_names(&attempt).unwrap().len());
+        for a in &audio {
+            let bytes = fs::read(attempt.join(&a.file)).unwrap();
+            assert_eq!(a.bytes, bytes.len() as u64);
+            assert_eq!(
+                a.sha256,
+                format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&bytes))
+            );
+        }
+        assert!(attempt_audio_in(&attempt, &home.join("elsewhere")).is_err());
+        assert!(attempt_delivery(&attempt).is_none());
+        // the audio reservation is one for the whole app: other tests may hold it for a moment
+        let deliver = |request: Request| loop {
+            let exports = jobs::ExportState::default();
+            match deliver_attempt(&f.config, &exports, request.clone()) {
+                Err(e) if !attempt.join("delivery-plan.json").exists() => {
+                    eprintln!("waiting: {e}");
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                other => return other,
+            }
+        };
+        let receipt = deliver(f.request.clone()).unwrap();
+        assert!(!f.root.join("original").exists());
+        let (key, moved) = attempt_delivery(&attempt).unwrap();
+        assert!(moved && key.confirmed);
+        assert_eq!(
+            (key.root, key.mode),
+            (f.request.key.root.clone(), f.request.key.mode.clone())
+        );
+        // the delivered files are named; the private audio stays for the upload
+        assert_eq!(attempt_audio_in(&attempt, home).unwrap(), audio);
+        assert!(receipt.destinations.iter().all(|d| d.exists()));
     }
     #[test]
     fn move_refuses_source_changes_cancellation_and_modified_destinations() {

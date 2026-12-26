@@ -293,7 +293,7 @@ fn project_key(salt: &[u8], path: &str) -> String {
 
 /// One line of text without slashes or control characters, at most `max` UTF-16 units
 /// (what the cloud counts).
-fn clean_text(value: &str, max: usize) -> String {
+pub(crate) fn clean_text(value: &str, max: usize) -> String {
     let mut out = String::new();
     let mut units = 0;
     let mut space = false;
@@ -392,7 +392,7 @@ fn list_hash(projects: &[CloudProject]) -> Vec<u8> {
 
 /// Error text for the cloud: known causes in plain words, anything else cut before the first
 /// path or link, without the Windows user name.
-fn sanitize(message: &str, user: &str) -> String {
+pub(crate) fn sanitize(message: &str, user: &str) -> String {
     const KNOWN: &[(&str, &str)] = &[
         ("Choose FL Studio in Settings", FL_SETUP),
         ("Configure FL Studio first", FL_SETUP),
@@ -508,7 +508,7 @@ fn pick_files(receipt: &Receipt) -> Option<(String, Option<String>)> {
     ))
 }
 
-fn uuid_shape(value: &str) -> bool {
+pub(crate) fn uuid_shape(value: &str) -> bool {
     value.len() == 36
         && value.char_indices().all(|(index, c)| {
             if matches!(index, 8 | 13 | 18 | 23) {
@@ -561,11 +561,11 @@ pub(crate) fn valid_api(value: &str) -> Option<String> {
 }
 
 /// "Exported" is the short step between Find Key and delivery, not an end.
-fn finished(state: &str) -> bool {
+pub(crate) fn finished(state: &str) -> bool {
     !jobs::active(state) && state != "exported"
 }
 
-fn busy_error(message: &str) -> bool {
+pub(crate) fn busy_error(message: &str) -> bool {
     message.contains("An export batch is already running")
         || message.contains("Another queue operation is running")
         || message.contains("Wait for the current export")

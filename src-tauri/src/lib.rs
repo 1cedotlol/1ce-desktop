@@ -3,6 +3,7 @@ mod beat_review;
 mod connected_apps;
 mod desktop_upload;
 mod explorer;
+mod fl_send;
 mod flp_metadata;
 mod key;
 mod naming;
@@ -76,6 +77,7 @@ pub fn run() {
         .manage(render::finalize::DeliveryState::default())
         .manage(studio::StudioState::default())
         .manage(connected_apps::ConnectedApps::default())
+        .manage(fl_send::FlSends::default())
         .setup(|app| {
             explorer::submit(app.handle(), std::env::args().skip(1));
             let timer = production_timer::ProductionTimerState::load(app.handle())
@@ -87,6 +89,7 @@ pub fn run() {
             production_timer::start_checkpoint_worker(app.handle());
             studio::setup(app.handle());
             connected_apps::start(app.handle());
+            fl_send::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -172,6 +175,13 @@ pub fn run() {
             task_overlay::task_overlay_drag,
             studio::studio_status,
             studio::studio_open,
+            fl_send::fl_send_start,
+            fl_send::fl_send_list,
+            fl_send::fl_send_title,
+            fl_send::fl_send_confirm,
+            fl_send::fl_send_retry,
+            fl_send::fl_send_cancel,
+            fl_send::fl_send_remove,
             connected_apps::connected_apps_settings,
             connected_apps::save_connected_apps_settings
         ])

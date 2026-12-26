@@ -225,8 +225,15 @@ def _rascunho(d, cid, kind, item):
                  and e.get("item") == item and e.get("status") == "draft" and e.get("url")), None)
 
 
-def _novo_link(kind, item):
-    r = sv.onece(ROTA_LINK.format(kind=kind, item=item), body={}, method="POST")
+def _destinatario(c):
+    """O nome que a 1CE guarda no link, para o dono saber de quem são as aberturas."""
+    return str(c.get("nome") or "").strip()[:80].strip() or "@" + c["ig"]
+
+
+def _novo_link(kind, item, para=None, token=None):
+    """token: um token que o app já guardou. Repetir o pedido com ele devolve o mesmo link, nunca um segundo."""
+    corpo = {**({"recipient": para} if para else {}), **({"token": token} if token else {})}
+    r = sv.onece(ROTA_LINK.format(kind=kind, item=item), body=corpo, method="POST")
     r = r if isinstance(r, dict) else {}
     token = r.get("token")
     if not token and isinstance(r.get("url"), str):
@@ -238,25 +245,30 @@ def _novo_link(kind, item):
     return f"{sessao.WEB}/shared/{token}"
 
 
-def criar_link(body):
-    """O link privado da 1CE para um contato e um beat/pack. Um rascunho do mesmo par reaproveita o link."""
+def criar_link(body, token=None):
+    """O link privado da 1CE para um contato e um beat/pack. Um rascunho do mesmo par reaproveita o link.
+    token: o app nativo guarda o token antes de pedir; um registro que já usa esse link também é reaproveitado."""
     cid, kind, item = str(body.get("contato") or ""), str(body.get("kind") or ""), str(body.get("item") or "").lower()
     if kind not in KINDS:
         raise ValueError("Choose a beat or a pack.")
     if not UUID_RE.match(item):
         raise ValueError("Choose a beat or pack from your 1CE library.")
     titulo = _linha(body.get("titulo"), 200, "Title") or "Untitled"
+    def existente(d):
+        dono = next((e for e in d["envios"] if token and str(e.get("url") or "").endswith("/shared/" + token)
+                     and (e.get("contato"), e.get("kind"), e.get("item")) == (cid, kind, item)), None)
+        return dono or _rascunho(d, cid, kind, item)
     with _lock:
         d = _ler()
-        _contato(d, cid, ativo=True)
-        e = _rascunho(d, cid, kind, item)
+        c = _contato(d, cid, ativo=True)
+        e = existente(d)
         if e:
             return {"envio": e, "novo": False, **publico(d)}
-    url = _novo_link(kind, item)  # fora do lock: a 1CE pode demorar
+    url = _novo_link(kind, item, _destinatario(c), token)  # fora do lock: a 1CE pode demorar
     with _lock:
         d = _ler()
         _contato(d, cid, ativo=True)
-        e = _rascunho(d, cid, kind, item)
+        e = existente(d)
         if not e:
             if len(d["envios"]) >= MAX_ENVIOS:
                 raise ValueError("Your send history is full.")
@@ -266,6 +278,28 @@ def criar_link(body):
             d["envios"].append(e)
             _gravar(d)
         return {"envio": e, "novo": True, **publico(d)}
+
+
+def contato_do_app(cid):
+    """Para o app nativo: o contato existe e está ativo? Devolve como ele aparece na tela."""
+    with _lock:
+        try:
+            c = _contato(_ler(), cid, ativo=True)
+        except ValueError as e:
+            raise sv.ErroServico(str(e), 409, codigo="contact") from None
+        except sv.ErroServico as e:
+            raise sv.ErroServico(str(e), e.code, codigo="contact" if e.code == 404 else e.codigo) from None
+        return {"id": c["id"], "nome": c.get("nome") or "", "ig": c["ig"]}
+
+
+def link_do_app(body):
+    """O passo Pitch do envio FL Studio -> 1CE: link + rascunho. Não abre o Instagram e não marca nada como enviado."""
+    token = body.get("token")
+    if not isinstance(token, str) or not TOKEN_RE.fullmatch(token):
+        raise ValueError("Invalid request.")
+    contato_do_app(body.get("contato"))
+    e = criar_link(body, token)["envio"]
+    return {"id": e["id"], "url": e["url"]}
 
 
 def _abrir_no_navegador(url):
