@@ -673,6 +673,41 @@ body.has-dock .exbar{bottom:96px}
 html.pdrag,html.pdrag *{user-select:none!important;cursor:grabbing!important}
 @media(max-width:1100px){.exh{display:none}.exr{grid-template-columns:minmax(0,1fr) auto}.exk{display:none}.exa{grid-column:1/-1;justify-content:flex-start;flex-wrap:wrap}.exrev{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.expg.run i{animation:none;width:100%;opacity:.5}}
+/* FL Studio direto para a 1CE: escolher, conferir e enviar */
+#flbox:empty{display:none}
+.flcard{padding:0;margin-bottom:14px}
+.flk{display:flex;align-items:center;gap:7px;min-width:0;font-size:12.5px;color:var(--mu)}
+.flk svg{flex:none;color:var(--ac)}
+.flk span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flm{display:none}
+.exr.fl .exa .ib{flex:none}
+.exr.fl .exa .btn{padding:5px 11px}
+.flrev{display:grid;grid-template-columns:minmax(0,1fr) 110px 100px 110px;gap:12px;align-self:stretch;background:#0c0c0d;border:1px solid var(--ln);border-radius:14px;padding:14px 16px}
+.flrev label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--mu);min-width:0}
+.flrev input,.flrev select{width:100%;font-size:14px;color:var(--tx)}
+.flrev .w{grid-column:1/-1;margin:0}
+.flrev .acts{margin:0}
+.flrev [aria-invalid=true]{border-color:#ff8a8f88}
+.flt{display:flex;flex-direction:column;gap:5px;border-top:1px solid var(--ln);padding-top:12px;font-size:12px;color:var(--mu)}
+.flt b{font-size:16px;color:var(--tx);overflow-wrap:anywhere}
+.flt b.off{color:var(--mu2);font-weight:500}
+.flgo{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;font-size:13px;color:var(--mu)}
+.flgo>span{display:inline-flex;align-items:center;gap:7px;min-width:0}
+.flgo b{color:var(--tx);overflow-wrap:anywhere}
+.flgo svg{flex:none;color:var(--ac)}
+.nav.tem::after{content:"";position:absolute;right:20px;top:8px;width:8px;height:8px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 3px var(--bg,#0a0a0b)}
+.fldh{font:700 11px/1 Inter,system-ui;letter-spacing:.1em;text-transform:uppercase;color:var(--mu);margin:18px 0 10px}
+.flpj{display:flex;align-items:center;gap:12px;border:1px solid var(--ln2);border-radius:14px;padding:8px 12px}
+.flpj .tx{flex:1;min-width:0}
+.flpj .tx b,.flpj .tx span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flpj .tx span{color:var(--mu);font-size:12.5px}
+.mbox .ptil.fll{max-height:min(300px,34vh);margin-bottom:0}
+.flnovo{margin:10px 0 0}
+#fldlg{scroll-padding-bottom:96px}
+#fldlg:has(.flnovo) .ptil.fll{max-height:min(300px,24vh)}
+#fldlg>.acts{position:sticky;bottom:-26px;background:#111113;margin:4px -26px -26px!important;padding:12px 26px 26px}
+.tmrow.foco{border-radius:10px;box-shadow:0 0 0 1.5px #a78bfa88}
+@media(max-width:1100px){.exr.fl .flk{display:none}.exr.fl .exa:empty{display:none}.exr.fl .exa .gh:first-child{margin-left:-12px}.flm{display:inline}.flrev{grid-template-columns:repeat(3,minmax(0,1fr))}.flrev .n{grid-column:1/-1}}
 /* timer de produção: Beat, Loop e Mix (só no app 1CE Desktop) */
 .tmtop{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.4fr);gap:14px}
 .tmlive{display:flex;flex-direction:column;justify-content:space-between;gap:18px}
@@ -2453,13 +2488,14 @@ function exPrecisaRen(b){const n=exRenNome(b);if(b.state!=='ready'||!n||exEnt(b)
  return exAud(b)?b.folderName!==n:!!b.projectFile&&(b.folderName!==n||b.projectFile!==n+'.flp')}
 function exTitulo(b){const d=exEnt(b);return d&&d.finalName||exManual(b)||(EX.smart&&(exAud(b)?b.namePreview:(b.projectFile?b.namePreview||null:null)))||b.displayName||b.folderName}
 // só exporta o que ainda não saiu: entregue, rodando ou esperando o tom fica de fora (o "forca" renderiza de novo)
-function exPodeUm(b,forca){if(!exExportavel(b)||exEnt(b))return false;const j=exJob(b);if(j&&EX_ATIVO.includes(j.state))return false;return !!forca||!(j&&j.audioExported&&j.output)}
-const exPendente=b=>{const j=exJob(b);return !!(j&&j.audioExported&&j.output&&!['key_queued','analyzing'].includes(j.state)&&!exEnt(b))};
+function exPodeUm(b,forca){if(!exExportavel(b)||exEnt(b)||flNaFila(b))return false;const j=exJob(b);if(j&&EX_ATIVO.includes(j.state))return false;return !!forca||!(j&&j.audioExported&&j.output)}
+const exPendente=b=>{const j=exJob(b);return !!(j&&j.audioExported&&j.output&&!['key_queued','analyzing'].includes(j.state)&&!exEnt(b)&&!flNaFila(b))};
 const exMotorOk=()=>!!(EX.st&&EX.st.exportEngineReady);
 const exOcup=()=>EX.ocupado||EX.rodando||EX.audRod||EX.subindo||EX.upBusy;
 const exRevKey=a=>{const c=a&&a.candidate;if(!c||a.status==='inconclusive'||!['major','minor'].includes(c.mode)||!/^[A-G](#|b)?$/.test(c.root))return null;return c.root+(c.mode==='minor'?'m':'maj')};
 function exStatus(b){const j=exJob(b),a=exAJ(b),pc=(l,v)=>v==null?l:`${l} · ${Math.round(v)}%`;
  if(exEnt(b))return {t:'disk',l:'Ready on disk'};
+ if(flNaFila(b))return {t:'idle',l:'Sending to 1CE'};
  if(b.state!=='ready')return {t:'error',l:'Check folder'};
  if(a&&['queued','analyzing','decoding'].includes(a.state))return a.state==='queued'?{t:'validate',l:'Find Key queued'}:{t:'validate',l:pc('Find Key',a.progress)};
  if(j){
@@ -2502,7 +2538,7 @@ async function exRele(){if(exOcup())return;EX.ocupado=true;EX.erro=null;exPinta(
 // --- tela ---
 function vExp(){
  if(!TAURI)return `<div class="pad"><div class="wrap"><div class="thd"><div><span class="badge">1CE Desktop · FL Studio</span><h1 class="big chrome">Export</h1><p class="mu">Renders FL Studio projects, finds the key, names them and delivers them to the right folders</p></div></div><div class="card semc"><div class="nh">${ic('exp',18)} Open it in the 1CE Desktop app</div><p class="mu">Export uses FL Studio and the folders on this PC, so it only runs inside the 1CE Desktop app. In the browser the rest of the app works as usual.</p></div></div></div>`;
- return `<div class="pad"><div class="wrap" id="exw">${exTopo()}<div id="exav">${exAvisos()}</div>${EX.fila.length?exLista():exVazio()}${exBarra()}</div></div>`}
+ return `<div class="pad"><div class="wrap" id="exw">${exTopo()}<div id="exav">${exAvisos()}</div><div id="flbox">${flCaixa()}</div>${EX.fila.length?exLista():exVazio()}${exBarra()}</div></div>`}
 function exResumo(){const n=EX.fila.length;if(!n)return 'Drag beat folders or audio files here, or use the buttons beside';
  const c={};EX.fila.forEach(b=>{const t=exStatus(b).t;c[t]=(c[t]||0)+1});const pe=EX.fila.filter(b=>exPodeUm(b)).length;
  return [n+(n===1?' beat in queue':' beats in queue'),pe?pe+' to export':'',c.render?c.render+' in progress':'',c.validate?c.validate+' in Find Key':'',c.key?c.key+' waiting for you':'',c.disk?c.disk+(c.disk===1?' ready on disk':' ready on disk'):'',c.error?c.error+' with problems':''].filter(Boolean).join(' · ')}
@@ -2511,7 +2547,7 @@ function exDestinos(){const c=EX.cfg;if(!c)return '';const fl=EX.fmt==='both'?'W
  return `<p class="mu sm exdest">${fl}${EX.stems?' + stems':''} · MP3 in ${p(c.mp3Folder)} · Stems in ${p(c.stemsFolder)} · Projects in ${p(c.projectsFolder)} · <button class="lnk" onclick="go('conf')">Change in Settings</button></p>`}
 function exTopo(){const d=exOcup();
  return `<div class="thd"><div><span class="badge">1CE Desktop · FL Studio</span><h1 class="big chrome">Export</h1><p class="mu">${esc(exResumo())}</p>${exDestinos()}</div>
- <div class="acts" style="margin:0"><button class="btn s" data-f="exaddp" onclick="exEscolhe('pasta')" ${d?'disabled':''}>${ic('folder',14)} Folders</button><button class="btn s" data-f="exadda" onclick="exEscolhe('audio')" ${d?'disabled':''}>${ic('plus',14)} Audio files</button><button class="btn s gh" data-f="excomp" onclick="exCompacta()" title="Opens the small queue that stays on top of other windows">${ic('list',14)} Compact queue</button></div></div>`}
+ <div class="acts" style="margin:0">${FL.ok?`<button class="btn pri s" data-f="flnovo" onclick="flNovo()" title="Exports one project, lets you check it and sends it to 1CE">${ic('send',14)} Send to 1CE</button>`:''}<button class="btn s" data-f="exaddp" onclick="exEscolhe('pasta')" ${d?'disabled':''}>${ic('folder',14)} Folders</button><button class="btn s" data-f="exadda" onclick="exEscolhe('audio')" ${d?'disabled':''}>${ic('plus',14)} Audio files</button><button class="btn s gh" data-f="excomp" onclick="exCompacta()" title="Opens the small queue that stays on top of other windows">${ic('list',14)} Compact queue</button></div></div>`}
 function exAvisos(){const o=[],x=a=>`<button class="ib" title="Close" aria-label="Close notice" onclick="${a};exPinta()">${ic('x',12)}</button>`;
  if(EX.erro)o.push(`<div class="exnote bad" role="alert"><span style="white-space:pre-line">${esc(EX.erro)}</span>${x('EX.erro=null')}</div>`);
  if(EX.msg)o.push(`<div class="exnote ok" role="status"><span>${esc(EX.msg)}</span>${x('EX.msg=null')}</div>`);
@@ -2539,7 +2575,7 @@ function exLinha(b){const k=exK(b.folder),id=exId(b),j=exJob(b),a=exAJ(b),s=exSt
  else if(s.t==='disk'&&ui&&!feito)ac=`<button class="btn s" data-f="exa-${id}" onclick="exSobeUm('${id}')" ${o?'disabled':''} title="Goes to your private 1CE library">${ic('upload',13)} Upload</button>`;
  else if(s.t==='idle'&&aud)ac=`<button class="btn s" data-f="exa-${id}" onclick="exRevisa('${id}')" ${o?'disabled':''}>Review</button>`;
  else ac=`<button class="btn s gh" data-f="exa-${id}" onclick="exDet('${id}')">${ab?'Hide':'Details'}</button>`;
- const ibs=`<button class="ib" data-f="exv-${id}" title="Review name, key and audio" aria-label="Review ${esc(tit)}" onclick="exRevisa('${id}')" ${o||d||b.state!=='ready'?'disabled':''}>${ic('rev',14)}</button><button class="ib" data-f="exd-${id}" title="${ab?'Hide details':'Show details'}" aria-label="${ab?'Hide':'Show'} details for ${esc(tit)}" aria-expanded="${ab}" onclick="exDet('${id}')">${ic(ab?'up':'down',14)}</button><button class="ib" data-f="exx-${id}" title="Remove from queue (nothing is deleted)" aria-label="Remove ${esc(tit)} from queue" onclick="exTira('${id}')" ${o?'disabled':''}>${ic('x',13)}</button>`;
+ const ibs=`${FL.ok&&exPodeUm(b)?`<button class="ib" data-f="fls1-${id}" title="Send to 1CE: exports, then you check it" aria-label="Send ${esc(tit)} to 1CE" onclick="flNovo('${id}')" ${EX.ocupado||EX.rec.length?'disabled':''}>${ic('send',14)}</button>`:''}<button class="ib" data-f="exv-${id}" title="Review name, key and audio" aria-label="Review ${esc(tit)}" onclick="exRevisa('${id}')" ${o||d||b.state!=='ready'?'disabled':''}>${ic('rev',14)}</button><button class="ib" data-f="exd-${id}" title="${ab?'Hide details':'Show details'}" aria-label="${ab?'Hide':'Show'} details for ${esc(tit)}" aria-expanded="${ab}" onclick="exDet('${id}')">${ic(ab?'up':'down',14)}</button><button class="ib" data-f="exx-${id}" title="Remove from queue (nothing is deleted)" aria-label="Remove ${esc(tit)} from queue" onclick="exTira('${id}')" ${o?'disabled':''}>${ic('x',13)}</button>`;
  const up=u?exUpRot(u):null;
  return `<div class="exr ${ab?'on':''} ${EX.foco===k?'foco':''}"><div class="exn">${nome}<small class="mu" title="${esc(sub)}">${esc(sub)}</small></div>
  <span class="exk ${dk||b.keyHint?'tem':''}">${b.bpm!=null?esc(b.bpm)+' BPM':'— BPM'} · ${esc(kt)}</span>
@@ -3028,6 +3064,7 @@ function exPolyfill(){let src=null,alvo=null,dt=null,sx=0,sy=0;
 function exInicia(){if(!TAURI||EX.iniciado)return;EX.iniciado=true;
  exCarrega();exRecs().then(exPinta);exPollE();exPollA();
  setInterval(()=>{exPollE();if(EX.explPend&&!EX.explRod&&!exOcup())exExplorer()},1000);setInterval(exPollA,500);
+ flLe();setInterval(()=>{flLimpa();flLe();flVeTrava()},1000);
  setInterval(()=>{if(view==='conf')exAgenteLe().then(rAjDesk)},4000);
  exOuve('beat-queue-action',e=>exAcao(e&&e.payload));
  exOuve('beat-queue-sync',e=>exAdota(e&&e.payload));
@@ -3058,6 +3095,226 @@ async function exDoBeat(id,ok){const b=BEATS.find(x=>String(x.id)===String(id));
  // já exportado esperando o tom: abre o painel da entrega em vez de renderizar de novo
  if(exPendente(it)){EX.aberto.add(k);EX.fech.delete(k)}
  exUm(exId(it))}
+
+// ---------- FL Studio direto para a 1CE ----------
+// escolhe o projeto e o destino, o app exporta, a pessoa confere nome, BPM e tom e só o clique em "Upload to 1CE" envia.
+// O motor (comandos fl_send_*) guarda o trabalho em disco; aqui fica só a tela. Sem o motor, nada disso aparece.
+const FL={ok:null,jobs:[],j:'',lido:false,ep:0,poll:false,prox:0,erro:null,work:new Set(),err:{},ed:{},fech:new Set(),tira:new Set(),tudo:false,dlg:null,foco:null,seg:0};
+const FL_ATIVO=['queued','exporting','uploading','placing','waiting'],FL_FIM=['done','cancelled','failed'],FL_NOME=120;
+const FL_ARQ={mp3:'MP3',wav:'WAV',stems:'stems'},FL_IC={library:'beats',pack:'layers',pitch:'send'};
+const flRoda=j=>FL_ATIVO.includes(j.state);
+const flPor=id=>FL.jobs.find(j=>j.id===id)||null;
+const flPode=(j,k)=>!!(j&&j.can&&j.can[k]);
+const flTitulo=j=>j.review&&j.review.name||j.project&&j.project.title||'Untitled';
+const flOnde=d=>d&&d.label||(d&&d.type==='pack'?d.newTitle||'Pack':d&&d.type==='pitch'?'Pitch':'Library');
+// a mesma pasta não entra em dois exports: enquanto o envio cuida dela, a fila só acompanha
+const flNaFila=b=>FL.jobs.some(j=>(flRoda(j)||j.state==='review')&&j.project&&exK(j.project.folder)===exK(b.folder));
+const flSemMotor=e=>/fl_send_list\b.*\bnot (found|allowed)/i.test(String(e&&e.message!=null?e.message:e));
+// --- dados ---
+function flPoe(js){const a=new Map(FL.jobs.map(j=>[j.id,j])),pri=!FL.lido;FL.lido=true;FL.ok=true;
+ js=(Array.isArray(js)?js:[]).filter(j=>j&&/^[\w-]{1,80}$/.test(j.id));
+ for(const j of js){const v=a.get(j.id),k=exK((v||j).project&&(v||j).project.folder);
+  // chegou na conferência: a pasta saiu do lugar, então sai da fila também
+  if(j.review&&(pri?flRoda(j)||j.state==='review':v&&!v.review))FL.tira.add(k);
+  if(!pri&&v&&v.state!==j.state)flMudou(j)}
+ FL.jobs=js;const ids=new Set(js.map(j=>j.id));for(const o of [FL.ed,FL.err])for(const k of Object.keys(o))if(!ids.has(k))delete o[k];
+ flLimpa();const s=JSON.stringify(js);if(s!==FL.j){FL.j=s;flPinta();js.forEach(flSemTit)}}
+const flMete=j=>{if(j&&j.id)flPoe(flPor(j.id)?FL.jobs.map(x=>x.id===j.id?j:x):[j,...FL.jobs])};
+function flLimpa(){if(!FL.tira.size||EX.ocupado)return;const n=EX.fila.length;EX.fila=EX.fila.filter(b=>!FL.tira.has(exK(b.folder)));FL.tira.clear();if(EX.fila.length!==n){exSalva();exPinta()}}
+function flMudou(j){const t=flTitulo(j);if(j.state==='review')toast(t+': check the details');else if(j.state==='done')toast(t+' is on 1CE');else if(j.state==='failed')toast(t+' stopped. Look at it in Export');
+ if(j.state==='done'){PT.itens=null;if(j.result&&j.result.pitch)api('/api/pitch').then(d=>{PT.d=d;rPitch()}).catch(()=>{})}
+ if(j.review)exBeatsRe()}
+function flPinta(){const n=document.querySelector('.nav[data-v="exp"]');if(n)n.classList.toggle('tem',FL.jobs.some(j=>flPode(j,'confirm')));exPinta()}
+// a cada segundo com algo andando; a cada 5 segundos parado
+async function flLe(ja){if(!TAURI||FL.ok===false||FL.poll||(!ja&&Date.now()<FL.prox))return;FL.poll=true;const ep=FL.ep;
+ try{const r=await exInv('fl_send_list');if(ep===FL.ep){const e=FL.erro;FL.erro=null;flPoe(r&&r.jobs);if(e)flPinta()}}
+ catch(e){if(FL.ok===null&&flSemMotor(e))FL.ok=false;else{const m=exErr(e);FL.ok=true;if(m!==FL.erro){FL.erro=m;flPinta()}}}
+ finally{FL.poll=false;FL.prox=Date.now()+(FL.jobs.some(flRoda)?900:4900)}}
+// o clique muda a tela de lugar: por meio segundo, o segundo clique de um clique duplo não cai em outro botão
+const flSegura=()=>{FL.seg=Date.now()+500};
+for(const t of ['mousedown','click','dblclick'])addEventListener(t,e=>{if(Date.now()<FL.seg&&e.isTrusted){e.stopPropagation();e.preventDefault()}},true);
+// um pedido por vez em cada envio
+async function flFaz(id,cmd,arg){if(FL.work.has(id))return false;FL.work.add(id);FL.ep++;delete FL.err[id];flSegura();flPinta();
+ try{const r=await exInv(cmd,{id,...arg});FL.ep++;if(r&&Array.isArray(r.jobs))flPoe(r.jobs);else flMete(r);return true}
+ catch(e){FL.ep++;FL.err[id]=exErr(e);if(/sign(ed)? (in|out)/i.test(FL.err[id]))exSaiu();return false}
+ finally{FL.work.delete(id);FL.prox=0;flSegura();flPinta()}}
+// --- conferência ---
+// o que a pessoa mexeu fica aqui até enviar; se o motor mandar outros dados, começa de novo
+function flEd(j){const r=j.review,sig=JSON.stringify([r.name,r.bpm,r.key,r.keyFrom,j.destination]);let e=FL.ed[j.id];
+ if(!e||e.sig!==sig)e=FL.ed[j.id]={sig,name:String(r.name||''),bpm:r.bpm==null?'':String(r.bpm),root:r.key&&EX_ROOTS.includes(r.key.root)?r.key.root:'',mode:r.key&&EX_MODOS.includes(r.key.mode)?r.key.mode:'',tit:r.title||'',n:0,terr:null,dest:null};
+ return e}
+const flBpm=v=>{v=String(v).trim().replace(',','.');const n=/^\d{1,3}(\.\d{1,3})?$/.test(v)?Number(v):NaN;return n>=30&&n<=300?n:null};
+const EX_MODOS=['minor','major'];
+const flNomeOk=v=>{const n=[...limpaN(v)].length;return n>=1&&n<=FL_NOME};
+const flFalta=e=>!flNomeOk(e.name)?`Write a name with up to ${FL_NOME} characters.`:flBpm(e.bpm)==null?'BPM goes from 30 to 300.':!EX_ROOTS.includes(e.root)?'Choose the key: a note plus minor or major.':!EX_MODOS.includes(e.mode)?'Choose minor or major.':'';
+const flDados=e=>({name:limpaN(e.name),bpm:flBpm(e.bpm),key:{root:e.root,mode:e.mode}});
+function flMexe(id,f,v){const j=flPor(id),e=j&&j.review&&flEd(j);if(!e)return;e[f]=v;e.n++;flConf(id);clearTimeout(e.t);
+ if(!flFalta(e))e.t=setTimeout(()=>flPrevia(id),250)}
+// o título vem do motor, igual ao que a 1CE vai mostrar; resposta velha é descartada
+async function flPrevia(id){const e=FL.ed[id];if(!e||flFalta(e))return;const n=e.n;
+ try{const r=await exInv('fl_send_title',{id,...flDados(e)});if(FL.ed[id]!==e||e.n!==n)return;e.tit=String(r&&r.title||'');e.terr=null}
+ catch(x){if(FL.ed[id]!==e||e.n!==n)return;e.terr=exErr(x)}
+ flConf(id)}
+const flSemTit=j=>{const e=j&&j.state==='review'&&j.review&&flEd(j);if(e&&!e.tit&&!e.terr&&!e.pediu&&!flFalta(e)){e.pediu=true;flPrevia(j.id)}};
+// só o que depende dos campos, sem redesenhar: o cursor fica onde está
+function flConf(id){const e=FL.ed[id],j=flPor(id);if(!e||!j)return;const f=flFalta(e),t=$('#flt-'+id),h=$('#flh-'+id),b=$('#flg-'+id);
+ if(t){t.textContent=f?'Fill in the details to see it':e.tit;t.classList.toggle('off',!!f)}
+ if(h){h.textContent=f||e.terr||'';h.hidden=!h.textContent}
+ if(b)b.disabled=!!f||FL.work.has(id)||!flPode(j,'confirm');
+ for(const [k,ok] of [['n',flNomeOk(e.name)],['b',flBpm(e.bpm)!=null],['r',!!e.root],['s',!!e.mode]]){const i=$('#fl'+k+'-'+id);if(i)i.setAttribute('aria-invalid',!ok)}}
+function flEnvia(id){const j=flPor(id),e=j&&j.review&&flEd(j);if(!e||!flPode(j,'confirm')||flFalta(e))return;
+ flFaz(id,'fl_send_confirm',{...flDados(e),...(e.dest?{destination:flDest(e.dest)}:{})})}
+function flDeNovo(id){if(flPode(flPor(id),'retry'))flFaz(id,'fl_send_retry')}
+function flPara(id){const j=flPor(id);if(!flPode(j,'cancel'))return;
+ if(!j.review||flRoda(j)){flFaz(id,'fl_send_cancel');return}
+ confirma({titulo:'Do not send this beat?',ok:'Do not send',sem:'Back',fn:()=>flFaz(id,'fl_send_cancel'),html:`<p class="mu" style="margin-top:12px"><b>${esc(flTitulo(j))}</b> stays on this PC with every exported file. Nothing goes to 1CE.</p>`})}
+function flTira(id){if(flPode(flPor(id),'remove'))flFaz(id,'fl_send_remove')}
+function flAbre(id){if(FL.fech.has(id))FL.fech.delete(id);else FL.fech.add(id);rExp()}
+// abre o Pitch no rascunho da pessoa; quem copia, abre o Instagram e marca como enviado é ela
+function flPitch(id){const j=flPor(id),p=j&&j.result&&j.result.pitch;if(!p)return;PI.aba=false;PT.arq=false;PT.et='all';PT.tipo='all';PT.q='';PT.sel=p.contact;lsS('studio-pt-sel',p.contact);FL.foco=p.sendId;go('pitch');flFoco(p.sendId,25)}
+// o Pitch ainda se redesenha ao abrir (lista, Inbox): por 1 segundo e meio, traz de volta a linha do rascunho; se ela demorar, espera até 5
+function flFoco(id,n,vis=0){if(FL.foco!==id)return;const r=view==='pitch'&&[...document.querySelectorAll('.tmrow[data-e]')].find(x=>x.dataset.e===id);
+ if(r){const b=r.getBoundingClientRect();if(b.top<0||b.bottom>innerHeight)r.scrollIntoView({block:'center'});vis++}
+ if(view==='pitch'&&(vis?vis<8:n))setTimeout(()=>flFoco(id,n-1,vis),200);
+ else setTimeout(()=>{if(FL.foco===id){FL.foco=null;document.querySelectorAll('.tmrow.foco').forEach(x=>x.classList.remove('foco'))}},vis?3000:0)}
+// --- lista ---
+// o motor avisa em message o que ficou de fora (WAV ou stems grandes demais); tira só a frase que a tela já diz
+function flNota(j){const m=exTr(j.message)||'',d=flOnde(j.destination),b=j.state==='review'?['Check the details before the upload']:j.state==='done'?['In your 1CE Library',`In the pack ${d}`,`Draft ready for ${d}. Nothing was sent`]:[];
+ if(!b.length)return '';const i=b.find(x=>m===x||m.startsWith(x+'.'));return i?m.slice(i.length).replace(/^[.\s]+/,''):m}
+const flHora=t=>{t=Number(t)||0;return t?fh(t>1e12?t:t*1000):''};
+function flStatus(j){const p=j.progress,para=j.state==='exporting'&&!flPode(j,'cancel'),n=typeof p==='number'?exPct(p):p&&p.total?exPct(p.sent/p.total*100):null,pc=l=>n==null?l:`${l} · ${n}%`;
+ return {queued:{t:'idle',l:'Waiting'},exporting:para?{t:'render',l:'Stopping',p:'run'}:{t:'render',l:pc('Exporting'),p:n??'run'},review:{t:'key',l:'Check it'},uploading:{t:'render',l:pc('Uploading'),p:n??'run'},placing:{t:'render',l:'Finishing',p:'run'},
+  waiting:{t:'key',l:'Trying again soon'},failed:{t:'error',l:'Stopped'},done:{t:'disk',l:'On 1CE'},cancelled:{t:'idle',l:'Not sent'}}[j.state]||{t:'idle',l:String(j.state||'')}}
+function flSub(j){const p=j.progress,r=j.result;
+ if(j.state==='review')return 'Exported. Nothing goes to 1CE until you click Upload';
+ if(j.state==='uploading'&&p&&p.total&&(!j.message||/^Uploading/.test(j.message)))return `Sending the ${FL_ARQ[p.file]||'files'} · ${exMB(p.sent)} of ${exMB(p.total)}`;
+ if(j.state==='waiting')return [exTr(j.message),j.retryAt?'next try at '+flHora(j.retryAt):''].filter(Boolean).join(' · ');
+ if(j.state==='failed')return r?'The beat is already on 1CE':j.review?'Your files are still on this PC':'The project is still on this PC';
+ if(j.state==='done'&&r){if(r.pitch)return `Draft ready for ${flOnde(j.destination)}. Nobody got a message`;
+  if(r.pack)return `${r.pack.created?'New pack':'In the pack'} ${r.pack.title}${r.pack.tracks!=null?` · ${r.pack.tracks} ${r.pack.tracks===1?'track':'tracks'}`:''}`;
+  return r.beatReused?'In your library':'In your library, private'}
+ return exTr(j.message)||''}
+function flLinha(j){const id=j.id,s=flStatus(j),d=j.destination||{type:'library'},w=FL.work.has(id),dis=w?'disabled':'',conf=j.state==='review'&&!!j.review,ab=conf&&!FL.fech.has(id),t=flTitulo(j),sub=flSub(j),o=[];
+ const ac=[flPode(j,'retry')?`<button class="btn s" data-f="flr-${id}" onclick="flDeNovo('${id}')" ${dis}>${ic('refresh',13)} ${j.state==='waiting'?'Try now':'Try again'}</button>`:'',
+  j.state==='failed'&&flPode(j,'changeDestination')?`<button class="btn s" data-f="flm-${id}" onclick="flMuda('${id}')" ${dis}>Change destination</button>`:'',
+  j.state==='done'&&j.result&&j.result.pitch?`<button class="btn pri s" data-f="flp-${id}" onclick="flPitch('${id}')">${ic('pitch',13)} Open in Pitch</button>`:'',
+  flPode(j,'cancel')&&!ab?`<button class="btn s gh" data-f="flc-${id}" onclick="flPara('${id}')" ${dis}>Cancel</button>`:'',
+  conf?`<button class="btn s ${ab?'gh':''}" data-f="fla-${id}" aria-expanded="${ab}" onclick="flAbre('${id}')">${ab?'Hide':'Check details'}</button>`:'',
+  flPode(j,'remove')?`<button class="ib" data-f="flx-${id}" title="Remove from this list (deletes nothing)" aria-label="Remove ${esc(t)} from this list" onclick="flTira('${id}')" ${dis}>${ic('x',13)}</button>`:''].join('');
+ if(j.state==='failed'&&j.error)o.push(`<p class="hint bad" role="alert">${esc(exTr(j.error))}</p>`);
+ if(j.state==='done'&&j.result&&j.result.beatReused)o.push('<p class="hint">This exact audio was already on 1CE. Nothing was duplicated and it kept its old title.</p>');
+ const nota=flNota(j);if(nota)o.push(`<p class="hint warn">${esc(nota)}</p>`);
+ if(ab)o.push(flConfere(j));
+ if(FL.err[id])o.push(`<p class="hint bad" role="alert">${esc(FL.err[id])}</p>`);
+ const onde=flOnde(conf&&FL.ed[id]&&FL.ed[id].dest||d),oi=FL_IC[(conf&&FL.ed[id]&&FL.ed[id].dest||d).type]||'beats';
+ return `<div class="exr fl ${ab?'on':''}"><div class="exn"><b class="exnb" style="cursor:default" title="${esc(t)}">${esc(t)}</b><small class="mu" title="${esc(sub)}"><span class="flm">${esc(onde)} · </span>${esc(sub)}</small></div>
+ <span class="flk" title="${esc(onde)}">${ic(oi,14)}<span>${esc(onde)}</span></span>
+ <div class="exst"><span class="pill" style="color:${EX_COR[s.t]}">${esc(s.l)}</span>${s.p==='run'?'<div class="expg run"><i></i></div>':s.p!=null?`<div class="expg"><i style="width:${s.p}%"></i></div>`:''}</div>
+ <div class="exa">${ac}</div>${o.length?`<div class="exx">${o.join('')}</div>`:''}</div>`}
+function flConfere(j){const id=j.id,r=j.review,e=flEd(j),d=e.dest||j.destination||{type:'library'},w=FL.work.has(id),dis=w?'disabled':'',f=flFalta(e),nov=r.keyFrom==='none'&&!r.key,meia=!!(r.key&&!r.key.mode),onde=flOnde(d);
+ const dica=nov?'<p class="hint warn w">The key was not found. Choose it: this also finishes the export on this PC.</p>':meia?'<p class="hint warn w">The project name has the note but not the scale. Choose minor or major.</p>':r.keyFrom==='detected'?'<p class="hint warn w">Key: detected, please check.</p>':'';
+ const arq=(r.files||[]).map(x=>`${esc((FL_ARQ[x.kind]||x.kind||'').replace(/^s/,'S'))} ${exMB(x.size)}`).join(' · ');
+ return `<div class="flrev"><label class="n">Name<input id="fln-${id}" data-f="fln-${id}" maxlength="${FL_NOME}" value="${esc(e.name)}" spellcheck="false" autocomplete="off" aria-invalid="${!flNomeOk(e.name)}" oninput="flMexe('${id}','name',this.value)" ${dis}></label>
+ <label>BPM<input id="flb-${id}" data-f="flb-${id}" inputmode="decimal" maxlength="7" value="${esc(e.bpm)}" autocomplete="off" aria-invalid="${flBpm(e.bpm)==null}" oninput="flMexe('${id}','bpm',this.value)" ${dis}></label>
+ <label>Key<select id="flr-${id}" data-f="flk-${id}" aria-invalid="${!e.root}" onchange="flMexe('${id}','root',this.value)" ${dis}><option value="">Choose</option>${EX_ROOTS.map(x=>`<option ${x===e.root?'selected':''}>${x}</option>`).join('')}</select></label>
+ <label>Scale<select id="fls-${id}" data-f="fls-${id}" aria-invalid="${!e.mode}" onchange="flMexe('${id}','mode',this.value)" ${dis}>${e.mode?'':'<option value="">Choose</option>'}<option value="minor" ${e.mode==='minor'?'selected':''}>Minor</option><option value="major" ${e.mode==='major'?'selected':''}>Major</option></select></label>
+ ${dica}<div class="flt w"><span>Title on 1CE</span><b id="flt-${id}" class="${f?'off':''}">${esc(f?'Fill in the details to see it':e.tit)}</b><span>${r.producer?`${esc(r.producer)} comes from the project name. `:''}The files on this PC keep their names.</span></div>
+ <div class="flgo w"><span>${ic(FL_IC[d.type]||'beats',15)} Goes to <b>${esc(onde)}</b>${flPode(j,'changeDestination')?` <button class="lnk" data-f="flm-${id}" onclick="flMuda('${id}')" ${dis}>Change</button>`:''}</span>${arq?`<span>${arq}</span>`:''}</div>
+ <p class="hint w">${d.type==='pitch'?`Makes a private link and a draft for ${esc(onde)}. Nobody gets a message.`:'Private. Nothing goes on your profile.'}</p>
+ <p class="hint bad w" id="flh-${id}" role="alert" ${f||e.terr?'':'hidden'}>${esc(f||e.terr||'')}</p>
+ <div class="acts w"><button class="btn pri" id="flg-${id}" data-f="flg-${id}" onclick="flEnvia('${id}')" ${w||f||!flPode(j,'confirm')?'disabled':''}>${ic('upload',15)} ${w?'Starting…':'Upload to 1CE'}</button>${flPode(j,'cancel')?`<button class="btn gh" data-f="flc-${id}" onclick="flPara('${id}')" ${dis}>Do not send</button>`:''}</div></div>`}
+// primeiro o que anda ou espera a pessoa; do que já terminou, só os 4 últimos
+function flCaixa(){if(!FL.ok)return '';
+ const er=FL.erro?`<div class="exnote bad" role="alert"><span>Could not read what is being sent to 1CE: ${esc(FL.erro)}</span><button class="btn s" data-f="flle" onclick="flLe(true)">Try again</button></div>`:'';
+ if(!FL.jobs.length)return er;const v=FL.jobs.filter(j=>!FL_FIM.includes(j.state)||j.state==='failed'),f=FL.jobs.filter(j=>!v.includes(j)),m=FL.tudo?f:f.slice(0,4);
+ return `${er}<div class="card flcard" id="fllst"><div class="exlist"><div class="exh"><span>FL Studio to 1CE</span><span>Goes to</span><span>Status</span><span>Actions</span></div>${[...v,...m].map(flLinha).join('')}${f.length>4?`<div style="text-align:center;padding:8px"><button class="lnk" data-f="flmais" onclick="FL.tudo=!FL.tudo;rExp()">${FL.tudo?'Show less':`Show ${f.length-4} more`}</button></div>`:''}</div></div>`}
+// --- janela: projeto e destino ---
+const flDest=d=>d.type==='pack'?(d.packId?{type:'pack',packId:d.packId}:{type:'pack',newTitle:limpaN(d.newTitle)}):d.type==='pitch'?{type:'pitch',contact:d.contact}:{type:'library'};
+const flAberta=()=>!!(FL.dlg&&$('#fldlg')&&$('#modal').classList.contains('on'));
+function flFecha(){FL.dlg=null;$('#modal').classList.remove('on')}
+function flNovo(qid){if(!TAURI||!FL.ok)return;FL.dlg={id:null,proj:null,dest:{type:'library'},stems:false,q:'',qd:'',err:null,work:false,lendo:false};
+ const b=qid&&exPor(qid);if(b&&exPodeUm(b))FL.dlg.proj=flProj(b);
+ flDlg();if(!CONTAS)exConta().then(flVeTrava)}
+function flMuda(id){const j=flPor(id);if(!flPode(j,'changeDestination'))return;const e=FL.ed[id],d=e&&e.dest||j.destination||{};
+ FL.dlg={id,proj:null,dest:{type:['pack','pitch'].includes(d.type)?d.type:'library',packId:d.packId||null,newTitle:d.newTitle||'',novo:d.type==='pack'&&!d.packId,contact:d.contact||null,label:d.label||''},q:'',qd:'',err:null,work:false};flDlg();flCarregaD()}
+const flProj=b=>({folder:b.folder,expectedFile:b.projectFile,title:exManual(b)||b.folderName});
+// o que impede de começar: a janela mostra antes, em vez de falhar depois
+// sem texto = ainda lendo a conta ou o motor: só segura o botão, sem avisar à toa
+function flTrava(){if(!CONTAS||!(EX.cfg||EX.cfgErr))return {t:''};
+ if(!exLig())return {t:'Sign in with 1CE to send beats from here.',b:`<button class="btn s" onclick="flFecha();exConecta()">${ic('key',14)} Sign in with 1CE</button>`};
+ if(!exMotorOk())return {t:'The export engine is not ready in this app.'};
+ if(EX.cfg&&!EX.cfg.executable)return {t:'Choose FL Studio’s FL64.exe to export.',b:`<button class="btn s" onclick="flFecha();exCaminho('executable')">Choose</button>`};
+ if(EX.rec.length)return {t:'Undo the half-finished rename in Export first.'};return null}
+function flVeTrava(){const D=FL.dlg;if(!D||D.id||!flAberta())return;const t=(flTrava()||{}).t||'';if(t!==D.tr)flDlg();else flDPe()}
+const flDFalta=D=>{const d=D.dest;return !D.id&&!D.proj?'Choose a project.':d.type==='pack'&&!(d.packId||d.novo&&flNomeOk(d.newTitle))?'Choose a pack.':d.type==='pitch'&&!d.contact?'Choose a person.':''};
+function flDlg(){const D=FL.dlg,m=$('#modal');if(!D)return;const tr=D.id?null:flTrava(),d=D.dest,j=D.id?flPor(D.id):null,p=EX.cfg&&EX.cfg.projectsFolder;D.tr=tr&&tr.t||'';
+ const seg=`<div class="seg" role="tablist" aria-label="Goes to">${[['library','Library'],['pack','Pack'],['pitch','Pitch']].map(([k,l])=>`<button role="tab" data-t="${k}" aria-selected="${d.type===k}" class="${d.type===k?'on':''}" onclick="flTipo('${k}')">${l}</button>`).join('')}</div>`;
+ const onde=`${seg}${d.type==='library'?'<p class="hint">A private beat in your library, in no pack.</p>':`<div class="ptbar" style="margin:12px 0 0"><input id="flqd" placeholder="${d.type==='pack'?'Search your packs':'Search your Pitch contacts'}" aria-label="${d.type==='pack'?'Search your packs':'Search your Pitch contacts'}" value="${esc(D.qd)}" oninput="FL.dlg.qd=this.value;flListaD()">${d.type==='pack'?`<button class="ib" title="Reload from 1CE" aria-label="Reload from 1CE" onclick="ptItens(true)">${ic('refresh',14)}</button>`:''}</div><div class="ptil fll" id="flld" role="listbox" aria-label="${d.type==='pack'?'Packs':'People'}"></div>
+  ${d.type==='pack'&&d.novo?`<label class="fld flnovo">Name of the new pack<input id="flnp" maxlength="${FL_NOME}" value="${esc(d.newTitle||'')}" autocomplete="off" oninput="FL.dlg.dest.newTitle=this.value;flDPe()"></label>`:''}<p class="hint">${d.type==='pack'?'The beat goes inside the pack and does not show loose in your library.':'Makes a private link and a draft in Pitch. Nobody gets a message.'}</p>`}`;
+ const corpo=D.id?`<p class="mu sm" style="margin:8px 0 16px">${esc(flTitulo(j||{}))}</p>${onde}`
+  :!D.proj?`<p class="mu sm" style="margin:8px 0 0">Choose the FL Studio project. The next step is where it goes.</p>
+   <div class="ptbar" style="margin:16px 0 0"><input id="flq" placeholder="Search your projects" aria-label="Search your projects" value="${esc(D.q)}" oninput="FL.dlg.q=this.value;flListaP()"><button class="btn s" onclick="flPasta()">${ic('folder',14)} Choose folder</button></div><div class="ptil fll" id="fllp" role="listbox" aria-label="Projects"></div>`
+  :`<div class="flpj" style="margin-top:16px"><span class="ptk">${ic('exp',16)}</span><div class="tx"><b title="${esc(D.proj.title)}">${esc(D.proj.title)}</b><span title="${esc(exMostra(D.proj.folder))}">${esc(D.proj.expectedFile)}</span></div><button class="btn s" onclick="flSemProj()">Change</button></div>
+   <h4 class="fldh">Goes to</h4>${onde}
+   <label class="ptchk"><input type="checkbox" id="flst" ${D.stems?'checked':''} onchange="FL.dlg.stems=this.checked"> Also send the stems</label>
+   <p class="hint" style="margin-top:14px">The export starts now and the project folder moves to ${p?`<b>${esc(exBase(p))}</b>`:'Projects'}, as always. Nothing goes to 1CE until you check the details.</p>`;
+ m.innerHTML=`<div class="mbox alto" id="fldlg" role="dialog" aria-modal="true" aria-labelledby="fldt"><h3 id="fldt" style="font-size:26px">${D.id?'Change destination':'FL Studio to 1CE'}</h3>
+  ${tr&&tr.t?`<div class="exnote warn" role="alert" style="margin:14px 0 0"><span>${esc(tr.t)}</span>${tr.b||''}</div>`:''}${corpo}<p class="hint bad" id="flde" role="alert"></p>
+  <div class="acts" style="justify-content:flex-end;margin-top:16px"><button class="btn" onclick="flFecha()">Cancel</button>${D.id||D.proj?`<button class="btn pri" id="fldy" onclick="${D.id?'flMudaOk()':'flComeca()'}"></button>`:''}</div></div>`;
+ m.classList.add('on');flListaP();flListaD();flDPe();const f=$('#flq')||$('#flqd')||$('#fldy');if(f&&!f.disabled)f.focus({preventScroll:true})}
+function flDPe(){const D=FL.dlg;if(!D||!flAberta())return;const y=$('#fldy'),e=$('#flde'),j=D.id&&flPor(D.id);if(e)e.textContent=D.err||'';
+ if(y){y.disabled=D.work||!!flDFalta(D)||(!D.id&&!!flTrava());y.innerHTML=D.id?(j&&j.state==='failed'?(D.work?'Starting…':'Try again there'):'Use this destination'):`${ic('exp',15)} ${D.work?'Starting…':'Export now'}`}}
+const flOpc=(on,cl,ico,t,s,tag='')=>`<button class="ptit ${on?'on':''}" role="option" aria-selected="${on}" onclick="${cl}">${ico}<span class="tx"><b>${esc(t)}</b><span>${esc(s)}</span></span>${tag}</button>`;
+const flPinL=(box,h)=>{if(box._h!==h){box.innerHTML=h;box._h=h;ptImgs(box)}};
+// projetos: primeiro os da fila de Export, depois os beats do PC, do mais novo para o mais antigo
+function flProjs(q){const s=new Set(),o=[],ok=t=>!q||nrm(t).includes(q),ic1=`<span class="ptk">${ic('exp',16)}</span>`;
+ for(const b of EX.fila)if(exPodeUm(b)){const k=exK(b.folder);if(s.has(k))continue;s.add(k);const t=exManual(b)||b.folderName;if(ok(t+' '+b.projectFile))o.push(flOpc(false,`flUsaFila('${exId(b)}')`,ic1,t,b.projectFile,'<span class="pttag ac">In queue</span>'))}
+ for(const b of BEATS){if(!b.pasta)continue;const k=exK(b.pasta);if(s.has(k))continue;s.add(k);if(flNaFila({folder:b.pasta}))continue;
+  if(ok(b.nome))o.push(flOpc(false,`flUsaBeat('${esc(b.id)}')`,ic1,b.nome,[fdata(b.data),b.bpm?b.bpm+' BPM':'',b.tom||''].filter(Boolean).join(' · ')))}
+ return o}
+function flListaP(){const D=FL.dlg,box=$('#fllp');if(!D||!box)return;const q=nrm(D.q),o=flProjs(q);
+ flPinL(box,D.lendo?carrHTML('Reading the project…'):o.length?o.slice(0,150).join('')+(o.length>150?`<p class="empty" style="padding:12px">Search to see the other ${o.length-150}.</p>`:''):`<p class="empty" style="padding:12px">${q?'Nothing matches.':'No projects found yet. Choose the folder that has the .flp file.'}</p>`)}
+function flSemProj(){const D=FL.dlg;if(D&&!D.work){D.proj=null;D.err=null;flDlg()}}
+function flUsaFila(id){const D=FL.dlg,b=exPor(id);if(D&&b){D.proj=flProj(b);D.err=null;flDlg();flCarregaD()}}
+function flUsaBeat(id){const b=BEATS.find(x=>String(x.id)===String(id));if(b&&b.pasta)flLePasta(b.pasta)}
+async function flPasta(){const D=FL.dlg;if(!D||D.lendo)return;try{const r=await exAbre({title:'Choose the project folder',directory:true,multiple:false});if(r&&!Array.isArray(r)&&FL.dlg===D)flLePasta(r)}catch(e){D.err=exErr(e);flDPe()}}
+// só lê a pasta para achar o .flp; nada entra na fila nem sai do lugar
+async function flLePasta(p){const D=FL.dlg;if(!D||D.lendo)return;D.lendo=true;D.err=null;flListaP();flDPe();
+ try{const b=((await exLe([p]))||[])[0];if(FL.dlg!==D)return;
+  if(b&&flNaFila(b))D.err='This project is already on its way to 1CE.';else if(b&&exExportavel(b))D.proj=flProj(b);else D.err=`${b&&b.folderName||exBase(p)}: ${b&&exTr(b.detail)||b&&EX_ST[b.state]||'no FL Studio project in this folder'}`}
+ catch(e){D.err=exErr(e)}
+ finally{D.lendo=false;if(FL.dlg===D&&flAberta()){if(D.proj){flDlg();flCarregaD()}else{flListaP();flDPe()}}}}
+function flTipo(t){const D=FL.dlg;if(!D||D.work||D.dest.type===t)return;D.dest={type:t};D.qd='';D.err=null;flDlg();flCarregaD()}
+// packs e pessoas vêm das mesmas listas do Pitch
+async function flCarregaD(){const D=FL.dlg;if(!D)return;
+ if(D.dest.type==='pack'){if(!PT.itens&&!PT.icarr)await ptItens()}
+ else if(D.dest.type==='pitch'){if(!PT.d&&!PT.carr)await ptCarrega();if(!PF.f.size)api('/api/pitch/fotos').then(r=>{PF.f=new Map(Object.entries(r.fotos||{}));ptImgs()}).catch(()=>{})}
+ flListaD()}
+function flListaD(){const D=FL.dlg,box=$('#flld');if(!D||!box)return;const d=D.dest,q=nrm(D.qd);let h;
+ if(d.type==='pack'){const novo=flOpc(!!d.novo,'flPack()',`<span class="ptk">${ic('plus',16)}</span>`,'New pack','Made when the beat is ready to go in');
+  if(PT.ierr)h=novo+ptItensErro();else if(!PT.itens)h=novo+carrHTML('Reading your 1CE packs…');
+  else{const L=PT.itens.packs.filter(x=>!q||nrm(x.title).includes(q));
+   h=novo+L.slice(0,200).map(x=>flOpc(d.packId===x.id,`flPack('${esc(x.id)}')`,ptK(x.id,'layers'),x.title,x.tracks!=null?x.tracks+(x.tracks===1?' track':' tracks'):fdata(x.created_at))).join('')+(q&&!L.length?'<p class="empty" style="padding:12px">No pack matches.</p>':'')}}
+ else if(PT.err&&!PT.d)h=`<div style="padding:12px"><p class="hint bad" style="margin:0 0 10px">${esc(PT.err)}</p><button class="btn s" onclick="flCarregaD()">${ic('refresh',14)} Try again</button></div>`;
+ else if(!PT.d)h=carrHTML('Reading your contacts…');
+ else{const L=PT.d.contatos.filter(c=>!c.arquivado&&(!q||nrm(c.ig+' '+c.nome).includes(q))).sort((a,b)=>(b.atualizado||0)-(a.atualizado||0));
+  h=L.length?L.slice(0,200).map(c=>flOpc(d.contact===c.id,`flPessoa('${esc(c.id)}')`,ptAv(c),c.nome||'@'+c.ig,'@'+c.ig+' · '+(PT_TI[c.tipo]||''))).join(''):`<p class="empty" style="padding:12px">${q?'Nobody matches.':'No contacts yet. Add people in the Pitch tab.'}</p>`}
+ flPinL(box,h)}
+function flPack(id){const D=FL.dlg;if(!D||D.work)return;const era=!!D.dest.novo,x=id&&ptItemDe('pack',id);D.dest=id?{type:'pack',packId:id,label:x?x.title:''}:{type:'pack',novo:true,newTitle:D.dest.newTitle||limpaN(D.qd)};
+ if(era!==!id){const b=$('#flld'),st=b?b.scrollTop:0;flDlg();const n=$('#flld');if(n)n.scrollTop=st;const i=$('#flnp');if(i)i.focus()}else{flListaD();flDPe()}}
+function flPessoa(id){const D=FL.dlg,c=ptC(id);if(D&&c&&!D.work){D.dest={type:'pitch',contact:id,label:'@'+c.ig};flListaD();flDPe()}}
+// começa o export na hora, como na aba Export; o envio espera a conferência
+async function flComeca(){const D=FL.dlg;if(!D||D.work||flDFalta(D)||flTrava())return;
+ if(EX.ocupado){D.err='Wait for the current action to finish.';flDPe();return}
+ D.work=true;D.err=null;flSegura();flDPe();FL.ep++;
+ try{const j=await exInv('fl_send_start',{project:D.proj,stems:!!D.stems,template:EX.tpl,destination:flDest(D.dest)});FL.ep++;flMete(j);if(FL.dlg===D){if(flAberta())flFecha();else FL.dlg=null}
+  FL.prox=0;if(view!=='exp')go('exp');toast(j&&j.state==='queued'?'In line for the export':'Exporting '+D.proj.title)}
+ catch(e){FL.ep++;D.err=exErr(e);if(FL.dlg!==D||!flAberta()){EX.erro=D.proj.title+': '+D.err;exPinta()}}
+ finally{D.work=false;flSegura();if(FL.dlg===D)flDPe()}}
+// na conferência a troca só vale com o clique de enviar; num envio parado, tenta de novo já no destino novo
+async function flMudaOk(){const D=FL.dlg,j=D&&flPor(D.id);if(!j||D.work||flDFalta(D)||!flPode(j,'changeDestination'))return;const d=D.dest;
+ if(j.state==='failed'){D.work=true;flDPe();const ok=await flFaz(j.id,'fl_send_retry',{destination:flDest(d)});D.work=false;if(FL.dlg!==D)return;if(ok)flFecha();else{D.err=FL.err[j.id]||'';flDPe()}return}
+ if(j.review)flEd(j).dest={...d,label:d.type==='library'?'Library':d.novo?limpaN(d.newTitle):d.label};flSegura();flFecha();rExp()}
 
 // ---------- timer de produção (só no app 1CE Desktop) ----------
 // as sessões ficam no app, neste PC; o timer compacto e a bandeja usam os mesmos dados
@@ -3259,7 +3516,7 @@ function ptDetHTML(){if(!PT.d)return '';const c=ptC(PT.sel);
   <div class="ptsec"><div class="ptsh"><h4>Sent links</h4>${arq?'':`<button class="btn pri s" onclick="ptNovoEnvio('${esc(c.id)}')">${ic('send',14)} Send a beat or pack</button>`}</div>${es.length?es.map(ptEnvHTML).join(''):'<p class="empty">Nothing sent yet.</p>'}</div>
  </div>`}
 function ptEnvHTML(e){const s=e.status==='sent';
- return `<div class="tmrow">${ptK(e.item,e.canal==='inbox'&&!e.item?'send':e.kind==='pack'?'layers':'beats')}<div class="tx"><b>${esc(e.titulo)}</b><span>${s?'Sent '+esc(ptD(e.enviado))+(e.canal==='inbox'?' · found in your Inbox':''):'Link made '+esc(ptD(e.criado))+' · not marked as sent'}${esc(ptAbTxt(e))}</span></div>
+ return `<div class="tmrow ${FL.foco===e.id?'foco':''}" data-e="${esc(e.id)}">${ptK(e.item,e.canal==='inbox'&&!e.item?'send':e.kind==='pack'?'layers':'beats')}<div class="tx"><b>${esc(e.titulo)}</b><span>${s?'Sent '+esc(ptD(e.enviado))+(e.canal==='inbox'?' · found in your Inbox':''):'Link made '+esc(ptD(e.criado))+' · not marked as sent'}${esc(ptAbTxt(e))}</span></div>
   ${s?'<span class="pttag ok">Sent</span>':'<span class="pttag ac">Draft</span>'}
   <button class="ib" title="Copy link" aria-label="Copy link" onclick="ptCopiaLink('${esc(e.id)}')">${ic('copy',14)}</button>
   ${s?`<button class="btn s gh" onclick="ptMarca('${esc(e.id)}','desfazer')">Undo</button>`:`<button class="btn s" onclick="ptMarca('${esc(e.id)}','enviado')">Mark sent</button><button class="ib" title="Discard link" aria-label="Discard link" onclick="ptDescarta('${esc(e.id)}')">${ic('x',14)}</button>`}</div>`}
@@ -3327,7 +3584,8 @@ async function ptItens(fresco){if(PT.icarr)return;PT.icarr=true;PT.ierr=null;ptI
  PT.icarr=false;ptItensPinta();ptImgs()}
 function ptItensPinta(){const on=$('#modal').classList.contains('on');if(!on)return;
  if(PT.env&&PT.env.passo===1&&$('#ptil')){ptEnvLista();ptEnvPrevia()}
- if(PT.lp&&$('#ptlp'))ptLpLista()}
+ if(PT.lp&&$('#ptlp'))ptLpLista();
+ if(FL.dlg&&$('#flld'))flListaD()}
 function ptItensErro(){return `<div style="padding:12px"><p class="hint bad" style="margin:0 0 10px">${esc(PT.ierr)}</p><div class="acts" style="margin:0"><button class="btn s" onclick="ptItens(true)">${ic('refresh',14)} Try again</button>${/Settings/.test(PT.ierr)?`<button class="btn s" onclick="ptFecha();go('conf')">${ic('conf',14)} Open Settings</button>`:''}</div></div>`}
 function ptModelo(E){const c=ptC(E.cid),it=ptItemDe(E.kind,E.item);if(!c||!it||!PT.d)return '';
  const loop=E.kind==='beat'&&(c.loops||[]).some(l=>l.item===E.item);
