@@ -19,6 +19,7 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
 
 class Falsa1CE(BaseHTTPRequestHandler):
     links = []
+    pedidos_link = []  # o corpo de cada pedido de link
     auth = []
     lotes = []  # os pedidos de aberturas recebidos
     ig = (200, {})  # o que a 1CE falsa responde nas conversas do Instagram
@@ -91,8 +92,10 @@ class Falsa1CE(BaseHTTPRequestHandler):
             return self.responde(403, {"error": "forbidden", "code": "desktop_route_forbidden"})
         if item == RUIM:
             return self.responde(200, {"token": "short"})
-        token = ("t%042d" % len(Falsa1CE.links))[:43]
-        Falsa1CE.links.append((m.group(1), item, token))
+        Falsa1CE.pedidos_link.append(body)
+        token = body.get("token") or ("t%042d" % len(Falsa1CE.links))[:43]
+        if (m.group(1), item, token) not in Falsa1CE.links:
+            Falsa1CE.links.append((m.group(1), item, token))
         self.responde(200, {"token": token})
 
 
@@ -142,6 +145,7 @@ class Pitch(unittest.TestCase):
         ig_conta.cancelar()
         ig_conta.ULTIMO["r"] = None
         Falsa1CE.links.clear()
+        Falsa1CE.pedidos_link.clear()
         Falsa1CE.lotes.clear()
         Falsa1CE.aberturas = None
         ABERTOS.clear()
@@ -665,6 +669,63 @@ class Pitch(unittest.TestCase):
             self.assertEqual(chama("/api/pitch/abrir", {"ig": ig})[0], 400, ig)
         self.assertEqual(ABERTOS, ["https://ig.me/m/ana.beats"])
         self.assertFalse(os.path.exists(pitch.ARQ))
+
+    def app(self, path, body, token="segredo-do-app", **h):
+        velho, server.TOKEN = server.TOKEN, "segredo-do-app"
+        cab = {"Host": "127.0.0.1:8899", "Content-Type": "application/json", **({"X-Studio-Token": token} if token else {}), **h}
+        try:
+            with urlopen(Request(BASE + path, data=json.dumps(body).encode(), headers=cab, method="POST")) as r:
+                return r.status, json.loads(r.read())
+        except HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}")
+        finally:
+            server.TOKEN = velho
+
+    def test_link_guarda_para_quem_e(self):
+        a, b = self.novo(nome="Ana"), self.novo("bruno")
+        for c in (a, b):
+            self.assertEqual(chama("/api/pitch/link", {"contato": c["id"], "kind": "beat", "item": B1, "titulo": "X"})[0], 200)
+        self.assertEqual(Falsa1CE.pedidos_link, [{"recipient": "Ana"}, {"recipient": "@bruno"}])
+        self.assertEqual(pitch._destinatario({"nome": " " + "n" * 90, "ig": "x"}), "n" * 80)
+
+    def test_app_link_repetido_nao_duplica(self):
+        c = self.novo(nome="Ana")
+        t = "F" * 43
+        pedido = {"contato": c["id"], "kind": "beat", "item": B1, "titulo": "Night Drive", "token": t}
+        self.assertEqual(self.app("/api/app/pitch-contato", {"contato": c["id"]}), (200, {"id": c["id"], "nome": "Ana", "ig": "ana.beats"}))
+        st, r = self.app("/api/app/pitch-link", pedido)
+        self.assertEqual((st, r["url"]), (200, "https://1ce.lol/shared/" + t))
+        self.assertEqual(Falsa1CE.pedidos_link, [{"recipient": "Ana", "token": t}])
+        self.assertEqual(self.app("/api/app/pitch-link", pedido), (200, r))
+        e = chama("/api/pitch")[1]["envios"]
+        self.assertEqual([(x["id"], x["status"], x["aberto"], x["enviado"], x["mensagem"]) for x in e], [(r["id"], "draft", None, None, "")])
+        self.assertEqual(chama("/api/pitch")[1]["contatos"][0]["etapa"], "new")
+        # a pessoa já mandou o link: repetir o passo não cria um segundo rascunho
+        chama("/api/pitch/marcar", {"id": r["id"], "acao": "enviado"})
+        self.assertEqual(self.app("/api/app/pitch-link", pedido), (200, r))
+        self.assertEqual(len(chama("/api/pitch")[1]["envios"]), 1)
+        # a resposta da 1CE se perdeu antes de gravar: o mesmo token volta e o link continua um só
+        os.remove(pitch.ARQ)
+        c = self.novo(nome="Ana")
+        self.app("/api/app/pitch-link", {**pedido, "contato": c["id"]})
+        self.assertEqual(Falsa1CE.links, [("beat", B1, t)])
+        self.assertEqual(ABERTOS, [])
+
+    def test_app_link_erros(self):
+        c = self.novo()
+        pedido = {"contato": c["id"], "kind": "beat", "item": B1, "titulo": "X", "token": "F" * 43}
+        for kw in ({"token": None}, {"token": "errado"}, {"Origin": BASE}, {"Origin": "https://evil.example"}):
+            self.assertEqual(self.app("/api/app/pitch-link", pedido, **kw)[0], 403, kw)
+        for token in (None, "curto", 7, "F" * 43 + "\n"):
+            self.assertEqual(self.app("/api/app/pitch-link", {**pedido, "token": token})[0], 400)
+        self.assertEqual(self.app("/api/app/outra", {})[0], 404)
+        chama("/api/pitch/arquivar", {"id": c["id"], "arquivado": True})
+        for rota in ("/api/app/pitch-link", "/api/app/pitch-contato"):
+            st, r = self.app(rota, pedido)
+            self.assertEqual((st, r["codigo"]), (409, "contact"))
+            st, r = self.app(rota, {**pedido, "contato": "0" * 12})
+            self.assertEqual((st, r["codigo"]), (404, "contact"))
+        self.assertEqual((Falsa1CE.pedidos_link, chama("/api/pitch")[1]["envios"]), ([], []))
 
     def test_post_sem_origem_do_studio(self):
         st, _ = chama("/api/pitch/contato", {"ig": "ana", "conversa": True}, origem="https://evil.example")

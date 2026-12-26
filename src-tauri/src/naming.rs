@@ -222,6 +222,18 @@ pub(crate) fn confirmed_title(
     }
     preview_internal(title, flp_bpm, Some(key), template, true)
 }
+/// The title of a beat whose name, BPM and key a person already checked. The values are used as
+/// they are, so a name such as "140 Nights" or "A Minor Thing" is never read as BPM or key.
+pub(crate) fn checked_title(
+    template: &str,
+    name: &str,
+    bpm: f64,
+    (root, mode): (&str, &str),
+    producer: Option<&str>,
+) -> Result<String, String> {
+    let key = format!("{root}{}", if mode == "minor" { "m" } else { "maj" });
+    render_template(template, name, Some(bpm), Some(&key), producer)
+}
 fn preview_internal(
     title: &str,
     flp_bpm: Option<f64>,
@@ -390,6 +402,25 @@ fn preview_internal(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn checked_title_never_reads_the_name_as_bpm_or_key() {
+        let title = |name: &str, bpm: f64, key, producer| {
+            checked_title(DEFAULT_TEMPLATE, name, bpm, key, producer).unwrap()
+        };
+        let minor = ("D#", "minor");
+        assert_eq!(
+            title("SPENDALL", 140., minor, Some("@tof")),
+            "SPENDALL 140 D#m @tof"
+        );
+        assert_eq!(
+            title("140 Nights", 92.5, ("A", "major"), None),
+            "140 Nights 92.5 Amaj"
+        );
+        assert_eq!(
+            title("A Minor Thing", 90., minor, None),
+            "A Minor Thing 90 D#m"
+        );
+    }
     #[test]
     fn automatic_title_key_requires_metadata_suffix() {
         for (title, root, mode) in [

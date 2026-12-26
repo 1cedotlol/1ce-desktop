@@ -151,12 +151,26 @@ class H(BaseHTTPRequestHandler):
         except Exception as e:
             return self.send(500, {"erro": f"App error: {str(e)[:200]}"})
 
+    def app_autorizado(self):
+        dado = (self.headers.get("X-Studio-Token") or "").encode()
+        return bool(TOKEN) and hmac.compare_digest(dado, TOKEN.encode())
+
+    def app_post(self, path):
+        """Os POSTs do app nativo. Um navegador sempre manda Origin, então um pedido com Origin não é do app."""
+        if self.headers.get("Origin") is not None or not self.app_autorizado():
+            return self.send(403, {"erro": "Forbidden."})
+        sem_cache = {"Cache-Control": "no-store"}
+        if path == "/api/app/pitch-contato":
+            return self.send(200, pitch.contato_do_app(self.corpo().get("contato")), extra=sem_cache)
+        if path == "/api/app/pitch-link":
+            return self.send(200, pitch.link_do_app(self.corpo()), extra=sem_cache)
+        return self.send(404, {"erro": "not found"})
+
     def app_interno(self, path, q):
         """Rotas só do app nativo (o processo Rust do 1CE Desktop), com a chave local X-Studio-Token.
         Servem os pedidos de export do Claude/ChatGPT: o token de acesso da sessão 1CE (o refresh fica
         aqui, ele gira e vale uma vez só) e a lista de projetos deste PC."""
-        dado = (self.headers.get("X-Studio-Token") or "").encode()
-        if not (TOKEN and hmac.compare_digest(dado, TOKEN.encode())):
+        if not self.app_autorizado():
             return self.send(403, {"erro": "Forbidden."})
         sem_cache = {"Cache-Control": "no-store"}
         if path == "/api/app/acesso":
@@ -182,8 +196,7 @@ class H(BaseHTTPRequestHandler):
 
     def get(self, path, q):
         if path == "/api/ping":
-            dado = (self.headers.get("X-Studio-Token") or "").encode()
-            return self.send(200, {"app": bool(TOKEN) and hmac.compare_digest(dado, TOKEN.encode())})
+            return self.send(200, {"app": self.app_autorizado()})
         if path.startswith("/api/app/"):
             return self.app_interno(path, q)
         if path == "/":
@@ -344,9 +357,11 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.host_ok():
             return
+        path = urllib.parse.urlparse(self.path).path
+        if path.startswith("/api/app/"):
+            return self.protegido(lambda: self.app_post(path))
         if self.headers.get("Origin") not in ORIGENS:
             return self.send(403, {"erro": "origin not allowed"})
-        path = urllib.parse.urlparse(self.path).path
         if path == "/api/midia":
             return self.midia()
         self.protegido(lambda: self.post(path))

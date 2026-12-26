@@ -58,7 +58,7 @@ impl Id {
     }
 }
 
-fn client() -> Result<Client, String> {
+pub(crate) fn client() -> Result<Client, String> {
     Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(10))
@@ -67,7 +67,7 @@ fn client() -> Result<Client, String> {
         .map_err(|_| "Could not initialize the 1CE connection.".into())
 }
 
-fn random_parameter() -> Result<String, String> {
+pub(crate) fn random_parameter() -> Result<String, String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|_| "Unable to create secure authorization state.")?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
@@ -309,20 +309,20 @@ async fn reply<T: serde::de::DeserializeOwned>(
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct FileMetadata {
-    kind: &'static str,
-    name: String,
-    content_type: &'static str,
-    size: u64,
-    sha256: String,
+pub(crate) struct FileMetadata {
+    pub(crate) kind: &'static str,
+    pub(crate) name: String,
+    pub(crate) content_type: &'static str,
+    pub(crate) size: u64,
+    pub(crate) sha256: String,
 }
 
-struct Asset {
-    metadata: FileMetadata,
-    file: tokio::fs::File,
+pub(crate) struct Asset {
+    pub(crate) metadata: FileMetadata,
+    pub(crate) file: tokio::fs::File,
 }
 
-async fn asset(path: &str, kind: &'static str) -> Result<Asset, String> {
+pub(crate) async fn asset(path: &str, kind: &'static str) -> Result<Asset, String> {
     let path = crate::render::regular_path(Path::new(path), false)?;
     let name = path
         .file_name()
@@ -478,7 +478,7 @@ pub(crate) struct BeatResponse {
     reused: bool,
 }
 
-fn storage_url(value: &str) -> Result<Url, String> {
+pub(crate) fn storage_url(value: &str) -> Result<Url, String> {
     let url = Url::parse(value).map_err(|_| "Invalid signed storage URL.")?;
     if url.scheme() != "https"
         || !url
@@ -735,15 +735,27 @@ pub(crate) async fn upload_beat_with_access(
         .map(|beat| beat.id)
 }
 
-const SIGN_IN: &str = "Sign in with 1CE in Settings to upload.";
-const SIGN_IN_AGAIN: &str = "Your 1CE sign-in expired. Sign in with 1CE again in Settings.";
+pub(crate) const SIGN_IN: &str = "Sign in with 1CE in Settings to upload.";
+pub(crate) const SIGN_IN_AGAIN: &str =
+    "Your 1CE sign-in expired. Sign in with 1CE again in Settings.";
 
 /// The access token of the Studio's "Sign in with 1CE" session. The Studio keeps the refresh
 /// token and renews the access token; this process never stores either.
-struct StudioAccess {
-    token: String,
-    api: String,
-    account: String,
+pub(crate) struct StudioAccess {
+    pub(crate) token: String,
+    pub(crate) api: String,
+    pub(crate) account: String,
+}
+
+/// Requests to the Studio on this computer.
+pub(crate) fn local_client() -> Result<Client, String> {
+    Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(40))
+        .build()
+        .map_err(|_| "Could not initialize the 1CE connection.".into())
 }
 
 /// Reads the Studio's `/api/app/acesso` reply.
@@ -782,17 +794,13 @@ fn studio_access_from(status: u16, body: &serde_json::Value) -> Result<StudioAcc
 
 /// Asks the Studio for its 1CE access token; `old` is a token that 1CE refused, so the Studio
 /// renews it.
-async fn studio_access(app: &tauri::AppHandle, old: Option<&str>) -> Result<StudioAccess, String> {
+pub(crate) async fn studio_access(
+    app: &tauri::AppHandle,
+    old: Option<&str>,
+) -> Result<StudioAccess, String> {
     let key = crate::studio::local_token(app)
         .ok_or("1CE Desktop is still starting. Try again in a moment.")?;
-    let local = Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(3))
-        .timeout(Duration::from_secs(40))
-        .build()
-        .map_err(|_| "Could not initialize the 1CE connection.")?;
-    let mut request = local
+    let mut request = local_client()?
         .get(format!(
             "http://127.0.0.1:{}/api/app/acesso",
             crate::studio::PORT
