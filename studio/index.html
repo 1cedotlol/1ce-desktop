@@ -804,6 +804,59 @@ html.pdrag,html.pdrag *{user-select:none!important;cursor:grabbing!important}
 .pim time{font-size:10.5px;color:var(--mu2);padding:0 6px}
 .pim img,.pim video{display:block;height:240px;max-width:100%;object-fit:cover;border-radius:18px;background:var(--p2)}
 .pim audio{max-width:100%}
+/* Pitch: mandar beats por e-mail */
+.pecol{display:flex;flex-direction:column;gap:14px;min-width:0}
+#pesent:empty{display:none}
+/* janela estreita: escolher, escrever e só depois o histórico */
+@media(max-width:1100px){.pecol{display:contents}#pesent{order:1}}
+fieldset.pepk,.pefs{margin:0;min-width:0}
+.pefs{border:0;padding:0}
+.pepk:disabled,.pefs:disabled{opacity:.55}
+.pepk .ptbar{margin:0 0 10px}.pepk .ptbar .ib{margin-left:auto}.pepk .ptbar input{flex:1 1 100%}
+.pepk .ptil{max-height:max(260px,calc(100vh - 560px));margin-bottom:0}
+.ptit.off{opacity:.45;cursor:default}
+.pecn{font-size:10.5px;font-weight:800;line-height:1;background:var(--ac);color:#0a0a0b;border-radius:999px;padding:2px 6px}
+.pekn{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
+.pekn .hint{margin:0}
+.pehs{max-height:252px;overflow:auto;margin:0 -8px}
+.pef{display:grid;grid-template-columns:64px minmax(0,1fr);gap:4px 14px;align-items:start;margin-bottom:12px}
+.pel{color:var(--mu);font-size:12.5px;line-height:20px;padding-top:10px}
+.pef input,.pef textarea{width:100%}
+.pefr{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px}
+.pefr>span{min-width:0;overflow-wrap:anywhere}.pefr>span>span{color:var(--mu)}
+.pecx{padding-top:4px}.pecx .acts{margin:0;min-width:0}.pecx .carr{padding:4px 0 10px}.pecx p.bad{margin:0 0 8px}
+.pecx .btn{max-width:100%;min-width:0}.pecs{overflow:hidden;text-overflow:ellipsis}
+.peto{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:#141416;border:1.5px solid var(--ln2);border-radius:12px;padding:5px 6px;cursor:text}
+.peto:focus-within{border-color:var(--ac)}
+#pechs{display:contents}
+.peto input{flex:1 1 150px;width:auto;min-width:0;border:0;background:none;padding:3px 6px}
+.pech{display:inline-flex;align-items:center;gap:3px;max-width:100%;min-width:0;background:#a78bfa24;border-radius:999px;padding:3px 3px 3px 11px;font-size:13px;font-weight:600}
+.pech span,.pesg .chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pech button{flex:none;width:22px;height:22px;display:grid;place-items:center;border:0;padding:0;border-radius:50%;background:none;color:var(--mu)}
+.pech button:hover{color:var(--tx);background:#ffffff14}
+.pesg{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--mu2)}
+.pesg .chip{padding:3px 10px 3px 8px;font-size:12px;gap:4px;max-width:100%}
+.pesg .chip svg{flex:none}
+#pefiles{padding-top:10px;min-width:0}
+.pevz{padding:0}
+.peft{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-height:20px;margin-bottom:8px;font-size:13px;color:var(--mu)}
+.peft b{color:var(--tx)}.peft .spin{margin-right:3px}
+.pefl{display:flex;flex-direction:column;max-height:172px;overflow:auto;border:1px solid var(--ln);background:#0c0c0d;border-radius:12px;padding:5px 12px}
+.pefl>div{display:flex;align-items:center;gap:9px;padding:5px 0;font-size:13px}
+.pefl svg{flex:none;color:var(--ac)}
+.pefl span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pefl small{flex:none;color:var(--mu2);font-size:12px}
+.pefl.velho{opacity:.45}
+#peav .exnote{overflow-wrap:anywhere}#peav .exnote>span{min-width:0}
+.pego{border-top:1px solid var(--ln);margin-top:4px;padding-top:14px}
+.pego .acts{margin:0}.pego .acts .hint{margin:0 0 0 4px}
+.pefora{display:flex;align-items:center;gap:9px;color:var(--mu)}
+.persj{font-size:20px;overflow-wrap:anywhere;margin:0}
+#pertit:focus{outline:none}
+.perow .sd,.perow .spin{flex:none}.perow .sd{margin:0 3px}.perow .spin{width:12px;height:12px}
+.perow .tx b{overflow-wrap:anywhere}
+.perow .tx span{white-space:normal}.perow .tx .ruim{color:#ff8a8f}
+.pttag.bad{color:#ff8a8f;background:#ff6b7014}.pttag.av{color:var(--warn);background:#fbbf2414}
 @media(max-width:1100px){.ptgrid{grid-template-columns:1fr}}
 </style>
 </head>
@@ -885,6 +938,8 @@ const I={
  refresh:'<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
  exp:'<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 11l5 5 5-5"/><path d="M12 4v12"/>',
  tim:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M10 2h4"/>',
+ mail:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 7.5l8 5.5 8-5.5"/>',
+ link:'<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3A4.5 4.5 0 0 0 13 4.6l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/>',
  pitch:'<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="m16 8-8.5 3.5 3.5 1.5 1.5 3.5z"/>'
 };
 const ic=(n,s=18)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;
@@ -2236,7 +2291,7 @@ function entPoll(){const meu=++ENT.poll,ate=Date.now()+10*60*1e3;
   setTimeout(t,1500)};
  setTimeout(t,1500)}
 // o login mudou: os arquivos do Google Drive pela conta e a lista de beats dependem dele
-function entTrocou(){Object.assign(GDC,{lido:false,st:null,arqs:[],erro:null,fluxo:null,msg:null});GDC.poll++;piLimpa();imLimpa();pcLimpa();ACV.itens=null;ACV.fontes={};if(view==='beats')carregaAcervo()}
+function entTrocou(){Object.assign(GDC,{lido:false,st:null,arqs:[],erro:null,fluxo:null,msg:null});GDC.poll++;piLimpa();imLimpa();pcLimpa();peLimpa();ACV.itens=null;ACV.fontes={};if(view==='beats')carregaAcervo()}
 function ajArmHTML(){const c=AJ.cfg,np=c?c.pastas.filter(p=>p.existe).length:null,nb=BEATS.filter(b=>!b.nuvem).length;
  const t=`<div class="nh">${ic('folder',18)} Storage</div><p class="mu sm">Where your beats come from. Local is always here; others show up when you add them.</p>`;
  if(!CONTAS)return t+carrHTML('Checking…');
@@ -3172,7 +3227,7 @@ function flPara(id){const j=flPor(id);if(!flPode(j,'cancel'))return;
 function flTira(id){if(flPode(flPor(id),'remove'))flFaz(id,'fl_send_remove')}
 function flAbre(id){if(FL.fech.has(id))FL.fech.delete(id);else FL.fech.add(id);rExp()}
 // abre o Pitch no rascunho da pessoa; quem copia, abre o Instagram e marca como enviado é ela
-function flPitch(id){const j=flPor(id),p=j&&j.result&&j.result.pitch;if(!p)return;PI.aba=false;PT.arq=false;PT.et='all';PT.tipo='all';PT.q='';PT.sel=p.contact;lsS('studio-pt-sel',p.contact);FL.foco=p.sendId;go('pitch');flFoco(p.sendId,25)}
+function flPitch(id){const j=flPor(id),p=j&&j.result&&j.result.pitch;if(!p)return;PI.aba=PE.aba=false;PT.arq=false;PT.et='all';PT.tipo='all';PT.q='';PT.sel=p.contact;lsS('studio-pt-sel',p.contact);FL.foco=p.sendId;go('pitch');flFoco(p.sendId,25)}
 // o Pitch ainda se redesenha ao abrir (lista, Inbox): por 1 segundo e meio, traz de volta a linha do rascunho; se ela demorar, espera até 5
 function flFoco(id,n,vis=0){if(FL.foco!==id)return;const r=view==='pitch'&&[...document.querySelectorAll('.tmrow[data-e]')].find(x=>x.dataset.e===id);
  if(r){const b=r.getBoundingClientRect();if(b.top<0||b.bottom>innerHeight)r.scrollIntoView({block:'center'});vis++}
@@ -3468,7 +3523,7 @@ function ptSugs(){if(!PT.d)return [];const out=[];
  PT.d.contatos.forEach(c=>{if(c.arquivado||c.tipo!=='producer')return;
   (c.loops||[]).forEach(l=>{if(!PT.d.envios.some(e=>e.contato===c.id&&e.item===l.item&&e.status==='sent'))out.push({c,l})})});
  return out}
-function vPitch(){if(PI.on&&PI.aba)return vInbox();
+function vPitch(){if(PE.aba)return vMail();if(PI.on&&PI.aba)return vInbox();
  return `<div class="pad"><div class="wrap"><div class="thd"><div><span class="badge">Instagram DMs · only on this PC</span><h1 class="big chrome">Pitch</h1><p class="mu">Send private 1CE links to artists and producers you already talk to. The app writes the message and opens the chat; you paste it and press send.</p></div>
   <div class="acts" style="margin-top:0"><button class="btn" onclick="ptModelos()">${ic('type',15)} Messages</button><button class="btn pri" onclick="ptContato()">${ic('plus',15)} Add contact</button></div></div>
   ${piAbas()}<div id="pterr"></div><div id="ptsug"></div>
@@ -3479,7 +3534,7 @@ function vPitch(){if(PI.on&&PI.aba)return vInbox();
   <p class="hint" style="margin-top:14px">Sending is manual: the app never messages anyone by itself.${PI.on?' When your Instagram is connected, people you sent a 1CE link to are added here: the @ and the link are saved, the messages are not. Instagram only shows the 20 newest messages of each chat, so older links can be missing.':' Reading and answering DMs inside the app (Instagram inbox) comes later.'}</p>
  </div></div>`}
 // redesenha só o que mudou (não rouba o cursor da busca nem da nota)
-function rPitch(){if(view!=='pitch')return;if(PI.on&&PI.aba){rInbox();return}
+function rPitch(){if(view!=='pitch')return;if(PE.aba){rMail();return}if(PI.on&&PI.aba){rInbox();return}
  const at=document.activeElement,nota=at&&at.id==='ptnota'&&at.dataset.c===PT.sel;
  // a lista se recarrega sozinha durante a importação: o botão com o foco do teclado continua com ele
  const set=(id,h)=>{const e=document.getElementById(id);if(!e||e._h===h)return;
@@ -3528,7 +3583,7 @@ function ptLoopsHTML(c,arq){const ls=c.loops||[],es=ptEnvs(c.id);
   ${ls.length?ls.map(l=>{const ok=es.some(e=>e.item===l.item&&e.status==='sent');
    return `<div class="tmrow">${ptK(l.item,'beats')}<div class="tx"><b>${esc(l.titulo)}</b><span>${ok?'Sent to them':'Not sent yet'}</span></div>${ok||arq?'':`<button class="btn s" onclick="ptNovoEnvio('${esc(c.id)}','beat','${esc(l.item)}')">${ic('send',13)} Send</button>`}${arq?'':`<button class="ib" title="Remove from this list" aria-label="Remove from this list" onclick="ptLoopTira('${esc(l.item)}')">${ic('x',14)}</button>`}</div>`}).join('')
   :'<p class="empty">Mark the beats where you used their loops. Each one shows up as a suggestion until you send it to them.</p>'}</div>`}
-function ptDepois(){if(IM.visto){IM.visto=false;IM.novos=0}PF.ruim.clear();rPitch();if(!PT.carr)ptCarrega();ptFotos();piVe();if(PI.on&&PI.aba)piEntra()}
+function ptDepois(){if(IM.visto){IM.visto=false;IM.novos=0}PF.ruim.clear();rPitch();if(!PT.carr)ptCarrega();ptFotos();piVe();if(PE.aba)peEntra();else if(PI.on&&PI.aba)piEntra()}
 async function ptCarrega(){PT.carr=true;
  try{PT.d=await api('/api/pitch');PT.err=null;if(PT.sel&&!ptC(PT.sel))PT.sel=null;ptAberturas();ptCapas()}catch(e){PT.err=e.message}
  PT.carr=false;rPitch()}
@@ -3585,7 +3640,7 @@ async function ptModelosSalva(){const b=$('#ptm-y');b.disabled=true;
 async function ptItens(fresco){if(PT.icarr)return;PT.icarr=true;PT.ierr=null;ptItensPinta();
  try{PT.itens=await api('/api/pitch/itens'+(fresco?'?fresco=1':''));ptCapasDe(PT.itens);PF.ruim.clear()}catch(e){PT.ierr=e.message}
  PT.icarr=false;ptItensPinta();ptImgs()}
-function ptItensPinta(){const on=$('#modal').classList.contains('on');if(!on)return;
+function ptItensPinta(){rMail();const on=$('#modal').classList.contains('on');if(!on)return;
  if(PT.env&&PT.env.passo===1&&$('#ptil')){ptEnvLista();ptEnvPrevia()}
  if(PT.lp&&$('#ptlp'))ptLpLista();
  if(FL.dlg&&$('#flld'))flListaD()}
@@ -3716,8 +3771,9 @@ async function piVe(){const n=++PI.ve;let s=null,err=null;
 // ligou (aqui ou pelo site): o Inbox carrega sozinho; desligou: some da tela o que já tinha sido lido
 function piFalta(f){if(PI.falta===f)return;PI.falta=f;piLimpa();imLimpa();if(!f)PC.msg=null;
  if(view!=='pitch')return;if(!f&&PI.aba)piCarrega();else rPitch()}
-function piAbas(){return PI.on?`<div class="ctabs ptabs"><div class="seg" role="tablist" aria-label="Pitch">${[[false,'pitch','Contacts'],[true,'ig','Inbox']].map(([v,i,l])=>`<button role="tab" aria-selected="${PI.aba===v}" class="${PI.aba===v?'on':''}" onclick="piAba(${v})">${ic(i,14)} ${l}</button>`).join('')}</div><div class="ptimp" id="ptimp"></div></div>`:''}
-function piAba(v){if(PI.aba===v)return;PI.aba=v;render()}
+const ptAba=()=>PE.aba?'mail':PI.on&&PI.aba?'inbox':'cont';
+function piAbas(){const a=ptAba();return `<div class="ctabs ptabs"><div class="seg" role="tablist" aria-label="Pitch">${[['cont','pitch','Contacts'],PI.on&&['inbox','ig','Inbox'],['mail','mail','E-mail']].filter(Boolean).map(([v,i,l])=>`<button role="tab" aria-selected="${a===v}" class="${a===v?'on':''}" onclick="piAba('${v}')">${ic(i,14)} ${l}</button>`).join('')}</div><div class="ptimp" id="ptimp"></div></div>`}
+function piAba(v){if(ptAba()===v)return;PE.aba=v==='mail';PI.aba=v==='inbox';render()}
 function vInbox(){
  return `<div class="pad"><div class="wrap"><div class="thd"><div><span class="badge">Instagram DMs · read only</span><h1 class="big chrome">Pitch</h1><p class="mu">Your Instagram conversations, newest first. Read them here and answer in Instagram.</p></div></div>
   ${piAbas()}<div id="picon"></div><div class="ptgrid pigrid" id="pigrid"><div class="card" id="pilist"></div><div id="pidet"></div></div>
@@ -3858,6 +3914,290 @@ function imHTML(){const s=IM.s||{},n=(v,um,k)=>v===1?um:v.toLocaleString('en-US'
 async function piInsta(){const c=PI.l&&PI.l.find(x=>x.id===PI.sel);if(!c)return;const ct=piContato(c),ig=piNome(c);
  try{await api('/api/pitch/abrir',ct?{contato:ct.id}:{ig});toast('Opening the chat')}
  catch(e){if(ct)return toast(e.message);toast(await ptCopia('https://ig.me/m/'+encodeURIComponent(ig))?'Chat link copied. Paste it in your browser.':'Could not open the chat. Look for @'+ig+' in Instagram.')}}
+
+// ---------- Pitch: e-mail ----------
+// Manda beats e packs pelo Gmail da própria pessoa. Quem envia é a 1CE (rotas /api/pitch/email); aqui fica só a tela.
+// Nada sai antes do clique em Send, e o Send só liga com a revisão em dia: remetente, endereços, assunto, mensagem e arquivos à vista.
+// O rascunho fica só na memória desta página (tem endereços de outras pessoas). Endereços e textos vêm de fora: sempre esc().
+const PE_LIM={recipients:10,items:20,subject:150,message:2000};
+const PE_MAIL=/^[^\s@<>()",;:\\[\]]+@[^\s@<>()",;:\\[\]]+\.[^\s@<>()",;:\\[\].]{2,}$/;
+// com um destes códigos é certo que nada saiu; sem resposta clara, a tela pergunta pelo envio antes de deixar mandar de novo
+const PE_NAO=['sign_in_required','email_not_ready','email_connect_required','email_invalid','email_no_tracks','email_too_many_tracks','email_links_blocked','email_track_unavailable','review_changed','already_sent','email_limit','email_id_used'];
+const peVazio=()=>({itens:[],to:[],pend:'',toErr:'',subj:'',msg:'',subE:false,msgE:false,rv:null,rst:null,prep:null,id:null,erro:null});
+const PE={aba:false,n:0,ve:0,st:null,k:'beat',q:'',rn:0,rt:0,envia:false,duv:null,con:null,cocup:false,cmsg:null,cn:0,hist:null,ver:null,ac:new Set(),parou:new Set(),rep:new Set(),rerr:null,conf:false,...peVazio()};
+const peN=(n,um,k)=>n===1?'1 '+um:n+' '+k;
+const peLim=k=>PE.st&&PE.st.limits&&PE.st.limits[k]||PE_LIM[k];
+const peConta=()=>PE.st&&PE.st.available&&PE.st.connected&&PE.st.account&&PE.st.account.email||'';
+const peResta=()=>PE.st&&PE.st.remainingToday!=null?PE.st.remainingToday:null;
+const peIt=()=>PE.itens.map(({kind,id})=>({kind,id}));
+const peEnv=id=>PE.hist&&PE.hist.find(d=>d.id===id)||null;
+const peTem=()=>!!(PE.itens.length||PE.to.length||PE.pend.trim()||PE.subE||PE.msgE);
+const peQ=s=>{const t=new Date(s||'');return isNaN(t)?'':ptDI(s)+', '+t.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})};
+async function peGet(p,body){let r,j=null;
+ try{r=await fetch('/api/pitch/email'+p,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'})}catch(e){throw new Error('The app did not answer. Try again.')}
+ try{j=await r.json()}catch(e){}
+ if(r.ok&&j)return j;
+ const c=j&&j.codigo||'',e=new Error(j&&j.erro&&(c||r.status<500)?j.erro:'1CE did not answer. Try again in a moment.');
+ // sem a rota (motor antigo) vale o mesmo que "ainda não está aberto para esta conta"
+ e.st=r.status;e.code=r.status===401||c==='desktop_session_expired'?'sign_in_required':c||(r.status===404?'email_not_ready':'');throw e}
+const peIncerto=e=>!PE_NAO.includes(e.code)&&!(e.st>=400&&e.st<500);
+function peZera(){clearTimeout(PE.rt);PE.rn++;Object.assign(PE,peVazio())}
+// trocou de conta 1CE: nada da anterior fica na tela
+function peLimpa(){peZera();PT.itens=PT.ierr=null;PE.n++;PE.ve++;PE.cn++;Object.assign(PE,{st:null,envia:false,duv:null,conf:false,con:null,cocup:false,cmsg:null,hist:null,ver:null,rerr:null});PE.ac.clear();PE.parou.clear();PE.rep.clear();
+ if(view==='pitch'&&PE.aba)peEntra()}
+function peEntra(){rMail();if(!PT.itens&&!PT.icarr)ptItens();peVe();peHist();if(PE.duv&&PE.st&&PE.st.available)peConfere();else if(['wait','prep'].includes(PE.rst))peRevisa()}
+function peStatus(s){const a=peConta();
+ PE.st=s&&s.available===true?{...s,connected:s.connected===true}:{available:false,reason:s&&s.reason==='sign_in'?'sign_in':'not_ready'};
+ if(peConta()!==a&&!PE.envia&&!PE.duv)peMuda()}
+// falhou depois de já ter dado certo: fica o que se sabia, com o rascunho; nunca deu certo: "ainda não disponível"
+async function peVe(){const n=++PE.ve;
+ try{const s=await peGet('');if(n!==PE.ve)return;peStatus(s)}
+ catch(e){if(n!==PE.ve)return;if(!peFora(e)&&!PE.st)peStatus(null)}
+ rMail()}
+// erros que mudam o estado da tela inteira; o rascunho fica guardado
+function peFora(e){
+ if(e.code==='sign_in_required')peStatus({reason:'sign_in'});
+ else if(e.code==='email_not_ready')peStatus(null);
+ else if(e.code==='email_connect_required'){peStatus({...PE.st,available:true,connected:false,account:null});PE.cmsg={t:e.message,ruim:true}}
+ else return false;
+ return true}
+
+// --- ligar o Gmail: a autorização abre no navegador do sistema, como a do Google Drive ---
+async function peLiga(outra){if(PE.cocup||PE.con)return;const n=++PE.cn;PE.cocup=true;PE.cmsg=null;rMail();let r=null;
+ try{r=await peGet('/conectar',outra?{outra:true}:{});if(n!==PE.cn)return}
+ catch(e){if(n!==PE.cn)return;if(!peFora(e))PE.cmsg={t:e.message,ruim:true}}
+ PE.cocup=false;
+ if(r&&r.st&&r.st!=='pending')return peConFim(r);
+ if(r){PE.con='pending';peConPoll()}
+ rMail()}
+async function peReabre(){const n=PE.cn;try{await peGet('/reabrir',{})}catch(e){if(n===PE.cn)peConFim({st:'expired',msg:e.message})}}
+async function peCancela(){PE.cn++;PE.con=null;PE.cmsg=null;rMail();try{await peGet('/cancelar',{})}catch(e){}}
+// continua com outra tela aberta, até o servidor dizer como acabou
+function peConPoll(){const n=PE.cn;let falhas=0;
+ const t=async()=>{if(n!==PE.cn)return;let r=null,err=null;
+  try{r=await peGet('/fluxo');falhas=0}catch(e){err=e;falhas++}
+  if(n!==PE.cn)return;
+  if(falhas>=5)return peConFim({st:'error',msg:err.message});
+  if(!r||r.st==='pending'){setTimeout(t,2000);return}
+  peConFim(r)};
+ setTimeout(t,2000)}
+async function peConFim(r){PE.cn++;PE.con=null;PE.cmsg=null;
+ if(r.st==='connected'){await peVe();if(peConta())toast('Gmail connected as '+peConta());return}
+ if(r.st)PE.cmsg={t:r.msg||(r.st==='cancelled'?'Nothing changed: Gmail was not connected.':r.st==='expired'?'That took too long. Try again.':'Google did not finish connecting. Try again.'),ruim:r.st!=='cancelled'};
+ rMail();if(!r.st)peVe()}
+function peDesliga(){confirma({titulo:'Disconnect Gmail?',ok:'Disconnect',html:`<p class="mu" style="margin-top:12px">1CE stops sending e-mails from <b>${esc(peConta())}</b>. The ones you already sent stay in your Gmail, and you can connect again at any time.</p>`,
+ fn:async()=>{const n=PE.n;try{const s=await peGet('/desconectar',{});if(n!==PE.n)return;PE.ve++;PE.cmsg=null;peStatus(s);toast('Gmail disconnected')}catch(e){if(n!==PE.n)return;if(!peFora(e))toast(e.message)}rMail()}})}
+
+// --- escolher beats e packs ---
+const peSub=x=>[fdata(x.created_at),x.song?'Song'+(x.artist?' · '+x.artist:''):'',x.tracks!=null?peN(x.tracks,'track','tracks'):''].filter(Boolean).join(' · ');
+function peKind(k){if(PE.k===k)return;PE.k=k;rMail();const b=$('#peil');if(b)b.scrollTop=0}
+function peTog(el){const k=el.dataset.k,id=el.dataset.id,i=PE.itens.findIndex(x=>x.kind===k&&x.id===id);
+ if(i>=0)PE.itens.splice(i,1);
+ else{const x=ptItemDe(k,id);if(!x||PE.itens.length>=peLim('items')){el.checked=false;return}PE.itens.push({kind:k,id,title:x.title,sub:peSub(x)})}
+ PE.ver=null;peMuda()}
+function peSolta(){PE.itens=[];if(PE.k==='sel')PE.k='beat';peMuda()}
+
+// --- endereços ---
+// aceita um por um ou uma lista colada, também no formato Nome <endereço>
+function peAcha(t){const ok=[],ruim=[];
+ String(t||'').replace(/"[^"]*"/g,' ').replace(/[^<>,;\n]*<([^<>]*)>/g,' $1 ').split(/[\s,;]+/).forEach(x=>{x=x.replace(/^mailto:/i,'').replace(/^[<(]+|[>).]+$/g,'');if(x)(PE_MAIL.test(x)&&x.length<=254?ok:ruim).push(x)});
+ return {ok,ruim}}
+function pePoeTo(t){const a=peAcha(t),max=peLim('recipients'),resto=[...a.ruim];let cheio=false,mudou=false;
+ a.ok.forEach(x=>{if(PE.to.some(y=>y.toLowerCase()===x.toLowerCase()))return;if(PE.to.length>=max){cheio=true;resto.push(x)}else{PE.to.push(x);mudou=true}});
+ PE.pend=a.ok.length?resto.join(', '):limpaN(t);
+ PE.toErr=cheio?`Up to ${max} addresses in one send.`:a.ruim.length?'This does not look like an e-mail address.':'';
+ const i=$('#peto');if(i&&i.value!==PE.pend)i.value=PE.pend;
+ if(mudou)peMuda();else rMail()}
+function peToIn(el,ev){PE.pend=el.value;PE.toErr='';const a=peAcha(el.value);
+ if(a.ok.length&&(/^insertFrom(Paste|Drop)/.test(ev.inputType||'')||!a.ruim.length&&/[,;\s]$/.test(el.value)))pePoeTo(el.value);else rMail()}
+function peToKey(ev){if(ev.isComposing)return;
+ if(ev.key==='Enter'){ev.preventDefault();if(PE.pend.trim())pePoeTo(PE.pend)}
+ else if(ev.key==='Backspace'&&!PE.pend&&PE.to.length){ev.preventDefault();PE.to.pop();PE.toErr='';peMuda()}}
+function peToTira(i){PE.to.splice(i,1);PE.toErr='';peMuda();const e=$('#peto');if(e)e.focus()}
+function peToSug(m){PE.pend='';pePoeTo(m);const i=$('#peto');if(i){i.value=PE.pend;i.focus()}}
+// quem já recebeu um e-mail daqui, do mais recente para o mais antigo; endereço que o Gmail recusou não volta
+function peSugs(){if(!PE.hist||PE.to.length>=peLim('recipients'))return [];const q=nrm(PE.pend.trim()),fora=new Set(PE.to.map(x=>x.toLowerCase())),out=[];
+ PE.hist.forEach(d=>(d.recipients||[]).forEach(r=>{const k=String(r.email||'').toLowerCase();if(!k||r.code==='email_rejected'||fora.has(k)||q&&!nrm(k).includes(q))return;fora.add(k);out.push(r.email)}));
+ return out.slice(0,5)}
+
+// --- revisão: roda sozinha quando os itens, os endereços ou a conta mudam ---
+function peMuda(){clearTimeout(PE.rt);PE.rn++;PE.erro=null;PE.prep=null;
+ if(!PE.itens.length||!peConta()){PE.rst=null;PE.rv=null;PE.id=null;if(!PE.itens.length){if(!PE.subE)PE.subj='';if(!PE.msgE)PE.msg=''}}
+ else{PE.rst='wait';PE.rt=setTimeout(peRevisa,700)}
+ rMail()}
+async function peRevisa(){clearTimeout(PE.rt);if(!PE.itens.length||!peConta())return;const n=++PE.rn;if(PE.rst!=='prep')PE.rst='wait';rMail();
+ try{const r=await peGet('/revisar',{items:peIt(),to:PE.to});if(n!==PE.rn)return;
+  // com outra tela aberta a espera para; volta quando a aba abrir
+  if(r.status==='preparing'){PE.rst='prep';PE.prep=r;if(view==='pitch'&&PE.aba)PE.rt=setTimeout(peRevisa,3000);rMail();return}
+  PE.rst='ok';PE.rv=r;PE.prep=null;PE.id=crypto.randomUUID();
+  if(r.remainingToday!=null)PE.st.remainingToday=r.remainingToday;
+  if(!PE.subE)PE.subj=String(r.subject||'').slice(0,peLim('subject'));
+  if(!PE.msgE)PE.msg=String(r.message||'').slice(0,peLim('message'))}
+ catch(e){if(n!==PE.rn)return;PE.rst='erro';PE.rv=null;PE.id=null;PE.prep=null;if(!peFora(e))PE.erro={t:e.message,de:true}}
+ rMail()}
+// o que falta para poder mandar; vazio quando está tudo certo
+function peFalta(){const r=PE.rv,f=peResta();
+ if(!PE.itens.length)return 'Pick a beat or pack';
+ if(PE.pend.trim())return 'Finish the address in To';
+ if(!PE.to.length)return 'Add an e-mail address';
+ if(!peConta())return 'Connect Gmail to send';
+ if(PE.rst==='prep')return 'Preparing the MP3s';
+ if(PE.rst==='erro')return 'See the message above';
+ if(PE.rst!=='ok'||!r)return 'Checking the files';
+ if(!(r.tracks||[]).length)return 'No MP3 to send here';
+ if(!PE.subj.trim())return 'Write a subject';
+ if(!PE.msg.trim())return 'Write a message';
+ if(f!=null&&f<PE.to.length)return f>0?`Only ${peN(f,'e-mail','e-mails')} left today`:'Daily limit reached. Try again later';
+ return ''}
+
+// --- enviar ---
+const peRecTxt=l=>l.slice(0,4).map(x=>`<b>${esc(x.email)}</b> already got ${esc((x.titles||[]).slice(0,3).join(', ')||'this')}${x.at?' on '+esc(ptDI(x.at)):''}.`).join('<br>')+(l.length>4?`<br>And ${l.length-4} more.`:'');
+function peEnvia(){if(PE.envia||PE.duv||peFalta())return;const r=PE.rv.recent||[];if(r.length)peJaFoi(peRecTxt(r));else peManda(false)}
+function peJaFoi(h){confirma({titulo:'Send it again?',ok:'Send again',sem:'Back',html:`<p class="mu" style="margin-top:12px;overflow-wrap:anywhere">${h}</p>`,fn:()=>peManda(true)})}
+async function peManda(rep){if(PE.envia||PE.duv||peFalta())return;const n=PE.n;PE.envia=true;PE.erro=null;rMail();let d=null,err=null;
+ try{d=await peGet('/enviar',{id:PE.id,items:peIt(),to:PE.to,subject:limpaN(PE.subj),message:PE.msg.trim(),revision:PE.rv.revision,repeat:!!rep})}catch(e){err=e}
+ if(n!==PE.n)return;
+ if(d)return peFoi(d);
+ if(peIncerto(err))return peConfere(PE.id);
+ PE.envia=false;
+ if(err.code==='already_sent'){rMail();return peJaFoi(esc(err.message))}
+ if(err.code==='review_changed'||err.code==='email_id_used'){peMuda();PE.erro={t:'Something changed since the last check. Look at the files again, then press Send.',av:true};rMail();return}
+ if(!peFora(err))PE.erro={t:err.message};
+ rMail();if(err.code==='email_limit')peVe()}
+// a resposta do envio se perdeu: pergunta à 1CE pelo mesmo id, que nunca sai duas vezes
+async function peConfere(id=PE.duv){const n=PE.n;if(!id||PE.conf)return;PE.conf=PE.envia=true;rMail();let d=null,e=null;
+ for(let i=0;i<3&&!d;i++){if(i)await new Promise(r=>setTimeout(r,2000));if(n!==PE.n){PE.conf=false;return}
+  try{d=await peGet('/envio?id='+encodeURIComponent(id))}catch(x){e=x;if(!peIncerto(x)||x.code==='email_not_found')break}}
+ PE.conf=false;if(n!==PE.n)return;
+ PE.envia=false;
+ if(d){PE.duv=null;return peFoi(d)}
+ if(e.code==='email_not_found'){PE.duv=null;if(PE.rst!=='ok'||!PE.rv)peMuda();PE.erro={t:'Nothing was sent. Your draft is still here: press Send to try again.',av:true}}
+ else{PE.duv=id;peFora(e)}
+ rMail()}
+function peFoi(d){PE.envia=false;peZera();if(PE.k==='sel')PE.k='beat';PE.ver=d.id;pePoe(d);if(d.done)peFim(d);else peSegue(d.id);rMail();const h=$('#pertit');if(h)h.focus({preventScroll:true})}
+function pePoe(d){PE.hist=PE.hist||[];const i=PE.hist.findIndex(x=>x.id===d.id);if(i>=0)PE.hist[i]=d;else PE.hist.unshift(d)}
+// acompanha até o fim, também com outra tela aberta
+function peSegue(id,ja){if(PE.ac.has(id))return;const n=PE.n;PE.ac.add(id);PE.parou.delete(id);let falhas=0;
+ const t=async()=>{if(n!==PE.n)return;let d=null;
+  try{d=await peGet('/envio?id='+encodeURIComponent(id));falhas=0}catch(e){falhas++}
+  if(n!==PE.n)return;
+  if(d)pePoe(d);
+  if(d&&d.done||falhas>=5){PE.ac.delete(id);if(d&&d.done)peFim(d);else PE.parou.add(id);rMail();return}
+  rMail();setTimeout(t,2000)};
+ setTimeout(t,ja?0:2000)}
+const peCom=(d,...s)=>(d.recipients||[]).filter(r=>s.includes(r.status));
+function peFim(d){const f=peCom(d,'failed').length,u=peCom(d,'unknown').length,s=peCom(d,'sent').length;
+ if(view!=='pitch'||!PE.aba||PE.ver!==d.id||f+u===0)toast(f?peN(f,'e-mail was','e-mails were')+' not sent. See Pitch > E-mail.':u?'Could not confirm '+peN(u,'e-mail','e-mails')+'. See Pitch > E-mail.':peN(s,'e-mail','e-mails')+' sent');
+ peVe()}
+async function peHist(){const n=PE.n;let r;try{r=await peGet('/envios')}catch(e){return}if(n!==PE.n)return;
+ const L=Array.isArray(r.sends)?r.sends:[],ids=new Set(L.map(d=>d.id)),a=PE.hist||[];
+ // o que esta página já sabe que terminou, ou acabou de criar, vale mais que uma lista lida antes
+ PE.hist=[...a.filter(d=>!ids.has(d.id)&&(PE.ac.has(d.id)||d.id===PE.ver)),...L.map(d=>{const x=a.find(y=>y.id===d.id);return x&&x.done&&!d.done?x:d})];
+ PE.hist.filter(d=>!d.done).slice(0,3).forEach(d=>{if(!PE.parou.has(d.id))peSegue(d.id)});rMail()}
+function peVer(id){PE.ver=id;PE.rerr=null;const d=peEnv(id);if(d&&!d.done)peSegue(id,true);rMail();const h=$('#pertit');if(h)h.focus({preventScroll:true});const b=$('#pebox');if(b&&b.getBoundingClientRect().top<0)b.scrollIntoView({block:'start'})}
+function peNovo(){PE.ver=null;PE.rerr=null;rMail();const i=$('#peto');if(i&&PE.itens.length)i.focus()}
+async function peRepete(id,emails,conf){if(PE.rep.has(id)||!emails.length)return;const n=PE.n;PE.rep.add(id);PE.rerr=null;rMail();let d=null,err=null;
+ try{d=await peGet('/repetir',{id,emails,confirm:!!conf})}catch(e){err=e}
+ if(n!==PE.n)return;
+ // resposta perdida: o estado de verdade vem do próprio envio
+ if(err&&peIncerto(err))try{d=await peGet('/envio?id='+encodeURIComponent(id));if(n!==PE.n)return}catch(e){}
+ PE.rep.delete(id);
+ if(d){pePoe(d);if(!d.done)peSegue(id);else if(!err)peFim(d)}
+ if(err&&!peFora(err)&&!(d&&!d.done))PE.rerr={id,t:err.message};
+ rMail()}
+const peFalhos=d=>peCom(d,'failed').map(r=>r.email);
+function peDeNovo(id,m){const d=peEnv(id);if(d)peRepete(id,m?[m]:peFalhos(d),false)}
+function peIncDeNovo(id,m){confirma({titulo:'Send it again?',ok:'Send again',sem:'Back',html:`<p class="mu" style="margin-top:12px">We could not confirm if <b>${esc(m)}</b> got this e-mail. Look in Gmail &gt; Sent first: if it is there, do not send it again.</p>`,fn:()=>peRepete(id,[m],true)})}
+
+// --- tela ---
+const peModo=()=>!PE.st?'carr':!PE.st.available&&!PE.envia?PE.st.reason==='sign_in'?'entrar':'fora':PE.duv?'duv':PE.ver&&peEnv(PE.ver)?'ver':'novo';
+function vMail(){return `<div class="pad"><div class="wrap"><div class="thd"><div><span class="badge">E-mail · from your Gmail</span><h1 class="big chrome">Pitch</h1><p class="mu">Send beats and packs as MP3s from your own Gmail. Nothing leaves before you press Send.</p></div></div>
+  ${piAbas()}<div id="pecon"></div>
+  <div class="ptgrid" id="pegrid"><div class="pecol"><fieldset class="card pepk" id="pepk" aria-label="Beats and packs"><div class="ptbar"><div class="seg" role="tablist" aria-label="Library" id="pek"></div><button class="ib" title="Reload from 1CE" aria-label="Reload from 1CE" onclick="ptItens(true)">${ic('refresh',14)}</button><input id="peq" placeholder="Search your 1CE library" aria-label="Search your 1CE library" value="${esc(PE.q)}" oninput="PE.q=this.value;rMail()"></div>
+    <div class="ptil" id="peil"></div><div id="pekn"></div></fieldset><div id="pesent"></div></div>
+   <div class="card" id="pebox"></div></div>
+ </div></div>`}
+// os campos nunca são refeitos enquanto a pessoa digita; só os pedaços em volta deles
+function peFormHTML(){return `<div class="nh">${ic('mail',18)} New e-mail</div><fieldset class="pefs" id="pefs">
+  <div class="pef"><span class="pel">From</span><div id="pefrom"></div></div>
+  <div class="pef"><label class="pel" for="peto">To</label><div><div class="peto" onclick="if(event.target===this)$('#peto').focus()"><span id="pechs"></span><input id="peto" type="text" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="petoe" value="${esc(PE.pend)}" oninput="peToIn(this,event)" onkeydown="peToKey(event)" onblur="if(PE.pend.trim())pePoeTo(PE.pend)"></div><div id="petoe" role="status"></div><div id="pesug"></div></div></div>
+  <div class="pef"><label class="pel" for="pesubj">Subject</label><input id="pesubj" maxlength="${peLim('subject')}" autocomplete="off" value="${esc(PE.subj)}" oninput="PE.subj=this.value;PE.subE=!!this.value.trim();rMail()"></div>
+  <div class="pef"><label class="pel" for="pemsg">Message</label><textarea id="pemsg" rows="6" maxlength="${peLim('message')}" oninput="PE.msg=this.value;PE.msgE=!!this.value.trim();rMail()">${esc(PE.msg)}</textarea></div>
+  <div class="pef"><span class="pel">Files</span><div id="pefiles"></div></div></fieldset>
+  <div id="peav"></div><div class="pego" id="pego"></div>`}
+function rMail(){if(view!=='pitch'||!PE.aba)return;const g=$('#pegrid');if(!g)return;const at=document.activeElement,m=peModo();
+ const set=(id,h)=>{const e=document.getElementById(id);if(!e||e._h===h)return;
+  const f=e.contains(at)&&at.dataset.pe,i=f&&[...e.querySelectorAll('[data-pe]')].indexOf(at),y=e.scrollTop;e.innerHTML=h;e._h=h;e.scrollTop=y;ptImgs(e);
+  if(f){const L=[...e.querySelectorAll('[data-pe]')],b=L.find(x=>x.dataset.pe===f)||L[Math.min(i,L.length-1)];if(b)b.focus({preventScroll:true})}};
+ const cheio=m==='carr'||m==='entrar'||m==='fora';set('pecon',cheio?peForaHTML(m):'');g.style.display=cheio?'none':'';if(cheio)return;
+ const trava=PE.envia||m==='duv';$('#pepk').disabled=trava;
+ set('pek',peKHTML());set('peil',peListaHTML());set('pekn',peKnHTML());set('pesent',peHistHTML());
+ const b=$('#pebox'),f=m==='novo'?'novo':'ver';if(b.dataset.m!==f){b.dataset.m=f;b.innerHTML=f==='novo'?peFormHTML():'<div id="peres"></div>'}
+ if(f!=='novo'){set('peres',m==='duv'?peDuvHTML():peResHTML());return}
+ $('#pefs').disabled=trava;const v=(id,t)=>{const e=$(id);if(e.value!==t)e.value=t};v('#pesubj',PE.subj);v('#pemsg',PE.msg);
+ $('#peto').placeholder=PE.to.length?'Add another':'artist@example.com';
+ set('pefrom',peDeHTML());set('pechs',PE.to.map((x,i)=>`<span class="pech"><span title="${esc(x)}">${esc(x)}</span><button data-pe="to${i}" title="Remove" aria-label="Remove ${esc(x)}" onclick="peToTira(${i})">${ic('x',12)}</button></span>`).join(''));
+ set('petoe',PE.toErr?`<p class="hint bad">${esc(PE.toErr)}</p>`:'');
+ const s=peSugs();set('pesug',s.length?`<div class="pesg"><span>Used before</span>${s.map(x=>`<button class="chip" data-m="${esc(x)}" title="${esc(x)}" onmousedown="event.preventDefault()" onclick="peToSug(this.dataset.m)">${ic('plus',11)}<span>${esc(x)}</span></button>`).join('')}</div>`:'');
+ set('pefiles',peArqHTML());set('peav',peAvHTML());set('pego',peGoHTML())}
+function peForaHTML(m){
+ if(m==='carr')return `<div class="card">${carrHTML('Checking e-mail…')}</div>`;
+ if(m==='entrar')return `<div class="card"><div class="ptvz pcon"><div class="nh">${ic('mail',18)} Sign in to send e-mails</div><p class="mu">Your beats and packs come from your 1CE account, so the app needs you signed in to send them.</p><div class="acts"><button class="btn pri s" onclick="go('conf')">Sign in with 1CE</button></div></div></div>`;
+ return `<div class="card"><p class="empty pefora" role="status">${ic('mail',16)} E-mail is not available yet.</p></div>`}
+function peKHTML(){const n=PE.itens.length;return [['beat','Beats'],['pack','Packs'],['sel','Selected']].map(([k,l])=>`<button role="tab" data-pe="k${k}" aria-selected="${PE.k===k}" class="${PE.k===k?'on':''}" onclick="peKind('${k}')">${l}${k==='sel'&&n?` <small class="pecn">${n}</small>`:''}</button>`).join('')}
+function peListaHTML(){const q=nrm(PE.q),sel=PE.k==='sel',on=new Set(PE.itens.map(x=>x.kind+x.id)),cheio=PE.itens.length>=peLim('items');
+ const li=(k,x,s)=>{const o=on.has(k+x.id);return `<label class="ptit ${o?'on':''} ${!o&&cheio?'off':''}"><input type="checkbox" data-pe="i${k}${esc(x.id)}" data-k="${k}" data-id="${esc(x.id)}" ${o?'checked':cheio?'disabled':''} onchange="peTog(this)">${ptK(x.id,k==='pack'?'layers':'beats')}<span class="tx"><b>${esc(x.title)}</b><span>${esc(s)}</span></span>${sel&&k==='pack'?'<span class="pttag">Pack</span>':''}</label>`};
+ if(sel){const L=PE.itens.filter(x=>!q||nrm(x.title).includes(q));return L.length?L.map(x=>li(x.kind,x,x.sub)).join(''):`<p class="empty" style="padding:12px">${PE.itens.length?'Nothing matches.':'Nothing selected yet. Tick beats and packs to add them.'}</p>`}
+ if(PT.ierr)return ptItensErro();
+ if(!PT.itens)return `<div style="padding:0 10px">${carrHTML('Reading your 1CE library…')}</div>`;
+ const L=(PT.itens[PE.k==='pack'?'packs':'beats']||[]).filter(x=>!q||nrm(x.title+' '+(x.artist||'')).includes(q));
+ return L.length?L.slice(0,200).map(x=>li(PE.k,x,peSub(x))).join('')+(L.length>200?`<p class="hint" style="padding:6px 10px 8px">Showing 200 of ${L.length}. Search to find the others.</p>`:'')
+  :`<p class="empty" style="padding:12px">${q?'Nothing matches.':PE.k==='pack'?'No packs in your 1CE library.':'No beats in your 1CE library.'}</p>`}
+function peKnHTML(){const n=PE.itens.length,m=peLim('items');if(!n)return '';
+ return `<div class="pekn"><span class="hint">${n} selected${n>=m?`, the most for one e-mail`:''}</span><button class="lnk" data-pe="solta" onclick="peSolta()">Clear</button></div>`}
+// remetente ligado, ou o convite para ligar o Gmail
+function peDeHTML(){const c=peConta(),f=PE.rv&&PE.rv.from,s=PE.st.suggested&&PE.st.suggested.email,m=PE.cmsg;
+ if(c)return `<div class="pefr"><span>${f&&f.email===c&&f.name?`<b>${esc(f.name)}</b> `:''}<span>${esc(c)}</span></span><button class="lnk" data-pe="desl" onclick="peDesliga()">Disconnect</button></div>`;
+ if(PE.con==='pending')return `<div class="pecx"><div role="status">${carrHTML('Finish on the Google page in your browser…')}</div><div class="acts"><button class="btn s" data-pe="reab" onclick="peReabre()">Open again</button><button class="btn s gh" data-pe="canc" onclick="peCancela()">Cancel</button></div></div>`;
+ const o=PE.cocup?'aria-disabled="true"':'',g=PE.cocup?'<span class="spin"></span>':ic('mail',14);
+ return `<div class="pecx">${m?`<p class="hint ${m.ruim?'bad':''}" role="alert">${esc(m.t)}</p>`:''}<div class="acts">${s?`<button class="btn pri s" data-pe="liga" ${o} onclick="peLiga()">${g} <span class="pecs">Use ${esc(s)}</span></button><button class="btn s gh" data-pe="outra" ${o} onclick="peLiga(true)">Use another account</button>`:`<button class="btn pri s" data-pe="liga" ${o} onclick="peLiga()">${g} Connect Gmail</button>`}</div><p class="hint">E-mails leave from your own Gmail, so answers come back to you. Opens Google in your browser.</p></div>`}
+function peArqHTML(){const n=PE.itens.length,r=PE.rv,T=r&&r.tracks||[],p=PE.prep;
+ if(!n)return '<p class="empty pevz">Pick beats or packs from your library.</p>';
+ const tit=h=>`<div class="peft" role="status">${h}</div>`,nomes=`<div class="pefl">${PE.itens.map(x=>`<div>${ic(x.kind==='pack'?'layers':'beats',13)}<span>${esc(x.title)}</span>${x.kind==='pack'?'<small>Pack</small>':''}</div>`).join('')}</div>`;
+ if(!peConta())return tit(peN(n,'item','items')+' picked. Connect Gmail to check the files.')+nomes;
+ if(PE.rst==='erro')return nomes;
+ const anda=PE.rst==='prep'&&p?`Preparing MP3s ${p.ready||0} of ${p.total||0}`:PE.rst!=='ok'?'Checking the files…':'';
+ if(!r)return tit(`<span class="spin"></span> ${anda||'Checking the files…'}`)+nomes;
+ const fora=r.leftOut||[],sem=fora.filter(x=>x.reason==='no_audio'),out=fora.filter(x=>x.reason!=='no_audio'),l=a=>a.map(x=>esc(x.title)).join(', ');
+ return tit(anda?`<span class="spin"></span> ${anda}`:T.length?`<b>${peN(T.length,'MP3','MP3s')}</b> · ${r.mode==='links'?'as download links':exMB(r.bytes)+' · attached'}`:'No MP3 to send here.')
+  +(!anda&&r.mode==='links'&&T.length?`<p class="hint" style="margin:0 0 8px">Too big to attach (${exMB(r.bytes)}): the e-mail will have a download link ${T.length===1?'instead':'for each beat'}.</p>`:'')
+  +(T.length?`<div class="pefl ${anda?'velho':''}">${T.map(t=>`<div>${ic(r.mode==='links'?'link':'beats',13)}<span title="${esc(t.fileName)}">${esc(t.fileName)}</span><small>${exMB(t.bytes)}</small></div>`).join('')}</div>`:'')
+  +(anda?'':(sem.length?`<p class="hint warn">Not included, no audio: ${l(sem)}</p>`:'')+(out.length?`<p class="hint warn">Not included: ${l(out)}</p>`:''))}
+function peAvHTML(){const e=PE.erro,r=PE.rst==='ok'&&PE.rv&&PE.rv.recent||[];
+ return (r.length?`<div class="exnote warn"><span>${peRecTxt(r)}</span></div>`:'')+(e?`<div class="exnote ${e.av?'warn':'bad'}" role="alert"><span>${esc(e.t)}</span>${e.de?'<button class="btn s" data-pe="rev" onclick="PE.erro=null;peRevisa()">Try again</button>':''}</div>`:'')}
+function peGoHTML(){const n=PE.to.length,f=PE.envia?'':peFalta(),r=peResta();
+ return `<div class="acts"><button class="btn pri" data-pe="send" ${f||PE.envia?'disabled':''} onclick="peEnvia()">${PE.envia?'<span class="spin"></span> Sending…':`${ic('send',15)} Send${n?' '+peN(n,'e-mail','e-mails'):''}`}</button><span class="hint" role="status">${esc(f)}</span></div>
+  <p class="hint">Each address gets its own e-mail and nobody sees the others.${r!=null&&peConta()?` ${r} left today.`:''}</p>`}
+function peDuvHTML(){return `<div class="nh">${ic('mail',18)} We could not confirm this send</div><p class="mu" style="margin:0 0 14px">The app did not get an answer after you pressed Send. Check it before you send again, so nobody gets the same e-mail twice. Your draft is safe.</p>
+  <div class="pefl">${PE.to.map(x=>`<div>${ic('mail',13)}<span>${esc(x)}</span></div>`).join('')}</div><div class="acts"><button class="btn pri" data-pe="conf" ${PE.conf?'aria-disabled="true"':''} onclick="peConfere()">${PE.conf?'<span class="spin"></span> Checking…':`${ic('refresh',15)} Check again`}</button></div>`}
+const peAnda=r=>r.status==='queued'||r.status==='sending';
+function peResHTML(){const d=peEnv(PE.ver),R=d.recipients||[],n=R.length,s=peCom(d,'sent').length,f=peFalhos(d),par=PE.parou.has(d.id),oc=PE.rep.has(d.id),lig=!!peConta(),a=esc(d.id);
+ const T=d.titles||[],dis=oc||!lig?'disabled':'';
+ const lin=r=>{const m=esc(r.email),e=r.error?esc(r.error):'';
+  const [c,t]=peAnda(r)?[par?'off':'ing',par?'No answer yet':'Sending…']:r.status==='sent'?['pub','Sent'+(r.at?' · '+esc(peQ(r.at)):'')]:r.status==='failed'?['bad','Not sent'+(e?' · '+e:'')]:['ing',`We could not confirm. ${e?e+' ':''}Look in Gmail &gt; Sent before you send again.`];
+  return `<div class="tmrow perow">${peAnda(r)&&!par?'<span class="spin"></span>':`<i class="sd ${c}"></i>`}<div class="tx"><b>${m}</b><span class="${r.status==='failed'?'ruim':''}">${t}</span></div>${r.status==='failed'&&d.done?`<button class="btn s" data-pe="r${m}" data-m="${m}" ${dis} onclick="peDeNovo('${a}',this.dataset.m)">Try again</button>`:r.status==='unknown'&&d.done?`<button class="btn s gh" data-pe="r${m}" data-m="${m}" ${dis} onclick="peIncDeNovo('${a}',this.dataset.m)">Send again</button>`:''}</div>`};
+ return `<div class="nh" id="pertit" tabindex="-1" role="status">${d.done?ic(s===n?'check':'mail',18):par?ic('mail',18):'<span class="spin"></span>'} ${!d.done?par?'No answer from the app':`Sending ${peN(n,'e-mail','e-mails')}`:s===n?peN(n,'e-mail','e-mails')+' sent':`${s} of ${n} sent`}</div>
+  <h3 class="persj">${esc(d.subject||'No subject')}</h3><p class="mu sm" style="margin:6px 0 0;overflow-wrap:anywhere">From ${esc(d.from||'')} · ${esc(peQ(d.createdAt))}</p>
+  <div class="ptsec"><h4>${n===1?'Address':'Addresses'}</h4>${R.map(lin).join('')}</div>
+  ${par?`<div class="exnote warn" style="margin-top:14px"><span>The app stopped answering. The e-mails may have left already.</span><button class="btn s" data-pe="seg" onclick="peSegue('${a}',true);rMail()">Check again</button></div>`:''}
+  ${PE.rerr&&PE.rerr.id===d.id?`<div class="exnote bad" role="alert" style="margin-top:14px"><span>${esc(PE.rerr.t)}</span></div>`:''}
+  ${d.done&&s<n&&!lig?`<div class="ptsec"><h4>Connect Gmail to try again</h4>${peDeHTML()}</div>`:''}
+  <div class="ptsec"><h4>${d.mode==='links'?'Download links':'Attached MP3s'}</h4><div class="pefl">${T.map(t=>`<div>${ic(d.mode==='links'?'link':'beats',13)}<span>${esc(t)}</span></div>`).join('')}</div></div>
+  <div class="acts" style="margin-top:20px">${d.done&&f.length>1?`<button class="btn" data-pe="rt" ${dis} onclick="peDeNovo('${a}')">${ic('refresh',14)} Try all ${f.length} again</button>`:''}<button class="btn ${f.length>1?'':'pri'}" data-pe="novo" onclick="peNovo()">${peTem()?'Back to your draft':`${ic('plus',15)} New e-mail`}</button></div>
+  ${s?'<p class="hint" style="margin-top:14px">Sent means Gmail accepted the e-mail. If an address does not exist, Gmail tells you in your inbox.</p>':''}`}
+function peHistHTML(){const L=PE.hist||[];if(!L.length)return '';
+ return `<div class="card"><div class="nh" style="margin-bottom:8px">${ic('send',18)} Sent</div><div class="pehs">${L.map(d=>{const R=d.recipients||[],f=peCom(d,'failed').length,u=peCom(d,'unknown').length;
+  return `<button class="ptrow ${PE.ver===d.id?'on':''}" data-pe="h${esc(d.id)}" onclick="peVer('${esc(d.id)}')"><span class="tx"><b>${esc(d.subject||'No subject')}</b><span>${esc([ptDI(d.createdAt),R.length>2?R[0].email+' and '+(R.length-1)+' more':R.map(r=>r.email).join(', ')].filter(Boolean).join(' · '))}</span></span>${!d.done?'<span class="pttag ac">Sending</span>':f?`<span class="pttag bad">${f<R.length?f+' not sent':'Not sent'}</span>`:u?'<span class="pttag av">Not confirmed</span>':'<span class="pttag ok">Sent</span>'}</button>`}).join('')}</div></div>`}
 
 // ---------- início ----------
 ['cal','plus','beats','pitch','rev','exp','tim','conf','stats','reset'].forEach(k=>{const e=$('#ic-'+k);if(e)e.innerHTML=ic(k,20)});
