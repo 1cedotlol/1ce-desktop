@@ -218,10 +218,15 @@ def pagina(ok, msg):
     """Página que o navegador mostra depois do login (nada de token aqui). Fecha sozinha no sucesso e no cancelar;
     um erro fica aberto para ser lido. Se o navegador não deixar fechar, o texto pede para fechar a aba."""
     from html import escape
-    titulo = "You're signed in" if ok else "Sign-in did not finish"
-    corpo = "Go back to 1CE Desktop. You can close this tab." if ok else escape(msg or "Start again in the app.")
+    return pagina_html("You're signed in" if ok else "Sign-in did not finish",
+                       "Go back to 1CE Desktop. You can close this tab." if ok else escape(msg or "Start again in the app."),
+                       ok, ok or msg == CANCELADO)
+
+
+def pagina_html(titulo, corpo, ok, fechar=False):
+    """Página de volta no navegador, com o visual do Studio. `titulo` e `corpo` são HTML pronto (já com escape)."""
     cor = "#a78bfa" if ok else "#f87171"
-    fecha = "<script>setTimeout(function(){window.close()},1500)</script>" if ok or msg == CANCELADO else ""
+    fecha = "<script>setTimeout(function(){window.close()},1500)</script>" if fechar else ""
     return f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><title>1CE Desktop</title>
 <body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#0a0a0b;color:#f4f4f5;font:16px/1.5 system-ui,Segoe UI,sans-serif">

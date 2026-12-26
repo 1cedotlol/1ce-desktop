@@ -23,6 +23,8 @@ class Falsa1CE(BaseHTTPRequestHandler):
     lotes = []  # os pedidos de aberturas recebidos
     ig = (200, {})  # o que a 1CE falsa responde nas conversas do Instagram
     ig_pedidos = []
+    ig_conectar = (200, {})  # a resposta do começo da conexão do Instagram
+    ig_inicios = []
     aberturas = None  # None: a 1CE ainda sem a rota (404); int: status de erro; dict: token -> resposta
 
     def do_POST_aberturas(self, body):
@@ -75,6 +77,10 @@ class Falsa1CE(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(n) or b"{}")
         if self.path == "/api/sharing/links/opens":
             return self.do_POST_aberturas(body)
+        if self.path == "/api/desktop/instagram/connect":
+            Falsa1CE.ig_inicios.append(body)
+            r = Falsa1CE.ig_conectar
+            return self.responde(*(r() if callable(r) else r))
         m = re.fullmatch(r"/api/public/share/(beat|pack)/([0-9a-f-]{36})", self.path)
         if not m:
             return self.responde(404, {"error": "not found"})
@@ -100,7 +106,7 @@ FALSA = _servidor(Falsa1CE)
 os.environ.update(STUDIO_DADOS=DADOS, STUDIO_MIDIA=os.path.join(DADOS, "midia"), STUDIO_PORT="8899",
                   ONECE_API=f"http://127.0.0.1:{FALSA.server_port}", ONECE_WEB="https://1ce.lol")
 sys.path.insert(0, os.path.join(RAIZ, "studio"))
-import pitch, server, sessao  # noqa: E402
+import ig_conta, pitch, server, sessao  # noqa: E402
 import servicos as sv  # noqa: E402
 
 # a "chave" da 1CE falsa: o teste nunca lê a chave nem o login guardados neste PC
@@ -133,6 +139,8 @@ class Pitch(unittest.TestCase):
         if os.path.exists(pitch.ARQ):
             os.remove(pitch.ARQ)
         pitch.esquecer()
+        ig_conta.cancelar()
+        ig_conta.ULTIMO["r"] = None
         Falsa1CE.links.clear()
         Falsa1CE.lotes.clear()
         Falsa1CE.aberturas = None
@@ -551,6 +559,105 @@ class Pitch(unittest.TestCase):
             with urlopen(BASE + "/callback?state=x") as r:
                 self.assertEqual(r.status, 200)
             self.assertEqual(vezes, [{"agora": True}] if ok else [])
+
+    # ---- conectar o Instagram (T196) ----
+    def com_conexao(self):
+        self.com_login()
+        Falsa1CE.ig_inicios.clear()
+        self.url = f"http://127.0.0.1:{FALSA.server_port}/auth/instagram/start?state=abc"
+        Falsa1CE.ig_conectar = (200, {"authorizeUrl": self.url, "expiresIn": 600})
+        antes, self.importou = pitch.importar, []
+        self.addCleanup(lambda: setattr(pitch, "importar", antes))
+        pitch.importar = self.importou.append
+
+    def conecta(self):
+        st, r = chama("/api/pitch/ig/conectar", {})
+        self.assertEqual((st, r["st"]), (200, "pending"))
+        self.assertAlmostEqual(r["ate"], time.time() + 600, delta=5)
+        return Falsa1CE.ig_inicios[-1]["state"]
+
+    def volta(self, state, resto):
+        with urlopen(f"{BASE}/instagram?state={state}&{resto}") as r:
+            self.assertNotIn(state, r.url, "o state sai da barra de endereço")
+            self.assertEqual(r.headers["Cache-Control"], "no-store")
+            return r.read().decode()
+
+    def fluxo(self):
+        return chama("/api/pitch/ig/fluxo")[1]
+
+    def test_conectar_instagram(self):
+        self.com_conexao()
+        self.assertEqual(self.fluxo(), {"st": None})
+        state = self.conecta()
+        self.assertEqual(Falsa1CE.ig_inicios, [{"port": 8899, "state": state}])
+        self.assertRegex(state, r"^[A-Za-z0-9_-]{43}$")
+        self.assertEqual(ABERTOS, [self.url])
+        self.assertEqual(self.fluxo()["st"], "pending")
+        self.assertIn("not active", self.volta("x" * 43, "status=connected&messages=1"))
+        self.assertEqual((self.fluxo()["st"], self.importou), ("pending", []), "outro state não muda nada")
+        self.assertIn("Instagram connected", self.volta(state, "status=connected&messages=1"))
+        self.assertEqual(self.importou, [{"agora": True}])
+        self.assertEqual(self.fluxo(), {"st": "connected", "mensagens": True})
+        self.assertEqual(self.fluxo(), {"st": None}, "o resultado sai uma vez só")
+        self.assertIn("not active", self.volta(state, "status=connected&messages=1"))
+        self.assertEqual((self.fluxo(), len(self.importou)), ({"st": None}, 1), "o state vale uma vez só")
+
+    def test_conectar_instagram_outros_fins(self):
+        self.com_conexao()
+        self.assertIn("Messages were not allowed", self.volta(self.conecta(), "status=connected&messages=0"))
+        self.assertEqual(self.fluxo(), {"st": "connected", "mensagens": False})
+        self.volta(self.conecta(), "status=cancelled")
+        self.assertEqual(self.fluxo()["st"], "cancelled")
+        self.assertIn("https://1ce.lol/login", self.volta(self.conecta(), "status=error&reason=instagram_session_missing"))
+        self.assertEqual(self.fluxo()["codigo"], "instagram_session_missing")
+        self.assertIn("another 1CE account", self.volta(self.conecta(), "status=error&reason=instagram_other_account"))
+        pagina = self.volta(self.conecta(), "status=error&reason=%3Cscript%3E")
+        self.assertNotIn("<script>", pagina)
+        r = self.fluxo()
+        self.assertEqual((r["st"], r["codigo"]), ("error", "instagram_authorization_failed"))
+        self.assertEqual(self.importou, [])
+
+    def test_conectar_instagram_reabrir_cancelar_e_prazo(self):
+        self.com_conexao()
+        self.assertEqual(chama("/api/pitch/ig/reabrir", {})[0], 400)
+        velho = self.conecta()
+        self.assertEqual(chama("/api/pitch/ig/reabrir", {})[1]["st"], "pending")
+        novo = Falsa1CE.ig_inicios[-1]["state"]
+        self.assertNotEqual(velho, novo)
+        self.assertIn("not active", self.volta(velho, "status=connected&messages=1"))
+        self.assertEqual(chama("/api/pitch/ig/cancelar", {}), (200, {"st": None}))
+        self.assertIn("not active", self.volta(novo, "status=connected&messages=1"))
+        self.assertEqual((self.fluxo(), self.importou), ({"st": None}, []))
+        self.conecta()
+        ig_conta.FLUXO["ate"] = time.time() - 1
+        self.assertEqual(chama("/api/pitch/ig/reabrir", {})[0], 400)
+        self.assertEqual(self.fluxo()["st"], "expired")
+        self.assertEqual(self.fluxo(), {"st": None})
+
+        def cancela_no_meio():
+            ig_conta.cancelar()
+            return 200, {"authorizeUrl": self.url, "expiresIn": 600}
+        Falsa1CE.ig_conectar = cancela_no_meio
+        ABERTOS.clear()
+        self.assertEqual(chama("/api/pitch/ig/conectar", {}), (200, {"st": None}))
+        self.assertEqual(ABERTOS, [])
+
+    def test_conectar_instagram_erros(self):
+        Falsa1CE.ig_inicios.clear()
+        st, r = chama("/api/pitch/ig/conectar", {})  # com chave de API, sem login
+        self.assertEqual((st, r["codigo"], Falsa1CE.ig_inicios), (409, "sign_in_required", []))
+        self.com_conexao()
+        for http, codigo, esperado in [(403, "instagram_messages_unavailable", 403), (503, "instagram_not_configured", 503),
+                                       (429, "instagram_rate_limited", 429), (409, "instagram_data_deletion_pending", 409)]:
+            Falsa1CE.ig_conectar = (http, {"error": codigo})
+            st, r = chama("/api/pitch/ig/conectar", {})
+            self.assertEqual((st, r["codigo"]), (esperado, codigo))
+            self.assertNotIn(codigo, r["erro"])
+        for url in ["https://evil.example/auth/instagram/start", self.url.replace("start", "callback"), None, "file:///C:/x"]:
+            Falsa1CE.ig_conectar = (200, {"authorizeUrl": url})
+            self.assertEqual(chama("/api/pitch/ig/conectar", {})[0], 502, url)
+        self.assertEqual((ABERTOS, self.fluxo()), ([], {"st": None}))
+        self.assertEqual(chama("/api/pitch/ig/conectar", {}, origem="https://evil.example")[0], 403)
 
     def test_abrir_pelo_arroba_nao_guarda_nada(self):
         self.assertEqual(chama("/api/pitch/abrir", {"ig": "Ana.Beats"}), (200, {"ok": True, "url": "https://ig.me/m/ana.beats"}))
