@@ -78,6 +78,8 @@ pub(super) fn working_copy(
         &mut entries,
         cancel,
     )?;
+    // Best effort: a project that this reader does not know renders as it is.
+    let _ = crate::flp_metadata::turn_off_show_info(&output);
     let manifest = snapshot(&destination, cancel)?;
     let mut file = fs::OpenOptions::new()
         .create_new(true)

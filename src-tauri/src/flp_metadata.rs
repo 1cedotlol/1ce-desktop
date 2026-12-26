@@ -1,7 +1,7 @@
-//! Read-only FL Studio project tempo extraction. Does not launch FL Studio or alter projects.
+//! Reads an FL Studio project without FL Studio. Never changes a project of the user.
 //! FLP format: FLhd header followed by FLdt events; event 156 = BPM * 1000.
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -53,10 +53,12 @@ fn leb128<R: Read>(reader: &mut R, end: u64, pos: &mut u64) -> io::Result<u64> {
     ))
 }
 
-/// Parse only the base tempo events in an FLP; the caller must treat tempo
-/// automation or multiple tempo events as potentially requiring manual review.
-/// Works on any seekable stream so tests can use in-memory FLP fixtures.
-pub fn parse_flp_tempo<R: Read + Seek>(reader: &mut R) -> io::Result<FlpTempo> {
+/// Reads every event of an FLP and stops at the first broken one. The visitor
+/// gets the event ID and the position of its value.
+fn each_event<R: Read + Seek>(
+    reader: &mut R,
+    mut visit: impl FnMut(&mut R, u8, u64) -> io::Result<()>,
+) -> io::Result<()> {
     let file_size = reader.seek(SeekFrom::End(0))?;
     reader.seek(SeekFrom::Start(0))?;
     if file_size < 22 {
@@ -84,11 +86,6 @@ pub fn parse_flp_tempo<R: Read + Seek>(reader: &mut R) -> io::Result<FlpTempo> {
     if data_len == 0 || end > file_size {
         return Err(invalid("Invalid or truncated FLdt event block"));
     }
-
-    let mut first_modern: Option<f64> = None;
-    let mut first_coarse: Option<u16> = None;
-    let mut first_fine: Option<u16> = None;
-    let mut tempo_events = 0usize;
     while pos < end {
         let mut id = [0u8; 1];
         reader.read_exact(&mut id)?;
@@ -105,19 +102,34 @@ pub fn parse_flp_tempo<R: Read + Seek>(reader: &mut R) -> io::Result<FlpTempo> {
         if next > end {
             return Err(invalid("FLP event extends beyond FLdt"));
         }
-        match id[0] {
-            156 if first_modern.is_none() => {
-                first_modern = Some(f64::from(read_u32(reader)?) / 1000.0);
-                tempo_events += 1;
-            }
+        visit(reader, id[0], pos)?;
+        // Absolute seek after each event prevents accidental desynchronization.
+        reader.seek(SeekFrom::Start(next))?;
+        pos = next;
+    }
+    Ok(())
+}
+
+/// Parse only the base tempo events in an FLP; the caller must treat tempo
+/// automation or multiple tempo events as potentially requiring manual review.
+/// Works on any seekable stream so tests can use in-memory FLP fixtures.
+pub fn parse_flp_tempo<R: Read + Seek>(reader: &mut R) -> io::Result<FlpTempo> {
+    let mut first_modern: Option<f64> = None;
+    let mut first_coarse: Option<u16> = None;
+    let mut first_fine: Option<u16> = None;
+    let mut tempo_events = 0usize;
+    each_event(reader, |reader, id, _| {
+        match id {
             156 => {
-                tempo_events += 1;
-            }
-            66 if first_coarse.is_none() => {
-                first_coarse = Some(read_u16(reader)?);
+                if first_modern.is_none() {
+                    first_modern = Some(f64::from(read_u32(reader)?) / 1000.0);
+                }
                 tempo_events += 1;
             }
             66 => {
+                if first_coarse.is_none() {
+                    first_coarse = Some(read_u16(reader)?);
+                }
                 tempo_events += 1;
             }
             93 if first_fine.is_none() => {
@@ -125,10 +137,8 @@ pub fn parse_flp_tempo<R: Read + Seek>(reader: &mut R) -> io::Result<FlpTempo> {
             }
             _ => {}
         }
-        // Absolute seek after each event prevents accidental desynchronization.
-        reader.seek(SeekFrom::Start(next))?;
-        pos = next;
-    }
+        Ok(())
+    })?;
 
     let (bpm, source) = if let Some(modern) = first_modern {
         (modern, "modern-156")
@@ -156,6 +166,40 @@ pub fn read_flp_tempo(path: &Path) -> io::Result<FlpTempo> {
     parse_flp_tempo(&mut f)
 }
 
+/// Event 10: "Show info on opening" of the project.
+const SHOW_INFO: u8 = 10;
+
+/// Turns off "Show info on opening" in the private copy that FL Studio
+/// renders. FL Studio shows that window on top of everything while the project
+/// loads and cannot hide it before the end of the load. Only that one byte
+/// changes. Returns false, with the file untouched, when it is already off.
+pub fn turn_off_show_info(copy: &Path) -> io::Result<bool> {
+    let mut on = Vec::new();
+    each_event(
+        &mut io::Cursor::new(std::fs::read(copy)?),
+        |reader, id, position| {
+            if id == SHOW_INFO {
+                let mut value = [0u8; 1];
+                reader.read_exact(&mut value)?;
+                if value[0] != 0 {
+                    on.push(position);
+                }
+            }
+            Ok(())
+        },
+    )?;
+    if on.is_empty() {
+        return Ok(false);
+    }
+    let mut file = std::fs::OpenOptions::new().write(true).open(copy)?;
+    for position in on {
+        file.seek(SeekFrom::Start(position))?;
+        file.write_all(&[0])?;
+    }
+    file.sync_all()?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,6 +218,25 @@ mod tests {
         let mut ev = vec![156];
         ev.extend_from_slice(&bpm_thousandths.to_le_bytes());
         ev
+    }
+    #[test]
+    fn show_info_is_turned_off_with_only_that_byte_changed() {
+        let path = std::env::temp_dir().join(format!("1ce-show-info-{}.flp", std::process::id()));
+        // A text event with the bytes of "show info on" inside must stay.
+        let mut ev = vec![9, 1, 10, 1, 194, 3, 10, 1, 0];
+        ev.extend(modern(140_000));
+        let before = flp(&ev);
+        std::fs::write(&path, &before).unwrap();
+        assert!(turn_off_show_info(&path).unwrap());
+        let mut expected = before.clone();
+        expected[22 + 3] = 0;
+        assert_eq!(std::fs::read(&path).unwrap(), expected);
+        assert!(!turn_off_show_info(&path).unwrap());
+        let broken = &before[..before.len() - 1];
+        std::fs::write(&path, broken).unwrap();
+        assert!(turn_off_show_info(&path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), broken);
+        std::fs::remove_file(path).unwrap();
     }
     #[test]
     fn reads_three_140_bpm_event_156_fixtures() {
