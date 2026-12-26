@@ -16,6 +16,8 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 const TIMER_WINDOW: &str = "production-timer";
 const TIMER_TRAY: &str = "production-timer";
+// Whole pixels at 100, 125, 150 and 175% scale, so the card border is never cut.
+const TIMER_SIZE: (f64, f64) = (320.0, 160.0);
 const SHOW_TASKS: &str = "show-tasks";
 const OPEN_DESKTOP: &str = "open-desktop";
 const QUIT_DESKTOP: &str = "quit-desktop";
@@ -249,10 +251,14 @@ fn timer_window(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
         WebviewUrl::App("index.html?view=timer".into()),
     )
     .title("1CE Time Tracker")
-    .inner_size(320.0, 158.0)
-    .min_inner_size(320.0, 158.0)
-    .max_inner_size(320.0, 158.0)
+    .inner_size(TIMER_SIZE.0, TIMER_SIZE.1)
+    .min_inner_size(TIMER_SIZE.0, TIMER_SIZE.1)
+    .max_inner_size(TIMER_SIZE.0, TIMER_SIZE.1)
     .decorations(false)
+    // The card draws its own rounded corners: an opaque window, or the border Windows adds
+    // with the shadow, would show square corners behind them.
+    .transparent(true)
+    .shadow(false)
     .resizable(false)
     .always_on_top(true)
     .skip_taskbar(true)
@@ -735,7 +741,7 @@ pub fn production_timer_set_queue_mode(app: AppHandle, enabled: bool) -> Result<
     let (width, height) = if enabled {
         (190.0, 320.0)
     } else {
-        (320.0, 158.0)
+        TIMER_SIZE
     };
     let position = window.outer_position().map_err(|e| e.to_string())?;
     let size = window.inner_size().map_err(|e| e.to_string())?;
