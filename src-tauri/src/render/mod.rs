@@ -372,7 +372,8 @@ fn render_audio_once(
     on_stage("preparing_source");
     let renderer_project = source::working_copy(&project, &attempt, cancel)?;
     let renderer_output = source.join("stems");
-    if !renderer_output.exists() {
+    let created = !renderer_output.exists();
+    if created {
         fs::create_dir(&renderer_output).map_err(|e| e.to_string())?;
     }
     let renderer_output = regular_path(&renderer_output, true)?;
@@ -383,6 +384,13 @@ fn render_audio_once(
     {
         return Err("Export prefix collision; existing stems preserved".into());
     }
+    let mut unfinished = UnfinishedOutput {
+        folder: &renderer_output,
+        created,
+        prefix: &export_prefix,
+        attempt: &attempt,
+        finished: false,
+    };
     let args = vec![
         format!(
             "/R{}",
@@ -406,6 +414,7 @@ fn render_audio_once(
         cancel,
         Duration::from_secs(if cfg!(test) { 180 } else { 30 * 60 }),
         config.compatibility_mode,
+        &|| audio_written(&renderer_output, &export_prefix),
     );
     let restored = prefs.finish();
     let diagnostic = serde_json::json!({"mode":if config.compatibility_mode{"compatibility"}else{"isolated"},"elapsedMs":started.elapsed().as_millis(),"processResult":process,"settingsRestored":restored.is_ok(),"settingsError":restored.as_ref().err()});
@@ -511,7 +520,82 @@ fn render_audio_once(
     completion.sync_all().map_err(|e| e.to_string())?;
     // This is validated WAV only, not a completed export/upload. Retain the
     // manifest as unfinished until codec/stems/key/finalization are implemented.
+    unfinished.finished = true;
+    drop(unfinished);
     Ok(attempt)
+}
+
+/// Audio files of one export in the project's `stems` folder, each with the
+/// part of its name after the unique prefix. Never pre-existing stems.
+fn owned_audio(folder: &Path, prefix: &str) -> Result<Vec<(PathBuf, String)>, String> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder).map_err(|e| e.to_string())? {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let Some(suffix) = name.strip_prefix(prefix) else {
+            continue;
+        };
+        if suffix.starts_with(['.', '_'])
+            && path.extension().is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("wav") || ext.eq_ignore_ascii_case("mp3")
+            })
+        {
+            let suffix = suffix.to_owned();
+            found.push((path, suffix));
+        }
+    }
+    Ok(found)
+}
+
+/// True when this export has audio and no program is still writing to it.
+#[cfg(windows)]
+fn audio_written(folder: &Path, prefix: &str) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    const SHARE_READ: u32 = 1;
+    owned_audio(folder, prefix).is_ok_and(|files| {
+        !files.is_empty()
+            && files.iter().all(|(path, _)| {
+                // Refused while another handle has write access.
+                fs::OpenOptions::new()
+                    .read(true)
+                    .share_mode(SHARE_READ)
+                    .open(path)
+                    .and_then(|file| file.metadata())
+                    .is_ok_and(|data| data.len() > 0)
+            })
+    })
+}
+
+/// A stopped or failed render must not leave its partial audio in the music
+/// folder: the next export would deliver it with the project. Best effort, so
+/// that the reason of the failure is what the user sees.
+struct UnfinishedOutput<'a> {
+    folder: &'a Path,
+    created: bool,
+    prefix: &'a str,
+    attempt: &'a Path,
+    finished: bool,
+}
+impl Drop for UnfinishedOutput<'_> {
+    fn drop(&mut self) {
+        if self.finished {
+            return;
+        }
+        for (path, suffix) in owned_audio(self.folder, self.prefix).unwrap_or_default() {
+            let target = self.attempt.join(format!("partial{suffix}"));
+            // The private folder can be on another drive, where rename fails.
+            if !target.exists()
+                && fs::rename(&path, &target).is_err()
+                && fs::copy(&path, &target).is_ok()
+            {
+                let _ = fs::remove_file(&path);
+            }
+        }
+        if self.created {
+            // Removes an empty folder only.
+            let _ = fs::remove_dir(self.folder);
+        }
+    }
 }
 
 // Move only this export's uniquely prefixed audio, never pre-existing stems.
@@ -521,21 +605,9 @@ fn collect_generated_audio(
     prefix: &str,
     cancel: &AtomicBool,
 ) -> Result<(), String> {
-    for entry in fs::read_dir(from).map_err(|e| e.to_string())? {
+    for (path, suffix) in owned_audio(from, prefix)? {
         integrity::check(cancel)?;
-        let entry = entry.map_err(|e| e.to_string())?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let Some(suffix) = name.strip_prefix(prefix) else {
-            continue;
-        };
-        if !suffix.starts_with(['.', '_'])
-            || !entry.path().extension().is_some_and(|ext| {
-                ext.eq_ignore_ascii_case("wav") || ext.eq_ignore_ascii_case("mp3")
-            })
-        {
-            continue;
-        }
-        let source = regular_path(&entry.path(), false)?;
+        let source = regular_path(&path, false)?;
         let target = to.join(format!("master{suffix}"));
         let expected = integrity::fingerprint(&source, cancel)?;
         let mut input = integrity::read_locked(&source)?;
@@ -596,6 +668,66 @@ mod tests {
         assert!(collect_generated_audio(&from, &to, "batch", &AtomicBool::new(false)).is_err());
         assert_eq!(fs::read(from.join("batch.wav")).unwrap(), b"do not replace");
         assert!(collect_generated_audio(&from, &to, "batch", &AtomicBool::new(true)).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn stopped_render_leaves_no_partial_audio_in_the_music_folder() {
+        let root = std::env::temp_dir().join(format!("onece-partial-{}", attempt_id()));
+        let attempt = root.join("attempt");
+        fs::create_dir_all(&attempt).unwrap();
+        let stop = |folder: &Path, created: bool, finished: bool| {
+            drop(UnfinishedOutput {
+                folder,
+                created,
+                prefix: "batch",
+                attempt: &attempt,
+                finished,
+            })
+        };
+        // The user's own stems stay, and so does their folder.
+        let own = root.join("stems");
+        fs::create_dir(&own).unwrap();
+        for name in ["old.wav", "batch9.wav", "batch.mp3", "batch_Kick.wav"] {
+            fs::write(own.join(name), name).unwrap();
+        }
+        stop(&own, false, true);
+        assert!(own.join("batch.mp3").exists(), "A finished render is kept");
+        stop(&own, false, false);
+        let mut left: Vec<_> = fs::read_dir(&own)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["batch9.wav", "old.wav"]);
+        assert_eq!(fs::read(attempt.join("partial.mp3")).unwrap(), b"batch.mp3");
+        assert!(attempt.join("partial_Kick.wav").exists());
+        // A folder made by the export goes away, unless something else is in it.
+        let made = root.join("made");
+        fs::create_dir(&made).unwrap();
+        fs::write(made.join("batch_Bass.wav"), b"x").unwrap();
+        stop(&made, true, false);
+        assert!(!made.exists());
+        fs::create_dir(&made).unwrap();
+        fs::write(made.join("new.wav"), b"x").unwrap();
+        stop(&made, true, false);
+        assert!(made.join("new.wav").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[cfg(windows)]
+    #[test]
+    fn audio_counts_as_written_only_when_nobody_is_writing_to_it() {
+        use std::io::Write;
+        let root = std::env::temp_dir().join(format!("onece-written-{}", attempt_id()));
+        fs::create_dir(&root).unwrap();
+        assert!(!audio_written(&root, "batch"), "No file yet");
+        fs::write(root.join("batch.wav"), b"x").unwrap();
+        assert!(audio_written(&root, "batch"));
+        let mut mp3 = fs::File::create(root.join("batch.mp3")).unwrap();
+        assert!(!audio_written(&root, "batch"), "Empty file");
+        mp3.write_all(b"x").unwrap();
+        assert!(!audio_written(&root, "batch"), "Still open for writing");
+        drop(mp3);
+        assert!(audio_written(&root, "batch"));
         fs::remove_dir_all(root).unwrap();
     }
     #[test]

@@ -13,7 +13,7 @@ use std::{
 };
 use windows_sys::core::BOOL;
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, HANDLE, HWND, LPARAM, WAIT_OBJECT_0, WAIT_TIMEOUT},
+    Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT, WAIT_OBJECT_0, WAIT_TIMEOUT},
     System::{
         JobObjects::{
             CreateJobObjectW, JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
@@ -33,9 +33,10 @@ use windows_sys::Win32::{
         },
     },
     UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetWindow, GetWindowLongW, GetWindowThreadProcessId, IsWindow,
-        IsWindowVisible, PostMessageW, ShowWindowAsync, GWL_STYLE, GW_OWNER, SW_HIDE, SW_SHOWNA,
-        WM_CLOSE, WS_DISABLED,
+        EnumChildWindows, EnumWindows, GetClassNameW, GetWindow, GetWindowLongW, GetWindowRect,
+        GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW, ShowWindowAsync,
+        GWL_STYLE, GW_OWNER, SW_HIDE, SW_SHOWNA, WM_CLOSE, WM_LBUTTONDOWN, WM_LBUTTONUP,
+        WM_MOUSEMOVE, WS_DISABLED, WS_VISIBLE,
     },
 };
 
@@ -113,9 +114,13 @@ pub(super) fn run(
     cancel: &AtomicBool,
     timeout: Duration,
 ) -> Result<u32, String> {
-    run_with_mode(executable, args, directory, cancel, timeout, false)
+    run_with_mode(executable, args, directory, cancel, timeout, false, &|| {
+        false
+    })
 }
 
+/// `rendered` tells whether the audio of this job is completely written. Only
+/// then may FL Studio's "Save changes?" question be answered.
 pub(super) fn run_with_mode(
     executable: &Path,
     args: &[String],
@@ -123,6 +128,7 @@ pub(super) fn run_with_mode(
     cancel: &AtomicBool,
     timeout: Duration,
     compatibility: bool,
+    rendered: &dyn Fn() -> bool,
 ) -> Result<u32, String> {
     if cancel.load(Ordering::Acquire) {
         return Err("Cancelled before starting".into());
@@ -253,6 +259,7 @@ pub(super) fn run_with_mode(
             }
             if let Some(hider) = hider.as_mut() {
                 hider.hide_visible();
+                hider.answer_save_prompt(rendered);
             }
             match WaitForSingleObject(process.0, poll_ms) {
                 WAIT_OBJECT_0 => {
@@ -295,6 +302,13 @@ const BACKGROUND_CLASSES: [&str; 4] = [
 /// itself only while on screen: hidden or moved off screen, the render waited
 /// until the timeout. Close it at once instead, as a user would.
 const CLOSE_CLASSES: [&str; 1] = ["TMissingPluginsForm"];
+/// FL Studio's own message box. A plugin that marks the project as changed
+/// makes FL Studio ask "Save changes?" (Yes, No, Cancel) after the render and
+/// wait for an answer before it closes.
+const MESSAGE_CLASS: &str = "TMsgForm";
+const MESSAGE_BUTTON_CLASS: &str = "TQuickFocusBtn";
+/// Time for the question to finish drawing, and between two answers.
+const ANSWER_AFTER: Duration = Duration::from_secs(1);
 /// A hidden dialog that still blocks its owner after this long may need the
 /// user (for example a plugin prompt): show it again instead of waiting for
 /// the export timeout.
@@ -309,6 +323,7 @@ const REQUEST_AGAIN_AFTER: Duration = Duration::from_millis(250);
 struct TrackedWindow {
     first_seen: Instant,
     last_request: Option<Instant>,
+    last_answer: Option<Instant>,
     revealed: bool,
 }
 
@@ -340,6 +355,7 @@ impl JobWindowHider {
                 .or_insert(TrackedWindow {
                     first_seen: now,
                     last_request: None,
+                    last_answer: None,
                     revealed: false,
                 });
             if tracked.revealed
@@ -360,6 +376,34 @@ impl JobWindowHider {
             }
         }
         self.reveal_blocking_dialogs(&ids, now);
+    }
+
+    /// Answers "No" to "Save changes?" once the audio is written. The render
+    /// opened a private working copy, so there is nothing to save. Any other
+    /// message has a different set of buttons and waits for the user.
+    fn answer_save_prompt(&mut self, rendered: &dyn Fn() -> bool) {
+        let now = Instant::now();
+        let mut ids = None;
+        for (&key, tracked) in self.windows.iter_mut() {
+            let window = key as HWND;
+            if now.duration_since(tracked.last_answer.unwrap_or(tracked.first_seen)) < ANSWER_AFTER
+                || class_name(window) != MESSAGE_CLASS
+            {
+                continue;
+            }
+            tracked.last_answer = Some(now);
+            let mut owner_process = 0;
+            unsafe { GetWindowThreadProcessId(window, &mut owner_process) };
+            let ids = ids.get_or_insert_with(|| job_process_ids(self.job));
+            if !ids.contains(&owner_process) {
+                continue;
+            }
+            if let Some(no) = save_prompt_no(window) {
+                if rendered() {
+                    post_click(no);
+                }
+            }
+        }
     }
 
     fn reveal_blocking_dialogs(&mut self, ids: &[u32], now: Instant) {
@@ -387,13 +431,58 @@ impl JobWindowHider {
 }
 
 /// A modal dialog disables its owner. A standard Windows dialog (#32770), such
-/// as a plugin's message box, can also block without an owner.
+/// as a plugin's message box, can also block without an owner, and FL Studio
+/// does not disable a main window that is already hidden for its own message.
 fn blocks_owner(window: HWND, class: &str) -> bool {
-    if class == "#32770" {
+    if class == "#32770" || class == MESSAGE_CLASS {
         return true;
     }
     let owner = unsafe { GetWindow(window, GW_OWNER) };
     !owner.is_null() && unsafe { GetWindowLongW(owner, GWL_STYLE) } as u32 & WS_DISABLED != 0
+}
+
+/// The "No" button of a question with exactly three buttons in one row, which
+/// FL Studio always draws as Yes, No, Cancel. The labels are painted, not
+/// window text, so the position is what identifies the button.
+fn save_prompt_no(window: HWND) -> Option<HWND> {
+    unsafe extern "system" fn visit(child: HWND, context: LPARAM) -> BOOL {
+        unsafe {
+            // IsWindowVisible is false for every child of a hidden window.
+            if GetWindowLongW(child, GWL_STYLE) as u32 & WS_VISIBLE != 0
+                && class_name(child) == MESSAGE_BUTTON_CLASS
+            {
+                let mut area: RECT = std::mem::zeroed();
+                if GetWindowRect(child, &mut area) != 0 {
+                    (*(context as *mut Vec<(i32, i32, HWND)>)).push((area.left, area.top, child));
+                }
+            }
+        }
+        1
+    }
+    let mut buttons: Vec<(i32, i32, HWND)> = Vec::new();
+    unsafe { EnumChildWindows(window, Some(visit), &mut buttons as *mut _ as LPARAM) };
+    buttons.sort_by_key(|button| button.0);
+    match buttons[..] {
+        [yes, no, cancel] if yes.1 == no.1 && no.1 == cancel.1 => Some(no.2),
+        _ => None,
+    }
+}
+
+/// A click by message: it needs no focus and works while the window is hidden.
+fn post_click(button: HWND) {
+    unsafe {
+        let mut area: RECT = std::mem::zeroed();
+        if GetWindowRect(button, &mut area) == 0 {
+            return;
+        }
+        let x = (area.right - area.left) / 2;
+        let y = (area.bottom - area.top) / 2;
+        let center = ((y << 16) | (x & 0xffff)) as LPARAM;
+        const LEFT_BUTTON: usize = 1;
+        PostMessageW(button, WM_MOUSEMOVE, 0, center);
+        PostMessageW(button, WM_LBUTTONDOWN, LEFT_BUTTON, center);
+        PostMessageW(button, WM_LBUTTONUP, 0, center);
+    }
 }
 
 fn class_name(window: HWND) -> String {
@@ -651,6 +740,72 @@ exit $script:code
         );
         assert_eq!(result.unwrap(), 0, "Blocking dialog handling failed");
     }
+    #[test]
+    fn save_question_is_answered_with_no_only_after_the_audio_is_written() {
+        // Exit 0: "No" was clicked, and only after `rendered.flag` existed.
+        // Exit 7: clicked too early. Exit 8: another button. Exit 4: never.
+        assert_eq!(run_message_box(3).unwrap(), 0);
+    }
+    #[test]
+    fn other_fl_studio_messages_are_never_answered_and_are_shown_again() {
+        // Its owner is not disabled, as in FL Studio when it is hidden.
+        // Exit 9: shown again after the reveal delay, without any click.
+        assert_eq!(run_message_box(2).unwrap(), 9);
+    }
+    /// An off-screen window with the class names of FL Studio's message box.
+    /// It creates `rendered.flag` after 1.5 s; the render counts as written
+    /// from then on.
+    fn run_message_box(buttons: u32) -> Result<u32, String> {
+        run_compatibility_script(
+            &r#"Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class OneceMessageBox {
+  delegate IntPtr Proc(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct WNDCLASS { public uint style; public Proc proc; public int a, b; public IntPtr instance, icon, cursor, brush; public string menu, name; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern ushort RegisterClassW(ref WNDCLASS c);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowExW(uint ex, string c, string t, uint s, int x, int y, int w, int h, IntPtr p, IntPtr m, IntPtr i, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr DefWindowProcW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  static Proc keep = Handle; static IntPtr[] children;
+  public static int Clicked = -1;
+  static IntPtr Handle(IntPtr h, uint m, IntPtr w, IntPtr l) {
+    if (m == 0x202 && children != null) Clicked = Array.IndexOf(children, h);
+    return DefWindowProcW(h, m, w, l);
+  }
+  public static IntPtr Show(IntPtr owner, int buttons) {
+    foreach (string name in new[] { "TMsgForm", "TQuickFocusBtn" }) {
+      WNDCLASS c = new WNDCLASS(); c.proc = keep; c.name = name; RegisterClassW(ref c);
+    }
+    IntPtr box = CreateWindowExW(0x80, "TMsgForm", "Confirm", 0x90000000, -4000, -4000, 400, 100, owner, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+    IntPtr[] made = new IntPtr[buttons];
+    // Created right to left: the position decides, not the creation order.
+    for (int i = buttons - 1; i >= 0; i--) made[i] = CreateWindowExW(0, "TQuickFocusBtn", "", 0x50000000, 10 + i * 100, 50, 80, 30, box, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+    children = made;
+    return box;
+  }
+}
+'@
+$box = [OneceMessageBox]::Show($main.Handle, BUTTONS)
+$flag = Join-Path $PSScriptRoot 'rendered.flag'
+$started = [DateTime]::UtcNow
+$hidden = $false
+while (([DateTime]::UtcNow - $started).TotalSeconds -lt 20) {
+  [System.Windows.Forms.Application]::DoEvents()
+  if ([OneceMessageBox]::Clicked -ge 0) {
+    if (-not (Test-Path -LiteralPath $flag)) { exit 7 }
+    if ([OneceMessageBox]::Clicked -eq 1) { exit 0 } else { exit 8 }
+  }
+  $visible = $u::IsWindowVisible($box)
+  if (-not $visible) { $hidden = $true }
+  elseif ($hidden -and BUTTONS -ne 3) { exit 9 }
+  if (([DateTime]::UtcNow - $started).TotalSeconds -gt 1.5) { [System.IO.File]::WriteAllText($flag, 'x') }
+  Start-Sleep -Milliseconds 20
+}
+exit 4
+"#
+            .replace("BUTTONS", &buttons.to_string()),
+        )
+    }
     /// Runs a fixed PowerShell test script in an owned job in compatibility
     /// mode. The script gets `$u` (IsWindowVisible, ShowWindow), a
     /// `New-OffscreenForm` helper and `$main`, an off-screen form already
@@ -695,6 +850,7 @@ $main.Show()
             &AtomicBool::new(false),
             Duration::from_secs(40),
             true,
+            &|| root.join("rendered.flag").exists(),
         );
         let started = Instant::now();
         while std::fs::remove_dir_all(&root).is_err() && started.elapsed() < Duration::from_secs(3)

@@ -195,6 +195,8 @@ fn serve(server: Arc<Mutex<Server>>) -> String {
 #[derive(Default)]
 struct Studio {
     account: String,
+    /// The app just opened and the Studio does not answer yet.
+    starting: bool,
     signed_out: bool,
     archived: bool,
     /// The answer with the link never arrives, once.
@@ -228,6 +230,9 @@ fn key(root: &str, mode: &str, source: &str) -> ReviewedKey {
 impl Outside for Desk {
     fn access(&self, old: Option<&str>) -> Result<StudioAccess, String> {
         let mut studio = self.studio.lock().unwrap();
+        if studio.starting {
+            return Err(STUDIO.into());
+        }
         if studio.signed_out {
             return Err(SIGN_IN.into());
         }
@@ -578,6 +583,23 @@ fn without_internet_the_job_waits_and_survives_a_restart() {
     world.server().offline = false;
     send::one(&again, &world.desk, &world.client, &id);
     assert_eq!(again.get(&id).unwrap().state, State::Done);
+    assert_eq!(world.server().beats.len(), 1);
+}
+
+#[test]
+fn a_send_of_an_app_that_just_opened_waits_only_a_moment_for_the_studio() {
+    let world = world();
+    world.desk.studio.lock().unwrap().starting = true;
+    let id = world.confirmed(library());
+    for _ in 0..3 {
+        let job = world.send(&id);
+        assert_eq!((job.state, job.message.as_str()), (State::Waiting, STUDIO));
+        let wait = job.retry_at.unwrap() - job::now();
+        assert!((3..=5).contains(&wait), "waits {wait} s");
+        world.retry(&id, None).unwrap();
+    }
+    world.desk.studio.lock().unwrap().starting = false;
+    assert_eq!(world.send(&id).state, State::Done);
     assert_eq!(world.server().beats.len(), 1);
 }
 
