@@ -3118,7 +3118,7 @@ function flPoe(js){const a=new Map(FL.jobs.map(j=>[j.id,j])),pri=!FL.lido;FL.lid
   if(j.review&&(pri?flRoda(j)||j.state==='review':v&&!v.review))FL.tira.add(k);
   if(!pri&&v&&v.state!==j.state)flMudou(j)}
  FL.jobs=js;const ids=new Set(js.map(j=>j.id));for(const o of [FL.ed,FL.err])for(const k of Object.keys(o))if(!ids.has(k))delete o[k];
- flLimpa();const s=JSON.stringify(js);if(s!==FL.j){FL.j=s;flPinta()}}
+ flLimpa();const s=JSON.stringify(js);if(s!==FL.j){FL.j=s;flPinta();js.forEach(flSemTit)}}
 const flMete=j=>{if(j&&j.id)flPoe(flPor(j.id)?FL.jobs.map(x=>x.id===j.id?j:x):[j,...FL.jobs])};
 function flLimpa(){if(!FL.tira.size||EX.ocupado)return;const n=EX.fila.length;EX.fila=EX.fila.filter(b=>!FL.tira.has(exK(b.folder)));FL.tira.clear();if(EX.fila.length!==n){exSalva();exPinta()}}
 function flMudou(j){const t=flTitulo(j);if(j.state==='review')toast(t+': check the details');else if(j.state==='done')toast(t+' is on 1CE');else if(j.state==='failed')toast(t+' stopped. Look at it in Export');
@@ -3141,11 +3141,12 @@ async function flFaz(id,cmd,arg){if(FL.work.has(id))return false;FL.work.add(id)
 // --- conferência ---
 // o que a pessoa mexeu fica aqui até enviar; se o motor mandar outros dados, começa de novo
 function flEd(j){const r=j.review,sig=JSON.stringify([r.name,r.bpm,r.key,r.keyFrom,j.destination]);let e=FL.ed[j.id];
- if(!e||e.sig!==sig)e=FL.ed[j.id]={sig,name:String(r.name||''),bpm:r.bpm==null?'':String(r.bpm),root:r.key&&EX_ROOTS.includes(r.key.root)?r.key.root:'',mode:r.key&&r.key.mode==='major'?'major':'minor',tit:r.title||'',n:0,terr:null,dest:null};
+ if(!e||e.sig!==sig)e=FL.ed[j.id]={sig,name:String(r.name||''),bpm:r.bpm==null?'':String(r.bpm),root:r.key&&EX_ROOTS.includes(r.key.root)?r.key.root:'',mode:r.key&&EX_MODOS.includes(r.key.mode)?r.key.mode:'',tit:r.title||'',n:0,terr:null,dest:null};
  return e}
 const flBpm=v=>{v=String(v).trim().replace(',','.');const n=/^\d{1,3}(\.\d{1,3})?$/.test(v)?Number(v):NaN;return n>=30&&n<=300?n:null};
+const EX_MODOS=['minor','major'];
 const flNomeOk=v=>{const n=[...limpaN(v)].length;return n>=1&&n<=FL_NOME};
-const flFalta=e=>!flNomeOk(e.name)?`Write a name with up to ${FL_NOME} characters.`:flBpm(e.bpm)==null?'BPM goes from 30 to 300.':!EX_ROOTS.includes(e.root)?'Choose the key.':'';
+const flFalta=e=>!flNomeOk(e.name)?`Write a name with up to ${FL_NOME} characters.`:flBpm(e.bpm)==null?'BPM goes from 30 to 300.':!EX_ROOTS.includes(e.root)?'Choose the key: a note plus minor or major.':!EX_MODOS.includes(e.mode)?'Choose minor or major.':'';
 const flDados=e=>({name:limpaN(e.name),bpm:flBpm(e.bpm),key:{root:e.root,mode:e.mode}});
 function flMexe(id,f,v){const j=flPor(id),e=j&&j.review&&flEd(j);if(!e)return;e[f]=v;e.n++;flConf(id);clearTimeout(e.t);
  if(!flFalta(e))e.t=setTimeout(()=>flPrevia(id),250)}
@@ -3154,12 +3155,13 @@ async function flPrevia(id){const e=FL.ed[id];if(!e||flFalta(e))return;const n=e
  try{const r=await exInv('fl_send_title',{id,...flDados(e)});if(FL.ed[id]!==e||e.n!==n)return;e.tit=String(r&&r.title||'');e.terr=null}
  catch(x){if(FL.ed[id]!==e||e.n!==n)return;e.terr=exErr(x)}
  flConf(id)}
+const flSemTit=j=>{const e=j&&j.state==='review'&&j.review&&flEd(j);if(e&&!e.tit&&!e.terr&&!e.pediu&&!flFalta(e)){e.pediu=true;flPrevia(j.id)}};
 // só o que depende dos campos, sem redesenhar: o cursor fica onde está
 function flConf(id){const e=FL.ed[id],j=flPor(id);if(!e||!j)return;const f=flFalta(e),t=$('#flt-'+id),h=$('#flh-'+id),b=$('#flg-'+id);
  if(t){t.textContent=f?'Fill in the details to see it':e.tit;t.classList.toggle('off',!!f)}
  if(h){h.textContent=f||e.terr||'';h.hidden=!h.textContent}
  if(b)b.disabled=!!f||FL.work.has(id)||!flPode(j,'confirm');
- for(const [k,ok] of [['n',flNomeOk(e.name)],['b',flBpm(e.bpm)!=null],['r',!!e.root]]){const i=$('#fl'+k+'-'+id);if(i)i.setAttribute('aria-invalid',!ok)}}
+ for(const [k,ok] of [['n',flNomeOk(e.name)],['b',flBpm(e.bpm)!=null],['r',!!e.root],['s',!!e.mode]]){const i=$('#fl'+k+'-'+id);if(i)i.setAttribute('aria-invalid',!ok)}}
 function flEnvia(id){const j=flPor(id),e=j&&j.review&&flEd(j);if(!e||!flPode(j,'confirm')||flFalta(e))return;
  flFaz(id,'fl_send_confirm',{...flDados(e),...(e.dest?{destination:flDest(e.dest)}:{})})}
 function flDeNovo(id){if(flPode(flPor(id),'retry'))flFaz(id,'fl_send_retry')}
@@ -3176,19 +3178,21 @@ function flFoco(id,n,vis=0){if(FL.foco!==id)return;const r=view==='pitch'&&[...d
  if(view==='pitch'&&(vis?vis<8:n))setTimeout(()=>flFoco(id,n-1,vis),200);
  else setTimeout(()=>{if(FL.foco===id){FL.foco=null;document.querySelectorAll('.tmrow.foco').forEach(x=>x.classList.remove('foco'))}},vis?3000:0)}
 // --- lista ---
+// o motor avisa em message o que ficou de fora (WAV ou stems grandes demais); tira só a frase que a tela já diz
+function flNota(j){const m=exTr(j.message)||'',d=flOnde(j.destination),b=j.state==='review'?['Check the details before the upload']:j.state==='done'?['In your 1CE Library',`In the pack ${d}`,`Draft ready for ${d}. Nothing was sent`]:[];
+ if(!b.length)return '';const i=b.find(x=>m===x||m.startsWith(x+'.'));return i?m.slice(i.length).replace(/^[.\s]+/,''):m}
 const flHora=t=>{t=Number(t)||0;return t?fh(t>1e12?t:t*1000):''};
-function flStatus(j){const p=j.progress,n=typeof p==='number'?exPct(p):p&&p.total?exPct(p.sent/p.total*100):null,pc=l=>n==null?l:`${l} · ${n}%`;
- return {queued:{t:'idle',l:'Waiting'},exporting:{t:'render',l:pc('Exporting'),p:n??'run'},review:{t:'key',l:'Check it'},uploading:{t:'render',l:pc('Uploading'),p:n??'run'},placing:{t:'render',l:'Finishing',p:'run'},
+function flStatus(j){const p=j.progress,para=j.state==='exporting'&&!flPode(j,'cancel'),n=typeof p==='number'?exPct(p):p&&p.total?exPct(p.sent/p.total*100):null,pc=l=>n==null?l:`${l} · ${n}%`;
+ return {queued:{t:'idle',l:'Waiting'},exporting:para?{t:'render',l:'Stopping',p:'run'}:{t:'render',l:pc('Exporting'),p:n??'run'},review:{t:'key',l:'Check it'},uploading:{t:'render',l:pc('Uploading'),p:n??'run'},placing:{t:'render',l:'Finishing',p:'run'},
   waiting:{t:'key',l:'Trying again soon'},failed:{t:'error',l:'Stopped'},done:{t:'disk',l:'On 1CE'},cancelled:{t:'idle',l:'Not sent'}}[j.state]||{t:'idle',l:String(j.state||'')}}
 function flSub(j){const p=j.progress,r=j.result;
  if(j.state==='review')return 'Exported. Nothing goes to 1CE until you click Upload';
- if(j.state==='uploading'&&p&&p.total)return `Sending the ${FL_ARQ[p.file]||'files'} · ${exMB(p.sent)} of ${exMB(p.total)}`;
+ if(j.state==='uploading'&&p&&p.total&&(!j.message||/^Uploading/.test(j.message)))return `Sending the ${FL_ARQ[p.file]||'files'} · ${exMB(p.sent)} of ${exMB(p.total)}`;
  if(j.state==='waiting')return [exTr(j.message),j.retryAt?'next try at '+flHora(j.retryAt):''].filter(Boolean).join(' · ');
- if(j.state==='failed')return j.review?'Your files are still on this PC':'The project is still on this PC';
- if(j.state==='cancelled')return 'Files are still on this PC';
+ if(j.state==='failed')return r?'The beat is already on 1CE':j.review?'Your files are still on this PC':'The project is still on this PC';
  if(j.state==='done'&&r){if(r.pitch)return `Draft ready for ${flOnde(j.destination)}. Nobody got a message`;
   if(r.pack)return `${r.pack.created?'New pack':'In the pack'} ${r.pack.title}${r.pack.tracks!=null?` · ${r.pack.tracks} ${r.pack.tracks===1?'track':'tracks'}`:''}`;
-  return 'In your library, private'}
+  return r.beatReused?'In your library':'In your library, private'}
  return exTr(j.message)||''}
 function flLinha(j){const id=j.id,s=flStatus(j),d=j.destination||{type:'library'},w=FL.work.has(id),dis=w?'disabled':'',conf=j.state==='review'&&!!j.review,ab=conf&&!FL.fech.has(id),t=flTitulo(j),sub=flSub(j),o=[];
  const ac=[flPode(j,'retry')?`<button class="btn s" data-f="flr-${id}" onclick="flDeNovo('${id}')" ${dis}>${ic('refresh',13)} ${j.state==='waiting'?'Try now':'Try again'}</button>`:'',
@@ -3199,6 +3203,7 @@ function flLinha(j){const id=j.id,s=flStatus(j),d=j.destination||{type:'library'
   flPode(j,'remove')?`<button class="ib" data-f="flx-${id}" title="Remove from this list (deletes nothing)" aria-label="Remove ${esc(t)} from this list" onclick="flTira('${id}')" ${dis}>${ic('x',13)}</button>`:''].join('');
  if(j.state==='failed'&&j.error)o.push(`<p class="hint bad" role="alert">${esc(exTr(j.error))}</p>`);
  if(j.state==='done'&&j.result&&j.result.beatReused)o.push('<p class="hint">This exact audio was already on 1CE. Nothing was duplicated and it kept its old title.</p>');
+ const nota=flNota(j);if(nota)o.push(`<p class="hint warn">${esc(nota)}</p>`);
  if(ab)o.push(flConfere(j));
  if(FL.err[id])o.push(`<p class="hint bad" role="alert">${esc(FL.err[id])}</p>`);
  const onde=flOnde(conf&&FL.ed[id]&&FL.ed[id].dest||d),oi=FL_IC[(conf&&FL.ed[id]&&FL.ed[id].dest||d).type]||'beats';
@@ -3206,13 +3211,13 @@ function flLinha(j){const id=j.id,s=flStatus(j),d=j.destination||{type:'library'
  <span class="flk" title="${esc(onde)}">${ic(oi,14)}<span>${esc(onde)}</span></span>
  <div class="exst"><span class="pill" style="color:${EX_COR[s.t]}">${esc(s.l)}</span>${s.p==='run'?'<div class="expg run"><i></i></div>':s.p!=null?`<div class="expg"><i style="width:${s.p}%"></i></div>`:''}</div>
  <div class="exa">${ac}</div>${o.length?`<div class="exx">${o.join('')}</div>`:''}</div>`}
-function flConfere(j){const id=j.id,r=j.review,e=flEd(j),d=e.dest||j.destination||{type:'library'},w=FL.work.has(id),dis=w?'disabled':'',f=flFalta(e),nov=r.keyFrom==='none',onde=flOnde(d);
- const dica=nov?'<p class="hint warn w">The key was not found. Choose it: this also finishes the export on this PC.</p>':r.keyFrom==='detected'?'<p class="hint warn w">Key: detected, please check.</p>':'';
+function flConfere(j){const id=j.id,r=j.review,e=flEd(j),d=e.dest||j.destination||{type:'library'},w=FL.work.has(id),dis=w?'disabled':'',f=flFalta(e),nov=r.keyFrom==='none'&&!r.key,meia=!!(r.key&&!r.key.mode),onde=flOnde(d);
+ const dica=nov?'<p class="hint warn w">The key was not found. Choose it: this also finishes the export on this PC.</p>':meia?'<p class="hint warn w">The project name has the note but not the scale. Choose minor or major.</p>':r.keyFrom==='detected'?'<p class="hint warn w">Key: detected, please check.</p>':'';
  const arq=(r.files||[]).map(x=>`${esc((FL_ARQ[x.kind]||x.kind||'').replace(/^s/,'S'))} ${exMB(x.size)}`).join(' · ');
  return `<div class="flrev"><label class="n">Name<input id="fln-${id}" data-f="fln-${id}" maxlength="${FL_NOME}" value="${esc(e.name)}" spellcheck="false" autocomplete="off" aria-invalid="${!flNomeOk(e.name)}" oninput="flMexe('${id}','name',this.value)" ${dis}></label>
  <label>BPM<input id="flb-${id}" data-f="flb-${id}" inputmode="decimal" maxlength="7" value="${esc(e.bpm)}" autocomplete="off" aria-invalid="${flBpm(e.bpm)==null}" oninput="flMexe('${id}','bpm',this.value)" ${dis}></label>
  <label>Key<select id="flr-${id}" data-f="flk-${id}" aria-invalid="${!e.root}" onchange="flMexe('${id}','root',this.value)" ${dis}><option value="">Choose</option>${EX_ROOTS.map(x=>`<option ${x===e.root?'selected':''}>${x}</option>`).join('')}</select></label>
- <label>Scale<select id="fls-${id}" data-f="fls-${id}" onchange="flMexe('${id}','mode',this.value)" ${dis}><option value="minor" ${e.mode!=='major'?'selected':''}>Minor</option><option value="major" ${e.mode==='major'?'selected':''}>Major</option></select></label>
+ <label>Scale<select id="fls-${id}" data-f="fls-${id}" aria-invalid="${!e.mode}" onchange="flMexe('${id}','mode',this.value)" ${dis}>${e.mode?'':'<option value="">Choose</option>'}<option value="minor" ${e.mode==='minor'?'selected':''}>Minor</option><option value="major" ${e.mode==='major'?'selected':''}>Major</option></select></label>
  ${dica}<div class="flt w"><span>Title on 1CE</span><b id="flt-${id}" class="${f?'off':''}">${esc(f?'Fill in the details to see it':e.tit)}</b><span>${r.producer?`${esc(r.producer)} comes from the project name. `:''}The files on this PC keep their names.</span></div>
  <div class="flgo w"><span>${ic(FL_IC[d.type]||'beats',15)} Goes to <b>${esc(onde)}</b>${flPode(j,'changeDestination')?` <button class="lnk" data-f="flm-${id}" onclick="flMuda('${id}')" ${dis}>Change</button>`:''}</span>${arq?`<span>${arq}</span>`:''}</div>
  <p class="hint w">${d.type==='pitch'?`Makes a private link and a draft for ${esc(onde)}. Nobody gets a message.`:'Private. Nothing goes on your profile.'}</p>

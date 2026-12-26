@@ -16,10 +16,10 @@ function screen(engine = {}) {
     EX_ROOTS: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
     exInv: async (cmd, arg) => { calls.push([cmd, plain(arg ?? {})]); return engine[cmd](arg); },
     limpaN: (v) => String(v).replace(/\s+/g, ' ').trim(), exErr: (e) => String(e?.message ?? e),
-    exK: (v) => String(v ?? '').toLowerCase(), exLig: () => true, exMotorOk: () => true, exBeatsRe() {}, exSaiu() {},
+    exK: (v) => String(v ?? '').toLowerCase(), exLig: () => true, exMotorOk: () => true, exBeatsRe() {}, exSaiu() {}, exTr: (t) => String(t ?? ''), exPct: Math.round,
     exPinta() {}, exSalva() {}, toast() {}, addEventListener() {}, $: () => null, document: { querySelector: () => null, querySelectorAll: () => [] },
   };
-  vm.runInNewContext(`${block}\nObject.assign(globalThis,{FL,flBpm,flDest,flSemMotor,flEd,flFalta,flEnvia,flPara,flTira,flPoe,flLe,flComeca,flNaFila});`, box);
+  vm.runInNewContext(`${block}\nObject.assign(globalThis,{FL,flBpm,flDest,flSemMotor,flEd,flFalta,flEnvia,flPara,flTira,flPoe,flLe,flComeca,flNaFila,flNota,flStatus,flSub});`, box);
   return box;
 }
 const can = (o = {}) => ({ confirm: false, retry: false, cancel: false, remove: false, changeDestination: false, ...o });
@@ -53,10 +53,38 @@ test('invalid details and a missing key never upload', () => {
   const s = screen();
   s.flPoe([review({ review: { ...review().review, key: null, keyFrom: 'none' } })]);
   const e = s.flEd(s.FL.jobs[0]);
-  assert.equal(s.flFalta(e), 'Choose the key.');
+  assert.equal(s.flFalta(e), 'Choose the key: a note plus minor or major.');
   s.flEnvia('job-1');
   assert.deepEqual(s.calls, []);
   assert.deepEqual(['30', '300', '92.5', '29.9', '301', '', 'abc', '1e2'].map(s.flBpm), [30, 300, 92.5, null, null, null, null, null]);
+});
+
+test('a note without minor or major asks only for that, and never guesses it', () => {
+  const s = screen();
+  s.flPoe([review({ review: { ...review().review, key: { root: 'E', mode: null }, keyFrom: 'title', title: null } })]);
+  const e = s.flEd(s.FL.jobs[0]);
+  assert.deepEqual([e.root, e.mode, s.flFalta(e)], ['E', '', 'Choose minor or major.']);
+  s.flEnvia('job-1');
+  assert.deepEqual(s.calls, []);
+});
+
+test('files left out are named in the check and when it is done', () => {
+  const { flNota } = screen();
+  const note = 'The WAV is over 150 MB, so it stays only on this PC.';
+  const done = (destination, message) => flNota({ state: 'done', destination, message });
+  assert.equal(flNota(review({ message: 'Check the details before the upload' })), '');
+  assert.equal(flNota(review({ message: `Check the details before the upload. ${note}` })), note);
+  assert.equal(done({ type: 'library', label: 'Library' }, `In your 1CE Library. ${note}`), note);
+  assert.equal(done({ type: 'pack', label: 'Vol. 2' }, 'In the pack Vol. 2'), '');
+  assert.equal(done({ type: 'pitch', label: '@demo' }, `Draft ready for @demo. Nothing was sent. ${note}`), note);
+  assert.equal(done({ type: 'library', label: 'Library' }, 'A sentence this screen does not know'), 'A sentence this screen does not know');
+});
+
+test('an export that is stopping says so, and a cancelled send shows what the engine says', () => {
+  const { flStatus, flSub } = screen();
+  assert.equal(flStatus({ state: 'exporting', can: can(), message: 'Stopping the export' }).l, 'Stopping');
+  assert.equal(flStatus({ state: 'exporting', can: can({ cancel: true }) }).l, 'Exporting');
+  assert.equal(flSub({ state: 'cancelled', message: 'Stopped. The beat is already in your 1CE Library.' }), 'Stopped. The beat is already in your 1CE Library.');
 });
 
 test('buttons follow Job.can, not the state', () => {
