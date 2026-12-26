@@ -792,14 +792,15 @@ fn studio_access_from(status: u16, body: &serde_json::Value) -> Result<StudioAcc
     })
 }
 
+pub(crate) const STUDIO_STARTING: &str = "1CE Desktop is still starting. Try again in a moment.";
+
 /// Asks the Studio for its 1CE access token; `old` is a token that 1CE refused, so the Studio
 /// renews it.
 pub(crate) async fn studio_access(
     app: &tauri::AppHandle,
     old: Option<&str>,
 ) -> Result<StudioAccess, String> {
-    let key = crate::studio::local_token(app)
-        .ok_or("1CE Desktop is still starting. Try again in a moment.")?;
+    let key = crate::studio::local_token(app).ok_or(STUDIO_STARTING)?;
     let mut request = local_client()?
         .get(format!(
             "http://127.0.0.1:{}/api/app/acesso",

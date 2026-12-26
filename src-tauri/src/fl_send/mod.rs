@@ -11,7 +11,9 @@ mod tests;
 
 use crate::{
     connected_apps::busy_error,
-    desktop_upload::{studio_access, StudioAccess, SIGN_IN, SIGN_IN_AGAIN},
+    desktop_upload::{
+        studio_access, StudioAccess, SIGN_IN, SIGN_IN_AGAIN, STUDIO_STARTING as STUDIO,
+    },
     render::{
         finalize::{self, AttemptAudio, Request, ReviewedKey},
         jobs::{self, ExportInput, ExportJob, ExportState},
@@ -31,7 +33,6 @@ use tauri::{async_runtime::block_on, AppHandle, Manager};
 const CONTACT: &str = "/api/app/pitch-contato";
 const LINK: &str = "/api/app/pitch-link";
 const TURN: &str = "Waiting for another export to finish";
-const STUDIO: &str = "1CE Desktop is still starting. Try again in a moment.";
 
 /// The rest of the app, as the two workers see it. Tests put a stand-in here.
 trait Outside: Send + Sync {
@@ -109,7 +110,7 @@ async fn studio(
     route: &str,
     body: Option<&Value>,
 ) -> Result<Value, Fail> {
-    let key = crate::studio::local_token(app).ok_or_else(|| Fail::later(STUDIO))?;
+    let key = crate::studio::local_token(app).ok_or_else(studio_starting)?;
     let port = crate::studio::PORT;
     let mut request = crate::desktop_upload::local_client()
         .map_err(Fail::later)?
@@ -122,6 +123,15 @@ async fn studio(
     let status = response.status().as_u16();
     let bytes = response.bytes().await.map_err(|_| Fail::later(STUDIO))?;
     studio_answer(status, serde_json::from_slice(&bytes).unwrap_or_default())
+}
+
+/// Right after the app opens, the Studio needs a few seconds: a send that goes
+/// on by itself looks again soon and not after the wait for a lost connection.
+fn studio_starting() -> Fail {
+    Fail::Later {
+        message: STUDIO.into(),
+        after: Some(5),
+    }
 }
 
 fn studio_answer(status: u16, body: Value) -> Result<Value, Fail> {

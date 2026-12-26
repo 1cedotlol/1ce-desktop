@@ -101,6 +101,8 @@ pub(super) fn one(shared: &Shared, outside: &dyn Outside, client: &Client, id: &
 fn sign_in(error: String) -> Fail {
     if error == SIGN_IN {
         Fail::stop(error)
+    } else if error == STUDIO {
+        studio_starting()
     } else {
         Fail::later(error)
     }
