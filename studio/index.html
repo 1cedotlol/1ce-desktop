@@ -745,6 +745,7 @@ html.pdrag,html.pdrag *{user-select:none!important;cursor:grabbing!important}
 .ptimp b{display:block;color:var(--tx);font-weight:600}
 .ptimp .btn{flex:none}
 .ptvz p{margin:0 0 14px}
+.ptvz.pcon p{max-width:620px}.pcon .acts{margin-top:0}.pcon .hint{margin:14px 0 0}.pcon .carr{padding:0;margin-bottom:16px}
 /* Pitch: conversas do Instagram (só leitura) */
 .ptgrid.pigrid{grid-template-columns:minmax(240px,1fr) minmax(0,1.35fr)}
 .pigrid .card{display:flex;flex-direction:column;max-height:max(360px,calc(100vh - 300px))}
@@ -2199,7 +2200,7 @@ function entPoll(){const meu=++ENT.poll,ate=Date.now()+10*60*1e3;
   setTimeout(t,1500)};
  setTimeout(t,1500)}
 // o login mudou: os arquivos do Google Drive pela conta e a lista de beats dependem dele
-function entTrocou(){Object.assign(GDC,{lido:false,st:null,arqs:[],erro:null,fluxo:null,msg:null});GDC.poll++;piLimpa();imLimpa();ACV.itens=null;ACV.fontes={};if(view==='beats')carregaAcervo()}
+function entTrocou(){Object.assign(GDC,{lido:false,st:null,arqs:[],erro:null,fluxo:null,msg:null});GDC.poll++;piLimpa();imLimpa();pcLimpa();ACV.itens=null;ACV.fontes={};if(view==='beats')carregaAcervo()}
 function ajArmHTML(){const c=AJ.cfg,np=c?c.pastas.filter(p=>p.existe).length:null,nb=BEATS.filter(b=>!b.nuvem).length;
  const t=`<div class="nh">${ic('folder',18)} Storage</div><p class="mu sm">Where your beats come from. Local is always here; others show up when you add them.</p>`;
  if(!CONTAS)return t+carrHTML('Checking…');
@@ -3215,7 +3216,7 @@ function vPitch(){if(PI.on&&PI.aba)return vInbox();
    <select id="pttipo" aria-label="Type" onchange="PT.tipo=this.value;rPitch()">${[['all','Everyone'],['artist','Artists'],['producer','Producers']].map(([k,l])=>`<option value="${k}" ${PT.tipo===k?'selected':''}>${l}</option>`).join('')}</select>
    <input id="ptq" placeholder="Search @, name or note" aria-label="Search contacts" value="${esc(PT.q)}" oninput="PT.q=this.value;rPitch()"></div>
   <div class="ptgrid"><div class="card" id="ptlist"></div><div id="ptdet"></div></div>
-  <p class="hint" style="margin-top:14px">Sending is manual: the app never messages anyone by itself.${PI.on?' People you sent a 1CE link to in Instagram are added here: the @ and the link are saved, the messages are not. Instagram only shows the 20 newest messages of each chat, so older links can be missing.':' Reading and answering DMs inside the app (Instagram inbox) comes later.'}</p>
+  <p class="hint" style="margin-top:14px">Sending is manual: the app never messages anyone by itself.${PI.on?' When your Instagram is connected, people you sent a 1CE link to are added here: the @ and the link are saved, the messages are not. Instagram only shows the 20 newest messages of each chat, so older links can be missing.':' Reading and answering DMs inside the app (Instagram inbox) comes later.'}</p>
  </div></div>`}
 // redesenha só o que mudou (não rouba o cursor da busca nem da nota)
 function rPitch(){if(view!=='pitch')return;if(PI.on&&PI.aba){rInbox();return}
@@ -3223,8 +3224,8 @@ function rPitch(){if(view!=='pitch')return;if(PI.on&&PI.aba){rInbox();return}
  // a lista se recarrega sozinha durante a importação: o botão com o foco do teclado continua com ele
  const set=(id,h)=>{const e=document.getElementById(id);if(!e||e._h===h)return;
   const f=e.contains(at)&&at.getAttribute('onclick');e.innerHTML=h;e._h=h;ptImgs(e);
-  const b=f&&[...e.querySelectorAll('[onclick]')].find(x=>x.getAttribute('onclick')===f);if(b)b.focus({preventScroll:true})};
- set('ptimp',imHTML());if(IM.novos)IM.visto=true;
+  const b=f&&([...e.querySelectorAll('[onclick]')].find(x=>x.getAttribute('onclick')===f)||id==='ptimp'&&e.querySelector('button'));if(b)b.focus({preventScroll:true})};
+ set('ptimp',PI.falta?pcFaixaHTML():imHTML());if(IM.novos)IM.visto=true;
  set('pterr',PT.err?`<p class="exnote bad" role="alert"><span>${esc(PT.err)}</span><button class="btn s" onclick="PT.err=null;ptCarrega()">Try again</button></p>`:'');
  set('ptets',ptEtsHTML());set('ptsug',ptSugHTML());set('ptlist',ptListaHTML());if(!nota)set('ptdet',ptDetHTML())}
 function ptEtsHTML(){const cs=PT.d?PT.d.contatos.filter(c=>!!c.arquivado===PT.arq):[];
@@ -3237,7 +3238,7 @@ function ptSugHTML(){const s=ptSugs();if(!s.length)return '';
 function ptListaHTML(){
  if(!PT.d)return PT.err?'<p class="empty">Could not read your list.</p>':carrHTML('Reading your contacts…');
  const l=ptLista(),na=PT.d.contatos.filter(c=>c.arquivado).length;let h;
- if(!PT.d.contatos.length)h=`<div class="ptvz"><div class="nh">${ic('ig',18)} No contacts yet</div><p class="mu">${PI.on?'People you sent a 1CE link to in Instagram DMs show up here by themselves. You can also add the artists and producers you already talk to.':'Add the artists and producers you already talk to in Instagram DMs. Then send them beats with private 1CE links.'}</p><button class="btn pri s" onclick="ptContato()">${ic('plus',14)} Add contact</button></div>`;
+ if(!PT.d.contatos.length)h=`<div class="ptvz"><div class="nh">${ic('ig',18)} No contacts yet</div><p class="mu">${PI.on&&!PI.falta?'People you sent a 1CE link to in Instagram DMs show up here by themselves. You can also add the artists and producers you already talk to.':'Add the artists and producers you already talk to in Instagram DMs. Then send them beats with private 1CE links.'}</p><button class="btn pri s" onclick="ptContato()">${ic('plus',14)} Add contact</button></div>`;
  else if(!l.length)h=`<p class="empty">${PT.arq?'No archived contacts here.':'No contacts match.'}</p>`;
  else h=l.map(c=>{const es=ptEnvs(c.id),e=es.find(x=>x.status==='sent'),dr=es.some(x=>x.status==='draft');
   const sub=[c.nome,PT_TI[c.tipo],e?'Last: '+e.titulo+' · '+ptD(e.enviado):'Nothing sent yet'].filter(Boolean).join(' · ');
@@ -3420,9 +3421,11 @@ function ptLoopTira(item){const c=ptC(PT.sel);if(!c)return;const l=(c.loops||[])
 // As mensagens vêm da Meta pela 1CE a cada abertura e ficam só na memória desta página: o texto nunca vai para arquivo nem localStorage.
 // (o app lê as mesmas conversas para pôr em Contacts o @ e o link de quem recebeu um link da 1CE; ver IM, abaixo)
 // Sem atualização automática (limite de 60 pedidos por minuto). O texto é de terceiros: sempre esc(), nunca HTML.
-const PI={on:lsG('studio-pt-inbox')==='1',aba:false,vendo:false,me:null,l:null,next:null,em:0,carr:false,mais:false,err:null,sel:null,d:null,dcarr:false,derr:null,n:0};
+const PI={on:lsG('studio-pt-inbox')==='1',aba:false,ve:0,falta:'',conta:null,me:null,l:null,next:null,em:0,carr:false,mais:false,err:null,sel:null,d:null,dcarr:false,derr:null,n:0};
 // nestes casos a conta não pode mais ler as mensagens: some da tela o que já tinha sido lido
 const PI_FORA=['sign_in_required','instagram_messages_unavailable','instagram_not_connected','instagram_messages_permission_required','instagram_reconnect_required'];
+// o que falta para ler as mensagens; com isto o Pitch mostra o botão que liga o Instagram, não um erro
+const PI_FALTA={instagram_not_connected:'conectar',instagram_reconnect_required:'renovar',instagram_messages_permission_required:'permitir'};
 const PI_K={image:'Photo',video:'Video',file:'Audio or file',share:'Shared post',story:'Story'};
 const PI_VER='Open in Instagram to see this';
 const piT=s=>{const t=Date.parse(s||'');return isNaN(t)?0:t};
@@ -3439,22 +3442,32 @@ async function piGet(p,body){let r,j=null;
  const c=j&&j.codigo||'',e=new Error(j&&j.erro&&(c||r.status!==502)?j.erro:'Instagram did not answer. Try again in a moment.');
  e.code=r.status===401?'sign_in_required':c;e.st=r.status;throw e}
 function piLimpa(){PI.n++;Object.assign(PI,{me:null,l:null,next:null,em:0,carr:false,mais:false,err:null,sel:null,d:null,dcarr:false,derr:null})}
-const piErro=e=>{if(PI_FORA.includes(e.code))piLimpa();return {t:e.message,conf:e.code==='sign_in_required'}};
-function piLiga(on){if(PI.on===on)return;PI.on=on;lsS('studio-pt-inbox',on?'1':'0');if(!on){PI.aba=false;piLimpa();imLimpa()}if(view==='pitch')render()}
+const piErro=e=>{if(PI_FORA.includes(e.code))piLimpa();if(PI_FALTA[e.code])PI.falta=PI_FALTA[e.code];return {t:e.message,conf:e.code==='sign_in_required'}};
+function piLiga(on){if(PI.on===on)return;PI.on=on;lsS('studio-pt-inbox',on?'1':'0');if(!on){PI.aba=false;piLimpa();imLimpa();pcLimpa()}if(view==='pitch')render()}
 // a aba só aparece para contas liberadas; sem resposta (offline, sem login) vale o que se sabia antes
-async function piVe(){if(PI.vendo)return;PI.vendo=true;
- try{piLiga((await piGet('')).available===true)}catch(e){if(e.code==='instagram_messages_unavailable'||e.st===404)piLiga(false)}
- PI.vendo=false;if(PI.on)imInicia()}
+async function piVe(){const n=++PI.ve;let s=null,err=null;
+ try{s=await piGet('')}catch(e){err=e}
+ if(n!==PI.ve)return;
+ if(s){piLiga(s.available===true);if(PI.on){PI.conta=s.username||null;piFalta(s.connected===false?s.expired?'renovar':'conectar':s.messagesGranted===false?'permitir':'')}}
+ else if(err.code==='instagram_messages_unavailable'||err.st===404)piLiga(false);
+ else if(err.code==='sign_in_required')piFalta('');
+ if(PI.on&&!PI.falta)imInicia()}
+// ligou (aqui ou pelo site): o Inbox carrega sozinho; desligou: some da tela o que já tinha sido lido
+function piFalta(f){if(PI.falta===f)return;PI.falta=f;piLimpa();imLimpa();if(!f)PC.msg=null;
+ if(view!=='pitch')return;if(!f&&PI.aba)piCarrega();else rPitch()}
 function piAbas(){return PI.on?`<div class="ctabs ptabs"><div class="seg" role="tablist" aria-label="Pitch">${[[false,'pitch','Contacts'],[true,'ig','Inbox']].map(([v,i,l])=>`<button role="tab" aria-selected="${PI.aba===v}" class="${PI.aba===v?'on':''}" onclick="piAba(${v})">${ic(i,14)} ${l}</button>`).join('')}</div><div class="ptimp" id="ptimp"></div></div>`:''}
 function piAba(v){if(PI.aba===v)return;PI.aba=v;render()}
 function vInbox(){
  return `<div class="pad"><div class="wrap"><div class="thd"><div><span class="badge">Instagram DMs · read only</span><h1 class="big chrome">Pitch</h1><p class="mu">Your Instagram conversations, newest first. Read them here and answer in Instagram.</p></div></div>
-  ${piAbas()}<div class="ptgrid pigrid"><div class="card" id="pilist"></div><div id="pidet"></div></div>
+  ${piAbas()}<div id="picon"></div><div class="ptgrid pigrid" id="pigrid"><div class="card" id="pilist"></div><div id="pidet"></div></div>
   <p class="hint" style="margin-top:14px">Messages come straight from Instagram and their text is never saved. When you sent someone a 1CE link, their @ and that link go to Contacts. Instagram only shows the 20 newest messages of each chat, so older links can be missing. The list updates when you open this tab or press Refresh.</p>
  </div></div>`}
 // redesenha o que mudou sem perder a rolagem da lista nem o foco do teclado
 function rInbox(){const foco=document.activeElement&&document.activeElement.dataset.pi,rol=$('#pilst')?$('#pilst').scrollTop:0;
  const set=(id,h)=>{const e=document.getElementById(id);if(!e||e._h===h)return false;e.innerHTML=h;e._h=h;ptImgs(e);return true};
+ const c=$('#picon'),dentro=c&&c.contains(document.activeElement);
+ if(set('picon',PI.falta?pcHTML():'')&&dentro){const b=c.querySelector('button');if(b)b.focus({preventScroll:true})}
+ const g=$('#pigrid');if(g)g.style.display=PI.falta?'none':'';if(PI.falta)return;
  if(set('pilist',piListaHTML())){const l=$('#pilst');if(l){l.scrollTop=rol;const b=foco&&[...l.querySelectorAll('[data-pi]')].find(x=>x.dataset.pi===foco);if(b)b.focus({preventScroll:true})}}
  if(set('pidet',piDetHTML())){const m=$('#pimsgs');if(m)piFim(m)}}
 // abre na mensagem mais nova; foto que carrega depois não empurra ela para fora, a não ser que a pessoa já esteja rolando
@@ -3492,7 +3505,7 @@ const piSem=k=>`<p class="pix">${k} · ${PI_VER}</p>`;
 function piFalha(e){const k=e.dataset.k;
  if(e.tagName==='IMG'&&k!==PI_K.image){const v=document.createElement('video');v.controls=true;v.preload='metadata';v.dataset.k=k;v.setAttribute('aria-label',k);v.onerror=()=>piFalha(v);v.src=e.src;e.replaceWith(v);return}
  e.outerHTML=piSem(k)}
-function piEntra(){if(!PI.carr&&Date.now()-PI.em>60e3)piCarrega()}
+function piEntra(){if(!PI.falta&&!PI.carr&&Date.now()-PI.em>60e3)piCarrega()}
 async function piCarrega(){if(PI.carr)return;const n=++PI.n;PI.carr=true;PI.mais=false;PI.err=null;rPitch();
  try{const r=await piGet('/conversas');if(n!==PI.n)return;
   Object.assign(PI,{me:r.username||null,l:r.conversations||[],next:r.next||null,em:Date.now()});
@@ -3511,6 +3524,44 @@ async function piAbre(id){if(PI.dcarr&&PI.sel===id)return;Object.assign(PI,{sel:
  if(!vale())return;
  PI.dcarr=false;if(err){const x=piErro(err);if(PI.l)PI.derr=x;else PI.err=x}else PI.d=d;
  rPitch()}
+// ---------- Pitch: ligar o Instagram para ler as mensagens ----------
+// A autorização abre no navegador do sistema, como a do Google Drive; o link e o andamento ficam no servidor do Studio.
+// Em Contacts o convite é a faixa ao lado das abas; em Inbox é o cartão no lugar da lista.
+const PC={st:null,ocup:false,msg:null,n:0};
+const PC_T={conectar:['Read your Instagram DMs here','Connect your Instagram to read your conversations in the Inbox and to add the people you already sent 1CE links to.','Connect Instagram'],
+ permitir:['Read your Instagram DMs here','Your Instagram is connected, but 1CE cannot read its messages yet. Allow it to read your conversations in the Inbox and to add the people you already sent 1CE links to.','Allow messages'],
+ renovar:['Your Instagram connection expired','Connect it again to keep reading your conversations here.','Connect again']};
+const PC_ESP='Finish on the Instagram page in your browser';
+function pcLimpa(){PC.n++;Object.assign(PC,{st:null,ocup:false,msg:null});PI.ve++;PI.falta='';PI.conta=null}
+const pcBtn=(l,s)=>`<button class="btn pri s" ${PC.ocup?'aria-disabled="true"':''} onclick="pcLiga()">${PC.ocup?'<span class="spin"></span>':s?ic('ig',14):''} ${PC.msg&&PC.msg.ruim?'Try again':l}</button>`;
+const pcConf=`<button class="btn s" onclick="go('conf')">Open Settings</button>`,pcAnda=`<button class="btn s" onclick="pcReabre()">Open again</button><button class="btn s gh" onclick="pcCancela()">Cancel</button>`;
+function pcHTML(){const T=PC_T[PI.falta],m=PC.msg;
+ return `<div class="card"><div class="ptvz pcon"><div class="nh">${ic('ig',18)} ${T[0]}</div>${PC.st==='pending'?`<div role="status">${carrHTML(PC_ESP+'…')}</div><div class="acts">${pcAnda}</div><p class="hint">Nothing opened? Look for an Instagram tab in your browser, or open it again.</p>`:
+  `<p class="mu">${PI.falta==='permitir'&&PI.conta?T[1].replace('Your Instagram',()=>'@'+esc(PI.conta)):T[1]}</p>${m?`<p class="hint ${m.ruim?'bad':''}" role="alert" style="margin:0 0 14px">${esc(m.t)}</p>`:''}<div class="acts">${m&&m.conf?pcConf:pcBtn(T[2],true)}</div><p class="hint">Opens Instagram in your browser. 1CE only reads your messages, it never sends any.</p>`}</div></div>`}
+function pcFaixaHTML(){const T=PC_T[PI.falta],m=PC.msg;
+ if(PC.st==='pending')return `<span class="spin"></span><span role="status"><b>${PC_ESP}</b></span>${pcAnda}`;
+ if(m)return `<span role="alert"><b>${esc(m.t)}</b></span>${m.conf?pcConf:pcBtn(T[2])}`;
+ return `<span><b>${T[0]}</b>${PI.falta==='renovar'?'Connect it again to keep reading your DMs.':'Read only. 1CE never sends messages.'}</span>${pcBtn(T[2])}`}
+async function pcLiga(){if(PC.ocup||PC.st)return;const n=++PC.n;PC.ocup=true;PC.msg=null;rPitch();
+ try{await piGet('/conectar',{});if(n!==PC.n)return;PC.st='pending';pcPoll()}
+ catch(e){if(n!==PC.n)return;if(e.code==='instagram_messages_unavailable'){toast(e.message);piLiga(false);return}PC.msg={t:e.message,ruim:true,conf:e.code==='sign_in_required'}}
+ PC.ocup=false;rPitch()}
+async function pcReabre(){const n=PC.n;try{await piGet('/reabrir',{})}catch(e){if(n===PC.n)pcFim({st:'expired',msg:e.message,conf:e.code==='sign_in_required'})}}
+async function pcCancela(){PC.n++;PC.st=null;PC.msg=null;rPitch();try{await piGet('/cancelar',{})}catch(e){}piVe()}
+// continua mesmo com outra tela aberta: o servidor entrega o resultado uma vez só
+function pcPoll(){const n=PC.n;let falhas=0;
+ const t=async()=>{if(n!==PC.n)return;let r=null,err=null;
+  try{r=await piGet('/fluxo');falhas=0}catch(e){err=e;falhas++}
+  if(n!==PC.n)return;
+  if(falhas>=5)return pcFim({st:'error',msg:err.message});
+  if(!r||r.st==='pending'){setTimeout(t,2000);return}
+  pcFim(r)};
+ setTimeout(t,2000)}
+async function pcFim(r){PC.n++;PC.st=null;
+ if(r.st==='connected'&&r.mensagens!==false){piFalta('');const n=PC.n;await piVe();if(n===PC.n&&!PI.falta)toast('Instagram connected'+(PI.conta?' as @'+PI.conta:''));return}
+ if(r.st==='connected'){PI.falta='permitir';PC.msg={t:'Instagram is connected, but the messages were not allowed. Try again and keep that permission on.',ruim:false}}
+ else if(r.st)PC.msg={t:r.msg||(r.st==='cancelled'?'Nothing changed: the permission was declined on Instagram.':'Instagram did not finish connecting. Try again.'),ruim:r.st!=='cancelled',conf:r.conf};
+ rPitch();if(!r.st||r.st==='connected')piVe()}
 // ---------- Pitch: contatos que vêm do Inbox ----------
 // O app lê as conversas em segundo plano e salva na hora quem recebeu um link da 1CE. Aqui só pede a leitura, mostra o
 // andamento e recarrega a lista a cada pessoa nova. Um relógio só, e apenas com o Pitch aberto.
@@ -3523,7 +3574,8 @@ async function imInicia(agora){
  try{const s=await piGet('/importar',agora?{agora:true}:{});if(n!==IM.n)return;imVeio(s)}
  catch(e){if(n!==IM.n)return;if(agora||e.st&&e.st!==404)Object.assign(IM,{s:null,err:{t:e.message,conf:e.code==='sign_in_required'}})}
  rPitch();imEspera(1500)}
-function imVeio(s){const a=IM.s,lia=a&&a.st==='lendo',lendo=s.st==='lendo';IM.s=s;IM.err=null;
+function imVeio(s){if(s.st==='erro'&&PI_FALTA[s.codigo]){piFalta(PI_FALTA[s.codigo]);return}
+ const a=IM.s,lia=a&&a.st==='lendo',lendo=s.st==='lendo';IM.s=s;IM.err=null;
  if(lia?!lendo||s.links!==a.links||s.novos!==a.novos:lendo&&s.links)IM.pend=true;
  if(lendo)IM.novos=0;
  // cada leitura avisa uma vez só, mesmo a que acabou antes de o Pitch abrir (só a hora do fim fica guardada)
