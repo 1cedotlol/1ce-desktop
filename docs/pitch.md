@@ -141,6 +141,37 @@ A draft for the same contact and item reuses its link; a new send after
 - Screen: use the picture when there is one, and the icon or letters when there is
   none or it fails to load.
 
+## Beats by e-mail (T205)
+
+- Sends loose beats or packs from the user's own Gmail. `studio/pitch_email.py`
+  only passes the request on: 1CE builds the e-mail, sends it and keeps the Google
+  permission (send only). No code, token or message is stored on this PC. It needs
+  the 1CE sign-in; API keys are refused.
+- MP3 files only, never a ZIP or a WAV. Above 20 MB for the whole e-mail, 1CE
+  sends one download link per track instead (`mode: "links"`).
+- `GET /api/pitch/email`: `{available, reason, connected, account, suggested,
+  limits, remainingToday}`. When `available` is false, `reason` is `sign_in` or
+  `not_ready` and `limits` is null.
+- `POST /api/pitch/email/conectar` opens Google in the default browser, on the
+  account 1CE suggests or, with `{outra: true}`, on one the person picks there.
+  `GET .../fluxo` answers like the Instagram one above, and a result is given once.
+  `POST .../reabrir` asks for a new link, because 1CE's opens only once.
+  `POST .../cancelar` and `POST .../desconectar` take no fields.
+- `POST /api/pitch/email/revisar` `{items, to}` returns what would go out and a
+  `revision`. It sends nothing. `status: "preparing"` means an MP3 is still being
+  made: ask again.
+- `POST /api/pitch/email/enviar` `{id, items, to, subject, message, revision,
+  repeat}` sends only what was reviewed: if something changed, `review_changed`.
+  `id` is a UUID made by the page: the same one never sends twice. The same track
+  to the same address within 30 days is `already_sent` unless `repeat` is true.
+- `GET .../envio?id=` and `GET .../envios` show each address as `queued`,
+  `sending`, `sent`, `failed` or `unknown`. `unknown` means the connection fell
+  after the message left, so it may have arrived.
+- `POST .../repetir` `{id, emails, confirm}` tries failed addresses again. An
+  `unknown` one needs `confirm: true`.
+- Errors are `{erro, codigo}`. For `email_*`, `gmail_*`, `review_changed` and
+  `already_sent` the text is 1CE's own, because it names the address or the limit.
+
 ## Meta API later
 
 Sending through the official Instagram Messaging API can be added without
@@ -152,4 +183,5 @@ automation are out of scope.
 
 `python -I tests/studio_pitch_test.py` runs the Studio on port 8899 with a
 temporary data folder and a fake 1CE on 127.0.0.1. No real links, DMs or keys
-are used.
+are used. `python -I tests/studio_pitch_email_test.py` does the same for the
+e-mail routes on port 8898, and sends no e-mail.

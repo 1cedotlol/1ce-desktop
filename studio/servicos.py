@@ -1,5 +1,5 @@
 # Conversa com o Samply e com a 1CE usando a chave que o próprio usuário conectou em Ajustes.
-import hashlib, json, os, threading, time
+import hashlib, json, os, re, threading, time
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
@@ -55,6 +55,8 @@ CODIGOS = {
     "instagram_unavailable": ("Instagram is not answering right now. Try again in a minute.", 503),
     "song_publish_unavailable": ("This item is published or in a sale, so it cannot become a song with vocals.", 409),
 }
+# e-mail do Pitch (T205): o texto da 1CE já vem pronto para a tela e diz qual endereço, beat ou limite
+TEXTO_DA_1CE = re.compile(r"(?:email|gmail)_[a-z_]{1,60}|review_changed|already_sent")
 TIPO_1CE = {"song": "a song with vocals", "beat": "a beat"}
 
 
@@ -78,6 +80,8 @@ def _erro_http(e, servico):
     if codigo in CODIGOS:
         msg, code = CODIGOS[codigo]
         return ErroServico(msg, code, codigo, e.code, j)
+    if codigo and TEXTO_DA_1CE.fullmatch(codigo) and isinstance(j.get("error"), str):
+        return ErroServico(j["error"][:300], e.code, codigo, e.code, j)
     if e.code in (401, 403):
         return ErroServico(f"{servico} rejected the key. Check it in Settings.", 401, codigo, e.code)
     if e.code == 404:

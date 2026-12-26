@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # roda com python -I, que não põe a pasta do script no caminho
 
 import biblioteca as bib
-import acervo, contas, gdrive, gdrive_conta, ig_conta, migracao, musica, nomes, pitch, sessao, stems
+import acervo, contas, gdrive, gdrive_conta, ig_conta, migracao, musica, nomes, pitch, pitch_email, sessao, stems
 import servicos as sv
 
 PORT = int(os.environ.get("STUDIO_PORT", "8795"))  # 8787 continua sendo a prévia do James
@@ -26,7 +26,8 @@ MIDIA_RE = re.compile(r"^/midia/([0-9a-f]{16}\.[a-z0-9]{2,4})$")
 STEMS_RE = re.compile(r"^/api/stems/([0-9a-f]{10})/(faixas|refs|enviar|voto|a/(\d{1,3}))$")
 CONTA_RE = re.compile(r"^/api/contas/(samply|onece|drive)(/sair)?$")
 TAG_RE = re.compile(r"^@?[\w.]{2,40}$")
-PITCH_RE = re.compile(r"^/api/pitch/(contato|arquivar|modelos|link|abrir|envio|ig/(?:importar|conectar|reabrir|cancelar))$")
+PITCH_RE = re.compile(r"^/api/pitch/(contato|arquivar|modelos|link|abrir|envio|ig/(?:importar|conectar|reabrir|cancelar)"
+                      r"|email/(?:conectar|reabrir|cancelar|desconectar|revisar|enviar|repetir))$")
 
 
 def _config_publica():
@@ -95,6 +96,7 @@ def _conectar(svc, body):
         sv.onece_esquecer()
         pitch.esquecer()
         ig_conta.cancelar()
+        pitch_email.cancelar()
     return _contas()
 
 
@@ -252,7 +254,8 @@ class H(BaseHTTPRequestHandler):
             # volta do login da 1CE no navegador do sistema; o código sai da barra de endereço com o redirecionamento
             ok = sessao.callback(q)
             if ok:
-                ig_conta.cancelar()  # uma janela do Instagram aberta era da conta anterior
+                ig_conta.cancelar()  # uma janela do Instagram ou do Gmail aberta era da conta anterior
+                pitch_email.cancelar()
                 pitch.importar({"agora": True})  # os contatos recentes já aparecem; conta sem Instagram só fica com o aviso
             self.send_response(303)
             self.send_header("Location", "/entrou?r=" + ("ok" if ok else "erro"))
@@ -336,6 +339,15 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, pitch.ig_conversas(q.get("after", "")), extra={"Cache-Control": "no-store"})
         if path == "/api/pitch/ig/conversa":
             return self.send(200, pitch.ig_conversa(q.get("id", "")), extra={"Cache-Control": "no-store"})
+        # beats por e-mail, do Gmail do usuário: quem envia é a 1CE, e nada fica guardado neste PC
+        if path == "/api/pitch/email":
+            return self.send(200, pitch_email.estado(), extra={"Cache-Control": "no-store"})
+        if path == "/api/pitch/email/fluxo":
+            return self.send(200, pitch_email.fluxo(), extra={"Cache-Control": "no-store"})
+        if path == "/api/pitch/email/envio":
+            return self.send(200, pitch_email.envio(q.get("id", "")), extra={"Cache-Control": "no-store"})
+        if path == "/api/pitch/email/envios":
+            return self.send(200, pitch_email.envios(), extra={"Cache-Control": "no-store"})
         m = STEMS_RE.match(path)
         if m:
             bid, acao = m.group(1), m.group(2)
@@ -388,6 +400,7 @@ class H(BaseHTTPRequestHandler):
                     sv.onece_esquecer()
                     pitch.esquecer()
                     ig_conta.cancelar()
+                    pitch_email.cancelar()
                     gdrive_conta.esquecer_cache()
                 return self.send(200, _contas())
             return self.send(200, _conectar(svc, body))
@@ -448,11 +461,16 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, migracao.parar())
         m = PITCH_RE.match(path)
         if m:
-            # Pitch: contatos de DM e links da 1CE (pitch.py); o app não manda nada no Instagram sozinho
+            # Pitch: contatos de DM e links da 1CE (pitch.py); o app não manda nada no Instagram sozinho.
+            # Por e-mail (pitch_email.py), só sai o que a pessoa revisou e mandou enviar
             fn = {"contato": pitch.salvar_contato, "arquivar": pitch.arquivar, "modelos": pitch.modelos,
                   "link": pitch.criar_link, "abrir": pitch.abrir, "envio": pitch.marcar,
                   "ig/importar": pitch.importar, "ig/conectar": lambda b: ig_conta.conectar(PORT),
-                  "ig/reabrir": lambda b: ig_conta.reabrir(PORT), "ig/cancelar": lambda b: ig_conta.cancelar()}[m.group(1)]
+                  "ig/reabrir": lambda b: ig_conta.reabrir(PORT), "ig/cancelar": lambda b: ig_conta.cancelar(),
+                  "email/conectar": pitch_email.conectar, "email/reabrir": lambda b: pitch_email.reabrir(),
+                  "email/cancelar": lambda b: pitch_email.cancelar(), "email/desconectar": lambda b: pitch_email.desconectar(),
+                  "email/revisar": pitch_email.revisar, "email/enviar": pitch_email.enviar,
+                  "email/repetir": pitch_email.repetir}[m.group(1)]
             return self.send(200, fn(body))
         m = STEMS_RE.match(path)
         if m and m.group(2) == "voto":
