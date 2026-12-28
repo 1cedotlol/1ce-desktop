@@ -326,6 +326,8 @@ fn render_audio_to(
 }
 
 const STARTUP_NO_AUDIO: &str = "FL_STARTUP_NO_AUDIO: ";
+/// How the render ended, in the private folder of the attempt.
+const PROCESS_RESULT: &str = "process-result.json";
 fn retry_startup<T>(
     cancel: &AtomicBool,
     delay: Duration,
@@ -458,14 +460,14 @@ fn render_audio_once(
         &|| audio_written(&renderer_output, &export_prefix),
     );
     let restored = prefs.finish();
-    let diagnostic = serde_json::json!({"mode":if config.compatibility_mode{"compatibility"}else{"isolated"},"elapsedMs":started.elapsed().as_millis(),"processResult":process,"settingsRestored":restored.is_ok(),"settingsError":restored.as_ref().err()});
+    let diagnostic = serde_json::json!({"mode":if config.compatibility_mode{"compatibility"}else{"isolated"},"elapsedMs":started.elapsed().as_millis(),"processResult":process.as_ref().map(|ended| ended.code),"incomplete":process.as_ref().is_ok_and(|ended| ended.incomplete),"settingsRestored":restored.is_ok(),"settingsError":restored.as_ref().err()});
     fs::write(
-        attempt.join("process-result.json"),
+        attempt.join(PROCESS_RESULT),
         serde_json::to_vec_pretty(&diagnostic).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
     restored.map_err(|e|format!("FL Studio render preference restoration needs attention: {e}. Recovery record retained in app data"))?;
-    let code = process?;
+    let code = process?.code;
     if code != 0 {
         return Err(format!(
             "FL Studio exited with code {code}; retained {}",

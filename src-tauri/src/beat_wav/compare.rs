@@ -20,8 +20,11 @@ const SHIFT: usize = RATE / 2;
 /// Sounds this much below the loudest moment of the band count as silence.
 const FLOOR: f32 = 1e-5;
 const SAME: f64 = 0.9;
-/// Seconds that the end may differ.
+/// Seconds that the end of the music may differ.
 const LENGTH: f64 = 3.;
+/// Decibels below the loudest moment where only the echo of the last sound is left. FL Studio
+/// writes all of it, and the file on 1CE can be cut before.
+const ECHO: f32 = -30.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,7 +56,7 @@ pub(super) fn check(made: &Path, online: &Path, stop: &AtomicBool) -> Result<Che
     let similarity = similarity(&made, &online);
     let (seconds, online_seconds) = (seconds(&made), seconds(&online));
     Ok(Check {
-        same: similarity >= SAME && (seconds - online_seconds).abs() <= LENGTH,
+        same: similarity >= SAME && (end(&made) - end(&online)).abs() <= LENGTH,
         similarity: (similarity * 1000.).round() / 1000.,
         seconds,
         online_seconds,
@@ -248,6 +251,12 @@ fn similarity(a: &Loudness, b: &Loudness) -> f64 {
         .flat_map(|shift| [shifted(shift, a, b), shifted(shift, b, a)])
         .fold(0., f64::max)
 }
+/// Where the music ends, in seconds.
+fn end(loudness: &Loudness) -> f64 {
+    let sounds = loudness.iter().filter(|band| !flat(band));
+    let last = sounds.filter_map(|band| band.iter().rposition(|value| *value > ECHO));
+    last.max().unwrap_or(0) as f64 / RATE as f64
+}
 fn flat(values: &[f32]) -> bool {
     values.windows(2).all(|pair| pair[0] == pair[1])
 }
@@ -369,6 +378,11 @@ pub(super) mod tests {
         let long = [drums(1), drums(1)].concat();
         let check = compare(&song(1), &wave(&long)).unwrap();
         assert!(!check.same && check.online_seconds == 12., "{check:?}");
+        // the echo of the last sound is not a part of the music
+        let echo = drums(1).into_iter().map(|sample| sample * 0.01);
+        let echo: Vec<_> = drums(1).into_iter().chain(echo).collect();
+        let check = compare(&wave(&echo), &song(1)).unwrap();
+        assert!(check.same && check.seconds == 12., "{check:?}");
         let silence = wave(&vec![0.; HZ * 6]);
         assert!(!compare(&song(1), &silence).unwrap().same);
     }

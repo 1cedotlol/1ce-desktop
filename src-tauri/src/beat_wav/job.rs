@@ -100,6 +100,8 @@ pub(super) struct Job {
     pub(super) attempts: u32,
     /// The WAV first. Empty until the render is done.
     pub(super) parts: Vec<Part>,
+    /// FL Studio could not find a plugin or a sample of the project.
+    pub(super) incomplete: bool,
     pub(super) audio: Option<Audio>,
     pub(super) check: Option<Check>,
     /// The WAV is this beat: the comparison or the person said so.
@@ -133,6 +135,7 @@ impl Job {
             retry_at: None,
             attempts: 0,
             parts: Vec::new(),
+            incomplete: false,
             audio: None,
             check: None,
             passed: false,
@@ -189,13 +192,22 @@ impl Job {
         self.code = Some(code.into());
     }
     pub(super) fn review(&mut self) {
-        let why = if self.check.is_some() {
-            "It does not sound like the beat on 1CE. Nothing was uploaded."
-        } else {
-            "The app could not compare it with the beat on 1CE. Nothing was uploaded."
+        let (code, why) = match self.check {
+            _ if self.incomplete => (
+                "project_incomplete",
+                "FL Studio could not find a plugin or a sample of this project, so the WAV can miss a sound. Nothing was uploaded.",
+            ),
+            Some(_) => (
+                "different_audio",
+                "It does not sound like the beat on 1CE. Nothing was uploaded.",
+            ),
+            None => (
+                "different_audio",
+                "The app could not compare it with the beat on 1CE. Nothing was uploaded.",
+            ),
         };
         self.enter(State::Review, why);
-        self.code = Some("different_audio".into());
+        self.code = Some(code.into());
     }
     pub(super) fn cancelled(&mut self) {
         let added = self.settled.values().any(|added| *added);

@@ -230,6 +230,8 @@ struct Fl {
     song: Vec<u8>,
     tracks: Vec<&'static str>,
     error: Option<&'static str>,
+    /// A plugin of the project is not on this PC.
+    incomplete: bool,
     /// The render goes on until somebody stops it.
     endless: bool,
     renders: Vec<bool>,
@@ -310,6 +312,8 @@ impl Outside for Desk {
         } else {
             fs::write(attempt.join("master.wav"), &fl.song).unwrap();
         }
+        let result = json!({"incomplete": fl.incomplete}).to_string();
+        fs::write(attempt.join("process-result.json"), result).unwrap();
         Ok(attempt)
     }
     fn audio(&self, attempt: &Path) -> Result<Vec<AttemptAudio>, String> {
@@ -317,6 +321,7 @@ impl Outside for Desk {
             return finalize::attempt_audio(attempt);
         }
         let files = fs::read_dir(attempt).unwrap().flatten();
+        let files = files.filter(|file| file.path().extension().unwrap() == "wav");
         let read = files.map(|file| {
             let bytes = fs::read(file.path()).unwrap();
             AttemptAudio {
@@ -371,6 +376,7 @@ fn world() -> World {
             song: mix(1),
             tracks: vec!["Kick", "808", "Current"],
             error: None,
+            incomplete: false,
             endless: false,
             renders: Vec::new(),
             busy: false,
@@ -515,6 +521,27 @@ fn another_song_never_goes_up_by_itself() {
     world.desk.fl().song = mix(1);
     assert_eq!(world.make(&id).state, State::Uploading);
     assert_eq!(world.desk.fl().renders, [true, true]);
+    assert_eq!(world.add(&id).state, State::Done);
+}
+
+#[test]
+fn a_project_without_one_of_its_plugins_waits_for_a_person() {
+    let world = world();
+    world.desk.fl().incomplete = true;
+    let id = world.start(true);
+    let review = world.make(&id).view();
+    assert_eq!(review["state"], "review", "{review}");
+    assert_eq!(review["code"], "project_incomplete");
+    // it sounds almost the same, and that is not enough
+    assert_eq!(review["check"]["same"], true);
+    assert_eq!(world.add(&id).state, State::Review);
+    assert_eq!(world.count("POST"), 0);
+
+    // the plugin is installed: the same project again
+    world.desk.fl().incomplete = false;
+    let again = |job: &mut Job| job.retry(Some(job.project.clone()));
+    world.shared.change(&id, again).unwrap();
+    assert_eq!(world.make(&id).state, State::Uploading);
     assert_eq!(world.add(&id).state, State::Done);
 }
 

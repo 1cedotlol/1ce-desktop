@@ -245,8 +245,10 @@ impl Making<'_> {
                 }
             }
         }
+        let incomplete = private::incomplete(attempt);
         self.note(|job| {
             job.parts = parts;
+            job.incomplete = incomplete;
             if let Some(left) = left {
                 job.leave(Want::Stems, &left);
             }
@@ -268,9 +270,9 @@ impl Making<'_> {
                 return Err(Fail::coded("export_failed", broken));
             }
         };
-        self.note(|job| job.check = check)?;
+        let job = self.note(|job| job.check = check)?;
         Ok(match check {
-            Some(check) if check.same => Next::Upload,
+            Some(check) if check.same && !job.incomplete => Next::Upload,
             _ => Next::Review,
         })
     }

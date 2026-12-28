@@ -22,11 +22,11 @@ use windows_sys::Win32::{
             JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         },
         StationsAndDesktops::{
-            CloseDesktop, CreateDesktopW, DESKTOP_CREATEWINDOW, DESKTOP_READOBJECTS,
-            DESKTOP_WRITEOBJECTS, HDESK,
+            CloseDesktop, CreateDesktopW, GetThreadDesktop, SetThreadDesktop, DESKTOP_CREATEWINDOW,
+            DESKTOP_READOBJECTS, DESKTOP_WRITEOBJECTS, HDESK,
         },
         Threading::{
-            CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
+            CreateProcessW, DeleteProcThreadAttributeList, GetCurrentThreadId, GetExitCodeProcess,
             InitializeProcThreadAttributeList, UpdateProcThreadAttribute, WaitForSingleObject,
             CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, PROCESS_INFORMATION,
             PROC_THREAD_ATTRIBUTE_JOB_LIST, STARTUPINFOEXW,
@@ -57,6 +57,23 @@ impl Drop for Desktop {
             unsafe {
                 CloseDesktop(self.0);
             }
+        }
+    }
+}
+/// Puts this thread on the private desktop: windows answer only to threads of their own desktop.
+struct OnDesktop(HDESK);
+impl OnDesktop {
+    fn enter(desktop: &Desktop) -> Option<Self> {
+        unsafe {
+            let before = GetThreadDesktop(GetCurrentThreadId());
+            (!before.is_null() && SetThreadDesktop(desktop.0) != 0).then_some(Self(before))
+        }
+    }
+}
+impl Drop for OnDesktop {
+    fn drop(&mut self) {
+        unsafe {
+            SetThreadDesktop(self.0);
         }
     }
 }
@@ -117,6 +134,15 @@ pub(super) fn run(
     run_with_mode(executable, args, directory, cancel, timeout, false, &|| {
         false
     })
+    .map(|ended| ended.code)
+}
+
+/// How FL Studio ended.
+#[derive(Debug)]
+pub(super) struct Ended {
+    pub(super) code: u32,
+    /// It could not find a plugin or a sample of the project, and rendered without it.
+    pub(super) incomplete: bool,
 }
 
 /// `rendered` tells whether the audio of this job is completely written. Only
@@ -129,7 +155,7 @@ pub(super) fn run_with_mode(
     timeout: Duration,
     compatibility: bool,
     rendered: &dyn Fn() -> bool,
-) -> Result<u32, String> {
+) -> Result<Ended, String> {
     if cancel.load(Ordering::Acquire) {
         return Err("Cancelled before starting".into());
     }
@@ -245,9 +271,15 @@ pub(super) fn run_with_mode(
         let process = Handle(info.hProcess);
         let thread = Handle(info.hThread);
         let started = Instant::now();
-        let mut hider = diagnostic_current_desktop.then(|| JobWindowHider::new(job.0));
+        let on_desktop = if diagnostic_current_desktop {
+            None
+        } else {
+            OnDesktop::enter(&desktop)
+        };
+        let mut windows = (diagnostic_current_desktop || on_desktop.is_some())
+            .then(|| JobWindows::new(job.0, diagnostic_current_desktop));
         // A short poll keeps a compatibility-mode window from staying on screen.
-        let poll_ms = if hider.is_some() { 15 } else { 100 };
+        let poll_ms = if diagnostic_current_desktop { 15 } else { 100 };
         let result = loop {
             if cancel.load(Ordering::Acquire) {
                 break Err("Export cancelled; partial output retained for inspection".into());
@@ -257,9 +289,12 @@ pub(super) fn run_with_mode(
                     "Export timed out. A plugin may need attention; partial output retained".into(),
                 );
             }
-            if let Some(hider) = hider.as_mut() {
-                hider.hide_visible();
-                hider.answer_save_prompt(rendered);
+            if let Some(windows) = windows.as_mut() {
+                windows.look();
+                windows.answer_save_prompt(rendered);
+                if windows.nobody_can_answer() {
+                    break Err(NOBODY_CAN_ANSWER.into());
+                }
             }
             match WaitForSingleObject(process.0, poll_ms) {
                 WAIT_OBJECT_0 => {
@@ -267,7 +302,8 @@ pub(super) fn run_with_mode(
                     if GetExitCodeProcess(process.0, &mut code) == 0 {
                         break Err(error("Read renderer exit code"));
                     }
-                    break Ok(code);
+                    let incomplete = windows.as_ref().is_some_and(|windows| windows.incomplete);
+                    break Ok(Ended { code, incomplete });
                 }
                 WAIT_TIMEOUT => {}
                 _ => break Err(error("Wait for renderer")),
@@ -285,6 +321,7 @@ pub(super) fn run_with_mode(
         drop(thread);
         drop(process);
         drop(job);
+        drop(on_desktop);
         drop(desktop);
         stopped?;
         result
@@ -317,6 +354,10 @@ const REVEAL_AFTER: Duration = if cfg!(test) {
 } else {
     Duration::from_secs(20)
 };
+/// On the private desktop nobody sees a dialog that waits for an answer. After this long the
+/// render stops and says so, instead of waiting for the export timeout.
+const GIVE_UP_AFTER: Duration = Duration::from_secs(if cfg!(test) { 4 } else { 120 });
+const NOBODY_CAN_ANSWER: &str = "FL Studio has a question about this project, and a hidden export cannot answer it. Turn on Render compatibility mode in Settings to see the question, and try again";
 /// An async request is applied when the owner thread next pumps messages.
 const REQUEST_AGAIN_AFTER: Duration = Duration::from_millis(250);
 
@@ -327,22 +368,29 @@ struct TrackedWindow {
     revealed: bool,
 }
 
-/// Hides top-level windows that belong to processes in one owned render job.
+/// Looks after the top-level windows of the processes in one owned render job.
 /// A user's own FL Studio is never in that job, so its windows are never touched.
-struct JobWindowHider {
+struct JobWindows {
     job: HANDLE,
+    /// The windows are on the desktop of the user and must not be seen.
+    hide: bool,
+    /// FL Studio showed its "Problems loading the project" notice.
+    incomplete: bool,
     windows: HashMap<usize, TrackedWindow>,
 }
 
-impl JobWindowHider {
-    fn new(job: HANDLE) -> Self {
+impl JobWindows {
+    fn new(job: HANDLE, hide: bool) -> Self {
         Self {
             job,
+            hide,
+            incomplete: false,
             windows: HashMap::new(),
         }
     }
 
-    fn hide_visible(&mut self) {
+    /// Closes the notices of FL Studio, and hides every window that the user could see.
+    fn look(&mut self) {
         let ids = job_process_ids(self.job);
         if ids.is_empty() {
             return;
@@ -370,12 +418,28 @@ impl JobWindowHider {
             // cancel and timeout checks of the wait loop.
             unsafe {
                 if CLOSE_CLASSES.contains(&class_name(window).as_str()) {
+                    self.incomplete = true;
                     PostMessageW(window, WM_CLOSE, 0, 0);
                 }
-                ShowWindowAsync(window, SW_HIDE);
+                if self.hide {
+                    ShowWindowAsync(window, SW_HIDE);
+                }
             }
         }
-        self.reveal_blocking_dialogs(&ids, now);
+        if self.hide {
+            self.reveal_blocking_dialogs(&ids, now);
+        }
+    }
+
+    /// A dialog on the private desktop has waited too long for an answer.
+    fn nobody_can_answer(&self) -> bool {
+        !self.hide
+            && self.windows.iter().any(|(&key, tracked)| {
+                let window = key as HWND;
+                tracked.first_seen.elapsed() >= GIVE_UP_AFTER
+                    && unsafe { IsWindowVisible(window) } != 0
+                    && waits_for_answer(window)
+            })
     }
 
     /// Answers "No" to "Save changes?" once the audio is written. The render
@@ -420,8 +484,7 @@ impl JobWindowHider {
             if !ids.contains(&owner_process) || unsafe { IsWindowVisible(window) } != 0 {
                 continue;
             }
-            let class = class_name(window);
-            if BACKGROUND_CLASSES.contains(&class.as_str()) || !blocks_owner(window, &class) {
+            if !waits_for_answer(window) {
                 continue;
             }
             unsafe { ShowWindowAsync(window, SW_SHOWNA) };
@@ -433,7 +496,11 @@ impl JobWindowHider {
 /// A modal dialog disables its owner. A standard Windows dialog (#32770), such
 /// as a plugin's message box, can also block without an owner, and FL Studio
 /// does not disable a main window that is already hidden for its own message.
-fn blocks_owner(window: HWND, class: &str) -> bool {
+fn waits_for_answer(window: HWND) -> bool {
+    let class = class_name(window);
+    if BACKGROUND_CLASSES.contains(&class.as_str()) {
+        return false;
+    }
     if class == "#32770" || class == MESSAGE_CLASS {
         return true;
     }
@@ -744,19 +811,62 @@ exit $script:code
     fn save_question_is_answered_with_no_only_after_the_audio_is_written() {
         // Exit 0: "No" was clicked, and only after `rendered.flag` existed.
         // Exit 7: clicked too early. Exit 8: another button. Exit 4: never.
-        assert_eq!(run_message_box(3).unwrap(), 0);
+        for compatibility in [true, false] {
+            assert_eq!(run_message_box(3, compatibility).unwrap().code, 0);
+        }
+    }
+    #[test]
+    fn a_load_problem_is_closed_and_reported() {
+        // Exit 0: the notice got WM_CLOSE, as from its X button.
+        let script = r#"Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class OneceNotice {
+  delegate IntPtr Proc(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct WNDCLASS { public uint style; public Proc proc; public int a, b; public IntPtr instance, icon, cursor, brush; public string menu, name; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern ushort RegisterClassW(ref WNDCLASS c);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowExW(uint ex, string c, string t, uint s, int x, int y, int w, int h, IntPtr p, IntPtr m, IntPtr i, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr DefWindowProcW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  static Proc keep = Handle;
+  public static bool Closed;
+  static IntPtr Handle(IntPtr h, uint m, IntPtr w, IntPtr l) {
+    if (m == 0x10) Closed = true;
+    return DefWindowProcW(h, m, w, l);
+  }
+  public static void Show(IntPtr owner) {
+    WNDCLASS c = new WNDCLASS(); c.proc = keep; c.name = "TMissingPluginsForm"; RegisterClassW(ref c);
+    CreateWindowExW(0x80, "TMissingPluginsForm", "Problems", 0x90000000, -4000, -4000, 400, 100, owner, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+  }
+}
+'@
+[OneceNotice]::Show($main.Handle)
+$started = [DateTime]::UtcNow
+while (([DateTime]::UtcNow - $started).TotalSeconds -lt 20) {
+  [System.Windows.Forms.Application]::DoEvents()
+  if ([OneceNotice]::Closed) { exit 0 }
+  Start-Sleep -Milliseconds 20
+}
+exit 4
+"#;
+        for compatibility in [true, false] {
+            let ended = run_window_script(script, compatibility).unwrap();
+            assert_eq!(ended.code, 0);
+            assert!(ended.incomplete);
+        }
     }
     #[test]
     fn other_fl_studio_messages_are_never_answered_and_are_shown_again() {
         // Its owner is not disabled, as in FL Studio when it is hidden.
         // Exit 9: shown again after the reveal delay, without any click.
-        assert_eq!(run_message_box(2).unwrap(), 9);
+        assert_eq!(run_message_box(2, true).unwrap().code, 9);
+        // On the private desktop nobody can answer: the render stops and says why.
+        assert_eq!(run_message_box(2, false).unwrap_err(), NOBODY_CAN_ANSWER);
     }
     /// An off-screen window with the class names of FL Studio's message box.
     /// It creates `rendered.flag` after 1.5 s; the render counts as written
     /// from then on.
-    fn run_message_box(buttons: u32) -> Result<u32, String> {
-        run_compatibility_script(
+    fn run_message_box(buttons: u32, compatibility: bool) -> Result<Ended, String> {
+        run_window_script(
             &r#"Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
 public static class OneceMessageBox {
@@ -804,14 +914,18 @@ while (([DateTime]::UtcNow - $started).TotalSeconds -lt 20) {
 exit 4
 "#
             .replace("BUTTONS", &buttons.to_string()),
+            compatibility,
         )
     }
-    /// Runs a fixed PowerShell test script in an owned job in compatibility
-    /// mode. The script gets `$u` (IsWindowVisible, ShowWindow), a
+    fn run_compatibility_script(body: &str) -> Result<u32, String> {
+        run_window_script(body, true).map(|ended| ended.code)
+    }
+    /// Runs a fixed PowerShell test script in an owned job, in compatibility
+    /// mode or on the private desktop. The script gets `$u` (IsWindowVisible, ShowWindow), a
     /// `New-OffscreenForm` helper and `$main`, an off-screen form already
     /// shown once. The first show takes the hidden start hint, like a
     /// well-behaved app; FL Studio ignores it, so scripts show `$main` again.
-    fn run_compatibility_script(body: &str) -> Result<u32, String> {
+    fn run_window_script(body: &str, compatibility: bool) -> Result<Ended, String> {
         let root =
             std::env::temp_dir().join(format!("onece-window-hide-{}", super::super::attempt_id()));
         std::fs::create_dir(&root).unwrap();
@@ -849,7 +963,7 @@ $main.Show()
             &root,
             &AtomicBool::new(false),
             Duration::from_secs(40),
-            true,
+            compatibility,
             &|| root.join("rendered.flag").exists(),
         );
         let started = Instant::now();

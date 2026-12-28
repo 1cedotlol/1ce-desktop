@@ -75,6 +75,13 @@ pub(crate) fn ready(config: &ExportConfig) -> Result<ExportConfig, String> {
     Ok(config)
 }
 
+/// FL Studio rendered without a plugin or a sample of the project that is not on this PC.
+pub(crate) fn incomplete(attempt: &Path) -> bool {
+    let result = fs::read(attempt.join(PROCESS_RESULT)).unwrap_or_default();
+    serde_json::from_slice::<serde_json::Value>(&result)
+        .is_ok_and(|result| result["incomplete"] == true)
+}
+
 /// The SHA-256 of a regular file.
 pub(crate) fn checksum(path: &Path) -> Result<String, String> {
     integrity::fingerprint(path, &AtomicBool::new(false)).map(|print| print.sha256)
