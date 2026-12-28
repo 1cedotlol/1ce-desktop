@@ -2,6 +2,7 @@
 //! FLP format: FLhd header followed by FLdt events; event 156 = BPM * 1000.
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::ops::Range;
 use std::path::Path;
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -54,10 +55,10 @@ fn leb128<R: Read>(reader: &mut R, end: u64, pos: &mut u64) -> io::Result<u64> {
 }
 
 /// Reads every event of an FLP and stops at the first broken one. The visitor
-/// gets the event ID and the position of its value.
+/// gets the event ID and where its value starts and ends.
 fn each_event<R: Read + Seek>(
     reader: &mut R,
-    mut visit: impl FnMut(&mut R, u8, u64) -> io::Result<()>,
+    mut visit: impl FnMut(&mut R, u8, Range<u64>) -> io::Result<()>,
 ) -> io::Result<()> {
     let file_size = reader.seek(SeekFrom::End(0))?;
     reader.seek(SeekFrom::Start(0))?;
@@ -102,7 +103,7 @@ fn each_event<R: Read + Seek>(
         if next > end {
             return Err(invalid("FLP event extends beyond FLdt"));
         }
-        visit(reader, id[0], pos)?;
+        visit(reader, id[0], pos..next)?;
         // Absolute seek after each event prevents accidental desynchronization.
         reader.seek(SeekFrom::Start(next))?;
         pos = next;
@@ -177,12 +178,12 @@ pub fn turn_off_show_info(copy: &Path) -> io::Result<bool> {
     let mut on = Vec::new();
     each_event(
         &mut io::Cursor::new(std::fs::read(copy)?),
-        |reader, id, position| {
+        |reader, id, value_at| {
             if id == SHOW_INFO {
                 let mut value = [0u8; 1];
                 reader.read_exact(&mut value)?;
                 if value[0] != 0 {
-                    on.push(position);
+                    on.push(value_at.start);
                 }
             }
             Ok(())
@@ -198,6 +199,70 @@ pub fn turn_off_show_info(copy: &Path) -> io::Result<bool> {
     }
     file.sync_all()?;
     Ok(true)
+}
+
+/// Event 202: the data folder of the project, where FL Studio keeps its recordings.
+const DATA_FOLDER: u8 = 202;
+
+/// Points the private copy that FL Studio renders to `folder` when the data folder in the project
+/// does not exist anymore, as after a move of the project. FL Studio asks what to do before it
+/// renders such a project, and nobody can answer in a hidden render. `folder` is the folder of the
+/// copy, which has the recordings that moved with the project. Returns false, with the file
+/// untouched, when the project has no data folder or the folder is still there.
+pub fn repair_data_folder(copy: &Path, folder: &str) -> io::Result<bool> {
+    let mut bytes = std::fs::read(copy)?;
+    let mut found = None;
+    each_event(&mut io::Cursor::new(&bytes), |_, id, value| {
+        if id == DATA_FOLDER {
+            found = Some(value.start as usize..value.end as usize);
+        }
+        Ok(())
+    })?;
+    let Some(value) = found else {
+        return Ok(false);
+    };
+    let units = |bytes: &[u8]| -> Vec<u16> {
+        let pairs = bytes.chunks_exact(2);
+        pairs.map(|b| u16::from_le_bytes([b[0], b[1]])).collect()
+    };
+    let stored = String::from_utf16(&units(&bytes[value.clone()]))
+        .map_err(|_| invalid("Unknown text in the FLP data folder"))?;
+    let stored = Path::new(stored.trim_end_matches('\0'));
+    if !stored.is_absolute() || stored.is_dir() {
+        return Ok(false);
+    }
+    let event = value.start - 1 - length_bytes(value.len()).len();
+    if bytes[event] != DATA_FOLDER {
+        return Err(invalid("Unknown length of the FLP data folder"));
+    }
+    let text = format!("{}\\\0", folder.trim_end_matches('\\'));
+    let text: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let mut changed = vec![DATA_FOLDER];
+    changed.extend(length_bytes(text.len()));
+    changed.extend(text);
+
+    let size_at = 8 + u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize + 4;
+    let size = &mut bytes[size_at..size_at + 4];
+    let events = u32::from_le_bytes([size[0], size[1], size[2], size[3]]) as usize;
+    let events = u32::try_from(events - (value.end - event) + changed.len())
+        .map_err(|_| invalid("FLdt size overflow"))?;
+    size.copy_from_slice(&events.to_le_bytes());
+    bytes.splice(event..value.end, changed);
+    let mut file = File::create(copy)?;
+    file.write_all(&bytes)?;
+    file.sync_all()?;
+    Ok(true)
+}
+
+/// The length of a text event, seven bits in each byte, lowest first.
+fn length_bytes(mut length: usize) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    while length > 0x7f {
+        bytes.push((length & 0x7f) as u8 | 0x80);
+        length >>= 7;
+    }
+    bytes.push(length as u8);
+    bytes
 }
 
 #[cfg(test)]
@@ -237,6 +302,45 @@ mod tests {
         assert!(turn_off_show_info(&path).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), broken);
         std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn a_project_that_moved_gets_the_folder_of_its_copy() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("beat.flp");
+        let folder = home.path().to_str().unwrap();
+        let text = |text: &str| -> Vec<u8> {
+            let text = format!("{text}\0");
+            let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            let mut event = vec![DATA_FOLDER];
+            event.extend(length_bytes(bytes.len()));
+            event.extend(bytes);
+            event
+        };
+        let project = |data_folder: &[u8]| {
+            let mut events = vec![9, 1, 199, 3, 50, 52, 0];
+            events.extend(data_folder);
+            events.extend(modern(140_000));
+            let mut bytes = flp(&events);
+            bytes.extend(b"after the events");
+            bytes
+        };
+        let gone = home.path().join("gone");
+        let long = gone.join("a long name ".repeat(12));
+        for gone in [&gone, &long] {
+            let gone = text(&format!("{}\\", gone.display()));
+            std::fs::write(&path, project(&gone)).unwrap();
+            assert!(repair_data_folder(&path, folder).unwrap());
+            let expected = project(&text(&format!("{folder}\\")));
+            assert!(std::fs::read(&path).unwrap() == expected);
+            assert!(!repair_data_folder(&path, folder).unwrap());
+            assert_eq!(read_flp_tempo(&path).unwrap().bpm, 140.0);
+        }
+        // No data folder, an empty one, and one that FL Studio finds itself.
+        for kept in [vec![], text(""), text("%FLStudioUserData%\\Projects\\")] {
+            std::fs::write(&path, project(&kept)).unwrap();
+            assert!(!repair_data_folder(&path, folder).unwrap());
+            assert!(std::fs::read(&path).unwrap() == project(&kept));
+        }
     }
     #[test]
     fn reads_three_140_bpm_event_156_fixtures() {

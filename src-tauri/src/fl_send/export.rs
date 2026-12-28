@@ -5,7 +5,7 @@ use super::{
 };
 use std::{sync::atomic::Ordering, time::Duration};
 
-const WAV_LIMIT: u64 = 150 * 1024 * 1024;
+pub(crate) const WAV_LIMIT: u64 = 150 * 1024 * 1024;
 
 enum Halt {
     /// Another export runs: this job waits for its turn.
@@ -77,7 +77,7 @@ pub(super) fn one(shared: &Shared, outside: &dyn Outside, id: &str) -> bool {
 }
 
 /// The cause in plain words, without paths.
-pub(super) fn plain(error: &str) -> String {
+pub(crate) fn plain(error: &str) -> String {
     if error.contains("lacks checksums; re-export") || error.contains("selected now; re-export") {
         return "The exported audio or the project changed on this PC. Try again to export it again."
             .into();
@@ -280,8 +280,11 @@ fn parts(
         }
     }
     if job.stems {
-        let zip = shared.zip(&job.id).map_err(Halt::Failed)?;
-        match pack_stems(outside, attempt, &zip, &job.live.stop) {
+        let zip = shared
+            .work(&job.id, "zip")
+            .map_err(|error| Halt::Failed(error.into()))?;
+        let audio = outside.audio(attempt).map_err(Halt::Failed)?;
+        match pack_stems(audio, attempt, &zip, &job.live.stop) {
             Ok(size) => parts.push(Part {
                 kind: PartKind::Stems,
                 path: zip,
@@ -300,15 +303,13 @@ fn parts(
 }
 
 /// One ZIP with a WAV for each mixer track. The master and FL's "Current" track are not stems.
-pub(super) fn pack_stems(
-    outside: &dyn Outside,
+pub(crate) fn pack_stems(
+    audio: Vec<AttemptAudio>,
     attempt: &Path,
     zip: &Path,
     stop: &std::sync::atomic::AtomicBool,
 ) -> Result<u64, stems_zip::Failed> {
-    let mut stems: Vec<_> = outside
-        .audio(attempt)
-        .map_err(stems_zip::Failed::Other)?
+    let mut stems: Vec<_> = audio
         .into_iter()
         .filter_map(|audio| {
             let name = audio.file.strip_prefix("master_")?;

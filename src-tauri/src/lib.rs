@@ -1,10 +1,12 @@
 mod audio_queue;
 mod beat_review;
+mod beat_wav;
 mod connected_apps;
 mod desktop_upload;
 mod explorer;
 mod fl_send;
 mod flp_metadata;
+mod job_store;
 mod key;
 mod naming;
 mod production_timer;
@@ -12,8 +14,11 @@ mod rename;
 mod render;
 mod scanner;
 mod samply;
+#[cfg(test)]
+mod stand_in;
 mod studio;
 mod task_overlay;
+mod whatsapp;
 
 use serde::Serialize;
 use tauri::Manager;
@@ -78,6 +83,8 @@ pub fn run() {
         .manage(studio::StudioState::default())
         .manage(connected_apps::ConnectedApps::default())
         .manage(fl_send::FlSends::default())
+        .manage(beat_wav::BeatWavs::default())
+        .manage(whatsapp::WhatsApp::default())
         .setup(|app| {
             explorer::submit(app.handle(), std::env::args().skip(1));
             let timer = production_timer::ProductionTimerState::load(app.handle())
@@ -90,6 +97,8 @@ pub fn run() {
             studio::setup(app.handle());
             connected_apps::start(app.handle());
             fl_send::start(app.handle());
+            beat_wav::start(app.handle());
+            whatsapp::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -182,6 +191,28 @@ pub fn run() {
             fl_send::fl_send_retry,
             fl_send::fl_send_cancel,
             fl_send::fl_send_remove,
+            beat_wav::beat_wav_scan,
+            beat_wav::beat_wav_start,
+            beat_wav::beat_wav_list,
+            beat_wav::beat_wav_retry,
+            beat_wav::beat_wav_use,
+            beat_wav::beat_wav_cancel,
+            beat_wav::beat_wav_remove,
+            whatsapp::whatsapp_status,
+            whatsapp::whatsapp_connect,
+            whatsapp::whatsapp_close,
+            whatsapp::whatsapp_disconnect,
+            whatsapp::whatsapp_contacts,
+            whatsapp::whatsapp_contact_save,
+            whatsapp::whatsapp_contact_remove,
+            whatsapp::whatsapp_send_start,
+            whatsapp::whatsapp_send_list,
+            whatsapp::whatsapp_send_open,
+            whatsapp::whatsapp_send_files,
+            whatsapp::whatsapp_send_done,
+            whatsapp::whatsapp_send_retry,
+            whatsapp::whatsapp_send_cancel,
+            whatsapp::whatsapp_send_remove,
             connected_apps::connected_apps_settings,
             connected_apps::save_connected_apps_settings
         ])

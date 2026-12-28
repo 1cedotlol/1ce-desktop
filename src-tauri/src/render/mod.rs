@@ -4,6 +4,7 @@ pub mod finalize;
 mod integrity;
 pub mod jobs;
 mod pipeline;
+pub(crate) mod private;
 #[cfg(windows)]
 mod settings;
 mod source;
@@ -276,8 +277,39 @@ fn render_master(
     Ok(folder.join("master.wav"))
 }
 
+/// Where FL Studio writes the audio of an export.
+#[cfg(windows)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Output {
+    /// The `stems` folder of the project, which moves to Projects with the delivery.
+    Project,
+    /// The private folder of the attempt: the project folder is only read.
+    Private,
+}
+
 #[cfg(windows)]
 fn render_audio(
+    config: &ExportConfig,
+    project: &Path,
+    format: &str,
+    stems: bool,
+    cancel: &AtomicBool,
+    on_stage: impl Fn(&str),
+) -> Result<PathBuf, String> {
+    render_audio_to(
+        Output::Project,
+        config,
+        project,
+        format,
+        stems,
+        cancel,
+        on_stage,
+    )
+}
+
+#[cfg(windows)]
+fn render_audio_to(
+    output: Output,
     config: &ExportConfig,
     project: &Path,
     format: &str,
@@ -288,7 +320,7 @@ fn render_audio(
     retry_startup(
         cancel,
         Duration::from_secs(5),
-        || render_audio_once(config, project, format, stems, cancel, &on_stage),
+        || render_audio_once(output, config, project, format, stems, cancel, &on_stage),
         || on_stage("retrying"),
     )
 }
@@ -331,6 +363,7 @@ fn retry_startup<T>(
 
 #[cfg(windows)]
 fn render_audio_once(
+    output: Output,
     config: &ExportConfig,
     project: &Path,
     format: &str,
@@ -341,9 +374,10 @@ fn render_audio_once(
     validate_config(config)?;
     let project = regular_path(project, false)?;
     crate::flp_metadata::read_flp_tempo(&project).map_err(|e| e.to_string())?;
-    let layout = output_layout(config)?;
     let source = project.parent().ok_or("Project has no parent")?;
-    validate_source_destinations(&layout, source)?;
+    if output == Output::Project {
+        validate_source_destinations(&output_layout(config)?, source)?;
+    }
     // Keep the source read-only to other processes for the duration of the job.
     use std::os::windows::fs::OpenOptionsExt;
     let _source_lock = fs::OpenOptions::new()
@@ -356,6 +390,10 @@ fn render_audio_once(
     }
     let attempt = exports_private_root()?.join(format!("1ce-attempt-{}", attempt_id()));
     fs::create_dir(&attempt).map_err(|e| e.to_string())?;
+    let scratch = (output == Output::Private).then(|| private::Scratch(&attempt));
+    if scratch.is_some() {
+        fs::write(attempt.join(private::MARK), b"").map_err(|e| e.to_string())?;
+    }
     let manifest = attempt.join("attempt.json");
     let record = serde_json::json!({"project":project,"state":"rendering","uploadReady":false});
     let mut file = fs::OpenOptions::new()
@@ -371,7 +409,10 @@ fn render_audio_once(
     let formats = if format == "wav" { "wav" } else { "wav,mp3" };
     on_stage("preparing_source");
     let renderer_project = source::working_copy(&project, &attempt, cancel)?;
-    let renderer_output = source.join("stems");
+    let renderer_output = match output {
+        Output::Project => source.join("stems"),
+        Output::Private => attempt.join("render-output"),
+    };
     let created = !renderer_output.exists();
     if created {
         fs::create_dir(&renderer_output).map_err(|e| e.to_string())?;
@@ -522,6 +563,7 @@ fn render_audio_once(
     // manifest as unfinished until codec/stems/key/finalization are implemented.
     unfinished.finished = true;
     drop(unfinished);
+    drop(scratch);
     Ok(attempt)
 }
 

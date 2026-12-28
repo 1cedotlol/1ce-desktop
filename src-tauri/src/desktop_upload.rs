@@ -165,12 +165,12 @@ fn await_callback(listener: TcpListener, port: u16, state: String) -> Result<Str
     Err("Browser authorization expired. Try connecting again.".into())
 }
 
+/// Opens a web address in the browser or a folder in Explorer. Never pass a file: it would run.
 #[cfg(windows)]
-fn open_browser(url: &Url) -> Result<(), String> {
-    use std::ptr::null;
+pub(crate) fn shell_open(target: impl AsRef<std::ffi::OsStr>) -> bool {
+    use std::{os::windows::ffi::OsStrExt, ptr::null};
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-    let wide: Vec<u16> = url.as_str().encode_utf16().chain([0]).collect();
-    // The URL is constructed from the fixed consent origin and encoded parameters.
+    let wide: Vec<u16> = target.as_ref().encode_wide().chain([0]).collect();
     let result = unsafe {
         ShellExecuteW(
             std::ptr::null_mut(),
@@ -181,10 +181,19 @@ fn open_browser(url: &Url) -> Result<(), String> {
             SW_SHOWNORMAL,
         )
     };
-    if result as isize <= 32 {
-        return Err("Could not open the 1CE authorization page.".into());
-    }
-    Ok(())
+    result as isize > 32
+}
+#[cfg(not(windows))]
+pub(crate) fn shell_open(_: impl AsRef<std::ffi::OsStr>) -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn open_browser(url: &Url) -> Result<(), String> {
+    // The URL is constructed from the fixed consent origin and encoded parameters.
+    let opened = shell_open(url.as_str());
+    let failed = || "Could not open the 1CE authorization page.".into();
+    opened.then_some(()).ok_or_else(failed)
 }
 
 #[cfg(not(windows))]
