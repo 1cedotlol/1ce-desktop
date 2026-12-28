@@ -857,7 +857,23 @@ fieldset.pepk,.pefs{margin:0;min-width:0}
 .perow .tx b{overflow-wrap:anywhere}
 .perow .tx span{white-space:normal}.perow .tx .ruim{color:#ff8a8f}
 .pttag.bad{color:#ff8a8f;background:#ff6b7014}.pttag.av{color:var(--warn);background:#fbbf2414}
-@media(max-width:1100px){.ptgrid{grid-template-columns:1fr}}
+/* Pitch: WAV pelo WhatsApp */
+#wajobs:empty,#wasent:empty{display:none}
+#wabox:focus,#watit:focus{outline:none}
+#wagrid input[type=radio]{accent-color:var(--ac)}
+.wacn{border-bottom:1px solid var(--ln);padding-bottom:14px}.wacn .carr{padding:0}.wacn .hint{margin:8px 0 0}
+.wacl{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:34px}.wacl .acts{margin:0 0 0 auto}.wacl .sd,.wacl .spin{flex:none}
+.watl{max-height:max(260px,calc(100vh - 620px));margin:0}
+.watk{border-radius:10px}.watk+.watk{margin-top:2px}.watk.on{background:#a78bfa14}
+.wajb{padding:0 10px 10px 40px}.wajb .hint{margin:0 0 6px;overflow-wrap:anywhere}.wajb .acts{margin:8px 0 0}.wajb+.wajb{margin-top:-2px}
+.waot{display:block;padding:4px 10px;overflow-wrap:anywhere}#wajobs .wajb{padding-left:10px}
+#wapega .acts{margin-top:12px}#wapega .exnote{margin:12px 0 0}
+#wasalvo,#wanovo,#wachat{margin-top:12px}#wasalvo>input{width:100%}
+.wacts{max-height:190px;margin:8px 0 0}
+.wact{display:flex;align-items:center;gap:4px;border-radius:10px;padding-right:6px}.wact.on{background:#a78bfa1f}.wact .ib{flex:none;width:28px;height:28px}
+#waav{margin-top:16px}
+.wamsg{margin:14px 0 10px;font-size:15px;line-height:1.5}
+@media(max-width:1100px){#wajobs,#wasent{order:1}.ptgrid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -939,6 +955,7 @@ const I={
  exp:'<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M7 11l5 5 5-5"/><path d="M12 4v12"/>',
  tim:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M10 2h4"/>',
  mail:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 7.5l8 5.5 8-5.5"/>',
+ chat:'<path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 20.5l1.6-5.2A8.5 8.5 0 1 1 21 11.5z"/><path d="M8.5 11.5h7M8.5 8.5h4"/>',
  link:'<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3A4.5 4.5 0 0 0 13 4.6l-1.2 1.2"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/>',
  pitch:'<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="m16 8-8.5 3.5 3.5 1.5 1.5 3.5z"/>'
 };
@@ -2291,7 +2308,7 @@ function entPoll(){const meu=++ENT.poll,ate=Date.now()+10*60*1e3;
   setTimeout(t,1500)};
  setTimeout(t,1500)}
 // o login mudou: os arquivos do Google Drive pela conta e a lista de beats dependem dele
-function entTrocou(){Object.assign(GDC,{lido:false,st:null,arqs:[],erro:null,fluxo:null,msg:null});GDC.poll++;piLimpa();imLimpa();pcLimpa();peLimpa();ACV.itens=null;ACV.fontes={};if(view==='beats')carregaAcervo()}
+function entTrocou(){Object.assign(GDC,{lido:false,st:null,arqs:[],erro:null,fluxo:null,msg:null});GDC.poll++;piLimpa();imLimpa();pcLimpa();peLimpa();waLimpa();ACV.itens=null;ACV.fontes={};if(view==='beats')carregaAcervo()}
 function ajArmHTML(){const c=AJ.cfg,np=c?c.pastas.filter(p=>p.existe).length:null,nb=BEATS.filter(b=>!b.nuvem).length;
  const t=`<div class="nh">${ic('folder',18)} Storage</div><p class="mu sm">Where your beats come from. Local is always here; others show up when you add them.</p>`;
  if(!CONTAS)return t+carrHTML('Checking…');
@@ -2603,7 +2620,7 @@ function exDestinos(){const c=EX.cfg;if(!c)return '';const fl=EX.fmt==='both'?'W
  return `<p class="mu sm exdest">${fl}${EX.stems?' + stems':''} · MP3 in ${p(c.mp3Folder)} · Stems in ${p(c.stemsFolder)} · Projects in ${p(c.projectsFolder)} · <button class="lnk" onclick="go('conf')">Change in Settings</button></p>`}
 function exTopo(){const d=exOcup();
  return `<div class="thd"><div><span class="badge">1CE Desktop · FL Studio</span><h1 class="big chrome">Export</h1><p class="mu">${esc(exResumo())}</p>${exDestinos()}</div>
- <div class="acts" style="margin:0">${FL.ok?`<button class="btn pri s" data-f="flnovo" onclick="flNovo()" title="Exports one project, lets you check it and sends it to 1CE">${ic('send',14)} Send to 1CE</button>`:''}<button class="btn s" data-f="exaddp" onclick="exEscolhe('pasta')" ${d?'disabled':''}>${ic('folder',14)} Folders</button><button class="btn s" data-f="exadda" onclick="exEscolhe('audio')" ${d?'disabled':''}>${ic('plus',14)} Audio files</button><button class="btn s gh" data-f="excomp" onclick="exCompacta()" title="Opens the small queue that stays on top of other windows">${ic('list',14)} Compact queue</button></div></div>`}
+ <div class="acts" style="margin:0">${FL.ok?`<button class="btn pri s" data-f="flnovo" onclick="flNovo()" title="Exports one project, lets you check it and sends it to 1CE">${ic('send',14)} Send to 1CE</button>`:''}<button class="btn s" data-f="exaddp" onclick="exEscolhe('pasta')" ${d?'disabled':''}>${ic('folder',14)} Folders</button><button class="btn s" data-f="exadda" onclick="exEscolhe('audio')" ${d?'disabled':''}>${ic('plus',14)} Audio files</button><button class="btn s" data-f="exwa" onclick="waAbre()" title="Gets the WAV of beats on 1CE and opens them in your WhatsApp">${ic('chat',14)} WAV by WhatsApp</button><button class="btn s gh" data-f="excomp" onclick="exCompacta()" title="Opens the small queue that stays on top of other windows">${ic('list',14)} Compact queue</button></div></div>`}
 function exAvisos(){const o=[],x=a=>`<button class="ib" title="Close" aria-label="Close notice" onclick="${a};exPinta()">${ic('x',12)}</button>`;
  if(EX.erro)o.push(`<div class="exnote bad" role="alert"><span style="white-space:pre-line">${esc(EX.erro)}</span>${x('EX.erro=null')}</div>`);
  if(EX.msg)o.push(`<div class="exnote ok" role="status"><span>${esc(EX.msg)}</span>${x('EX.msg=null')}</div>`);
@@ -3227,7 +3244,7 @@ function flPara(id){const j=flPor(id);if(!flPode(j,'cancel'))return;
 function flTira(id){if(flPode(flPor(id),'remove'))flFaz(id,'fl_send_remove')}
 function flAbre(id){if(FL.fech.has(id))FL.fech.delete(id);else FL.fech.add(id);rExp()}
 // abre o Pitch no rascunho da pessoa; quem copia, abre o Instagram e marca como enviado é ela
-function flPitch(id){const j=flPor(id),p=j&&j.result&&j.result.pitch;if(!p)return;PI.aba=PE.aba=false;PT.arq=false;PT.et='all';PT.tipo='all';PT.q='';PT.sel=p.contact;lsS('studio-pt-sel',p.contact);FL.foco=p.sendId;go('pitch');flFoco(p.sendId,25)}
+function flPitch(id){const j=flPor(id),p=j&&j.result&&j.result.pitch;if(!p)return;PI.aba=PE.aba=WA.aba=false;PT.arq=false;PT.et='all';PT.tipo='all';PT.q='';PT.sel=p.contact;lsS('studio-pt-sel',p.contact);FL.foco=p.sendId;go('pitch');flFoco(p.sendId,25)}
 // o Pitch ainda se redesenha ao abrir (lista, Inbox): por 1 segundo e meio, traz de volta a linha do rascunho; se ela demorar, espera até 5
 function flFoco(id,n,vis=0){if(FL.foco!==id)return;const r=view==='pitch'&&[...document.querySelectorAll('.tmrow[data-e]')].find(x=>x.dataset.e===id);
  if(r){const b=r.getBoundingClientRect();if(b.top<0||b.bottom>innerHeight)r.scrollIntoView({block:'center'});vis++}
@@ -3523,7 +3540,7 @@ function ptSugs(){if(!PT.d)return [];const out=[];
  PT.d.contatos.forEach(c=>{if(c.arquivado||c.tipo!=='producer')return;
   (c.loops||[]).forEach(l=>{if(!PT.d.envios.some(e=>e.contato===c.id&&e.item===l.item&&e.status==='sent'))out.push({c,l})})});
  return out}
-function vPitch(){if(PE.aba)return vMail();if(PI.on&&PI.aba)return vInbox();
+function vPitch(){if(PE.aba)return vMail();if(WA.aba)return vWa();if(PI.on&&PI.aba)return vInbox();
  return `<div class="pad"><div class="wrap"><div class="thd"><div><span class="badge">Instagram DMs · only on this PC</span><h1 class="big chrome">Pitch</h1><p class="mu">Send private 1CE links to artists and producers you already talk to. The app writes the message and opens the chat; you paste it and press send.</p></div>
   <div class="acts" style="margin-top:0"><button class="btn" onclick="ptModelos()">${ic('type',15)} Messages</button><button class="btn pri" onclick="ptContato()">${ic('plus',15)} Add contact</button></div></div>
   ${piAbas()}<div id="pterr"></div><div id="ptsug"></div>
@@ -3534,7 +3551,7 @@ function vPitch(){if(PE.aba)return vMail();if(PI.on&&PI.aba)return vInbox();
   <p class="hint" style="margin-top:14px">Sending is manual: the app never messages anyone by itself.${PI.on?' When your Instagram is connected, people you sent a 1CE link to are added here: the @ and the link are saved, the messages are not. Instagram only shows the 20 newest messages of each chat, so older links can be missing.':' Reading and answering DMs inside the app (Instagram inbox) comes later.'}</p>
  </div></div>`}
 // redesenha só o que mudou (não rouba o cursor da busca nem da nota)
-function rPitch(){if(view!=='pitch')return;if(PE.aba){rMail();return}if(PI.on&&PI.aba){rInbox();return}
+function rPitch(){if(view!=='pitch')return;if(PE.aba){rMail();return}if(WA.aba){rWa();return}if(PI.on&&PI.aba){rInbox();return}
  const at=document.activeElement,nota=at&&at.id==='ptnota'&&at.dataset.c===PT.sel;
  // a lista se recarrega sozinha durante a importação: o botão com o foco do teclado continua com ele
  const set=(id,h)=>{const e=document.getElementById(id);if(!e||e._h===h)return;
@@ -3583,7 +3600,7 @@ function ptLoopsHTML(c,arq){const ls=c.loops||[],es=ptEnvs(c.id);
   ${ls.length?ls.map(l=>{const ok=es.some(e=>e.item===l.item&&e.status==='sent');
    return `<div class="tmrow">${ptK(l.item,'beats')}<div class="tx"><b>${esc(l.titulo)}</b><span>${ok?'Sent to them':'Not sent yet'}</span></div>${ok||arq?'':`<button class="btn s" onclick="ptNovoEnvio('${esc(c.id)}','beat','${esc(l.item)}')">${ic('send',13)} Send</button>`}${arq?'':`<button class="ib" title="Remove from this list" aria-label="Remove from this list" onclick="ptLoopTira('${esc(l.item)}')">${ic('x',14)}</button>`}</div>`}).join('')
   :'<p class="empty">Mark the beats where you used their loops. Each one shows up as a suggestion until you send it to them.</p>'}</div>`}
-function ptDepois(){if(IM.visto){IM.visto=false;IM.novos=0}PF.ruim.clear();rPitch();if(!PT.carr)ptCarrega();ptFotos();piVe();if(PE.aba)peEntra();else if(PI.on&&PI.aba)piEntra()}
+function ptDepois(){if(IM.visto){IM.visto=false;IM.novos=0}PF.ruim.clear();rPitch();if(!PT.carr)ptCarrega();ptFotos();piVe();if(WA.aba)waEntra();else if(PE.aba)peEntra();else if(PI.on&&PI.aba)piEntra()}
 async function ptCarrega(){PT.carr=true;
  try{PT.d=await api('/api/pitch');PT.err=null;if(PT.sel&&!ptC(PT.sel))PT.sel=null;ptAberturas();ptCapas()}catch(e){PT.err=e.message}
  PT.carr=false;rPitch()}
@@ -3640,7 +3657,7 @@ async function ptModelosSalva(){const b=$('#ptm-y');b.disabled=true;
 async function ptItens(fresco){if(PT.icarr)return;PT.icarr=true;PT.ierr=null;ptItensPinta();
  try{PT.itens=await api('/api/pitch/itens'+(fresco?'?fresco=1':''));ptCapasDe(PT.itens);PF.ruim.clear()}catch(e){PT.ierr=e.message}
  PT.icarr=false;ptItensPinta();ptImgs()}
-function ptItensPinta(){rMail();const on=$('#modal').classList.contains('on');if(!on)return;
+function ptItensPinta(){rMail();rWa();const on=$('#modal').classList.contains('on');if(!on)return;
  if(PT.env&&PT.env.passo===1&&$('#ptil')){ptEnvLista();ptEnvPrevia()}
  if(PT.lp&&$('#ptlp'))ptLpLista();
  if(FL.dlg&&$('#flld'))flListaD()}
@@ -3771,9 +3788,9 @@ async function piVe(){const n=++PI.ve;let s=null,err=null;
 // ligou (aqui ou pelo site): o Inbox carrega sozinho; desligou: some da tela o que já tinha sido lido
 function piFalta(f){if(PI.falta===f)return;PI.falta=f;piLimpa();imLimpa();if(!f)PC.msg=null;
  if(view!=='pitch')return;if(!f&&PI.aba)piCarrega();else rPitch()}
-const ptAba=()=>PE.aba?'mail':PI.on&&PI.aba?'inbox':'cont';
-function piAbas(){const a=ptAba();return `<div class="ctabs ptabs"><div class="seg" role="tablist" aria-label="Pitch">${[['cont','pitch','Contacts'],PI.on&&['inbox','ig','Inbox'],['mail','mail','E-mail']].filter(Boolean).map(([v,i,l])=>`<button role="tab" aria-selected="${a===v}" class="${a===v?'on':''}" onclick="piAba('${v}')">${ic(i,14)} ${l}</button>`).join('')}</div><div class="ptimp" id="ptimp"></div></div>`}
-function piAba(v){if(ptAba()===v)return;PE.aba=v==='mail';PI.aba=v==='inbox';render()}
+const ptAba=()=>WA.aba?'wa':PE.aba?'mail':PI.on&&PI.aba?'inbox':'cont';
+function piAbas(){const a=ptAba();return `<div class="ctabs ptabs"><div class="seg" role="tablist" aria-label="Pitch">${[['cont','pitch','Contacts'],PI.on&&['inbox','ig','Inbox'],['mail','mail','E-mail'],['wa','chat','WhatsApp']].filter(Boolean).map(([v,i,l])=>`<button role="tab" aria-selected="${a===v}" class="${a===v?'on':''}" onclick="piAba('${v}')">${ic(i,14)} ${l}</button>`).join('')}</div><div class="ptimp" id="ptimp"></div></div>`}
+function piAba(v){if(ptAba()===v)return;PE.aba=v==='mail';PI.aba=v==='inbox';WA.aba=v==='wa';render()}
 function vInbox(){
  return `<div class="pad"><div class="wrap"><div class="thd"><div><span class="badge">Instagram DMs · read only</span><h1 class="big chrome">Pitch</h1><p class="mu">Your Instagram conversations, newest first. Read them here and answer in Instagram.</p></div></div>
   ${piAbas()}<div id="picon"></div><div class="ptgrid pigrid" id="pigrid"><div class="card" id="pilist"></div><div id="pidet"></div></div>
@@ -3914,6 +3931,252 @@ function imHTML(){const s=IM.s||{},n=(v,um,k)=>v===1?um:v.toLocaleString('en-US'
 async function piInsta(){const c=PI.l&&PI.l.find(x=>x.id===PI.sel);if(!c)return;const ct=piContato(c),ig=piNome(c);
  try{await api('/api/pitch/abrir',ct?{contato:ct.id}:{ig});toast('Opening the chat')}
  catch(e){if(ct)return toast(e.message);toast(await ptCopia('https://ig.me/m/'+encodeURIComponent(ig))?'Chat link copied. Paste it in your browser.':'Could not open the chat. Look for @'+ig+' in Instagram.')}}
+
+// ---------- Pitch: WhatsApp ----------
+// Manda os beats em WAV pelo WhatsApp da própria pessoa (contrato T213). O motor é o do app, por comandos do Tauri; aqui fica só a tela.
+// Dois passos: gerar o WAV que falta (export oculto, no mesmo beat da 1CE) e abrir a conversa com os arquivos. Quem aperta Send é a pessoa.
+// Só WAV: beat que só tem MP3 trava o envio, e o MP3 nunca entra no lugar. Nomes, números e textos vêm de fora: sempre esc().
+const WA_MAX=30,WA_VIVO=['queued','exporting','checking','uploading','waiting'],WA_ENV=['preparing','connecting','ready','attached'];
+const WA={aba:false,mod:null,viu:false,n:0,t:0,ln:0,lerr:null,st:null,cocup:false,cerr:null,cav:false,
+ k:'pack',q:'',pack:null,beats:[],tr:null,lendo:false,sn:0,tem:0,serr:null,marca:new Map(),proj:new Map(),rerr:new Map(),
+ stems:lsG('studio-wa-stems')!=='false',jobs:[],jo:new Set(),jerr:new Map(),pega:false,perr:null,esc:false,
+ ct:null,cterr:null,ctocup:false,para:'salvo',cid:null,cq:'',ed:null,nome:'',fone:'',
+ envs:[],ver:null,envia:false,erro:null,eo:false};
+const waOn=()=>view==='pitch'&&WA.aba;
+const waVivo=j=>!!j&&WA_VIVO.includes(j.state);
+// o motor recusa com {code,error,beats}; num app sem esses comandos o Tauri responde com um texto
+function waErro(e){const o=e&&typeof e==='object'?e:{},t=String(o.error||o.message||(typeof e==='string'?e:'')||'The app did not answer. Try again.'),x=new Error(exTr(t));
+ x.code=o.code||(/^command .* not (found|allowed)|not allowed by acl/i.test(t)?'sem_motor':'');x.beats=Array.isArray(o.beats)?o.beats:[];return x}
+const waInv=(c,a)=>exInv(c,a).catch(e=>{throw waErro(e)});
+function waAbre(){PE.aba=PI.aba=false;WA.aba=true;go('pitch')}
+function waEntra(){rWa();if(!TAURI)return;if(!PT.itens&&!PT.icarr)ptItens();if(!WA.ct)waContatos();waLe()}
+// trocou de conta 1CE: beats, exports e envios da anterior saem da tela (os contatos são deste PC)
+function waLimpa(){clearTimeout(WA.t);clearTimeout(WA.tem);WA.n++;WA.ln++;WA.sn++;
+ Object.assign(WA,{viu:false,lerr:null,pack:null,beats:[],tr:null,lendo:false,tem:0,serr:null,jobs:[],pega:false,perr:null,esc:false,envs:[],ver:null,envia:false,erro:null,eo:false});
+ for(const m of [WA.marca,WA.proj,WA.rerr,WA.jo,WA.jerr])m.clear();if(waOn())waEntra()}
+
+// --- acompanhar: um relógio só, que para quando não há nada andando e a aba está fechada ---
+function waRitmo(){const e=WA.envs.some(d=>WA_ENV.includes(d.state)),j=WA.jobs.some(waVivo);
+ if(!waOn())return j||e?5000:0;return j?1000:e||WA.st&&WA.st.state==='waiting'?2000:5000}
+async function waLe(){clearTimeout(WA.t);const n=++WA.ln,[w,s,c]=await Promise.allSettled([waInv('beat_wav_list'),waInv('whatsapp_send_list'),WA.st&&WA.st.state==='waiting'?waInv('whatsapp_status'):null]);
+ // uma leitura mais nova, ou uma ação no meio, vale mais que esta
+ if(n!==WA.ln)return;
+ const er=[w,s].filter(x=>x.status==='rejected').map(x=>x.reason);
+ if(er.length===2&&er.every(e=>e.code==='sem_motor')){WA.mod='fora';rWa();return}
+ WA.mod='ok';WA.lerr=er.length?er[0].message:null;
+ if(s.status==='fulfilled'){WA.envs=s.value.sends||[];WA.st=c.status==='fulfilled'&&c.value||s.value.connection||WA.st;
+  // reabriu o app no meio de um envio: a tela volta nele
+  if(!WA.viu){WA.viu=true;const a=waAtivo();if(a)WA.ver=a.id}}
+ if(w.status==='fulfilled')waPoeJobs(w.value.jobs||[]);
+ rWa();const ms=waRitmo();if(ms)WA.t=setTimeout(waLe,ms)}
+function waPoeJobs(L){const a=new Map(WA.jobs.map(j=>[j.id,waVivo(j)]));WA.jobs=L;const fim=L.filter(j=>a.get(j.id)&&!waVivo(j));if(!fim.length)return;
+ if(fim.some(j=>j.state==='done'&&waFaixa(j.beat.id)))waLeBeats(true);
+ if(!waOn()&&(!L.some(waVivo)||fim.some(j=>j.state==='review')))toast(fim.some(j=>['review','failed'].includes(j.state))?'A WAV needs you. See Pitch > WhatsApp.':'WAV export finished. See Pitch > WhatsApp.')}
+const waJunta=L=>{const ids=new Set((L||[]).map(j=>j.id));WA.jobs=[...(L||[]),...WA.jobs.filter(j=>!ids.has(j.id))]};
+const waJob=id=>WA.jobs.find(j=>j.beat&&j.beat.id===id)||null;
+const waAtivo=()=>WA.envs.find(d=>WA_ENV.includes(d.state))||null;
+const waEnv=id=>WA.envs.find(d=>d.id===id)||null;
+
+// --- escolher o pack ou os beats ---
+function waKind(k){if(WA.k===k)return;WA.k=k;rWa();const b=$('#wail');if(b)b.scrollTop=0}
+function waTog(el){const k=el.dataset.k,x=ptItemDe(k,el.dataset.id);if(!x)return;
+ if(k==='pack'){WA.pack={id:x.id,title:x.title};WA.beats=[];waNova();waLeBeats();return}
+ const i=WA.beats.findIndex(b=>b.id===x.id);
+ if(i<0&&WA.beats.length>=WA_MAX){el.checked=false;return}
+ if(WA.pack){WA.pack=null;WA.tr=null;waNova()}
+ if(i>=0){WA.beats.splice(i,1);WA.tr=(WA.tr||[]).filter(t=>t.beatId!==x.id)}else WA.beats.push({id:x.id,title:x.title});
+ WA.ver=null;WA.erro=WA.serr=null;clearTimeout(WA.tem);WA.sn++;WA.lendo=false;WA.tem=setTimeout(()=>waLeBeats(true),600);rWa()}
+function waNova(){WA.marca.clear();WA.rerr.clear();WA.ver=null;WA.erro=WA.perr=null}
+function waSolta(){WA.pack=null;WA.beats=[];waNova();waLeBeats()}
+const waFonte=()=>WA.pack?{packId:WA.pack.id}:WA.beats.length?{beatIds:WA.beats.map(b=>b.id)}:null;
+// pergunta o que cada beat já tem na 1CE e onde está o projeto; só lê. "quieto" mantém a lista na tela
+async function waLeBeats(quieto){clearTimeout(WA.tem);WA.tem=0;const f=waFonte(),n=++WA.sn;WA.serr=null;if(!quieto||!f)WA.tr=null;WA.lendo=!!f;rWa();if(!f)return;
+ try{const r=await waInv('beat_wav_scan',f);if(n!==WA.sn)return;WA.tr=r.tracks||[]}catch(e){if(n!==WA.sn)return;WA.serr=e}
+ WA.lendo=false;rWa()}
+const waFaixa=id=>(WA.tr||[]).find(t=>t.beatId===id)||null;
+const waPronto=t=>!!(t.hasWav||t.onThisPc);
+const waProj=t=>WA.proj.get(t.beatId)||t.project||null;
+const waMarc=t=>WA.marca.has(t.beatId)?WA.marca.get(t.beatId):!!(waPronto(t)||waProj(t));
+const waSel=()=>(WA.tr||[]).filter(waMarc);
+function waMarca(el){WA.marca.set(el.dataset.id,el.checked);WA.erro=null;rWa()}
+
+// --- gerar o WAV ---
+const waSemWav=t=>!waPronto(t);
+// stems que a 1CE já recusou (beat publicado, ZIP grande demais) não voltam a ser oferecidos
+const waSemStems=t=>{const j=waJob(t.beatId);return WA.stems&&(t.needs||[]).includes('stems')&&!(j&&j.state==='done'&&(j.wants||[]).includes('stems')&&!(j.result&&j.result.stems))};
+const waFaz=()=>waSel().filter(t=>{const j=waJob(t.beatId);return waProj(t)&&(waSemWav(t)||waSemStems(t))&&!waVivo(j)&&!(j&&(j.state==='review'||j.state==='failed'&&j.can&&j.can.retry))});
+function waStems(){WA.stems=!WA.stems;lsS('studio-wa-stems',String(WA.stems));rWa()}
+async function waPega(){const L=waFaz(),n=WA.n;if(!L.length||WA.pega)return;WA.pega=true;WA.perr=null;L.forEach(t=>WA.rerr.delete(t.beatId));rWa();
+ try{const r=await waInv('beat_wav_start',{items:L.map(t=>{const p=waProj(t);return {beatId:t.beatId,folder:p.folder,expectedFile:p.expectedFile}}),stems:WA.stems});if(n!==WA.n)return;
+  waJunta(r.jobs);(r.refused||[]).forEach(x=>WA.rerr.set(x.beatId,x));if((r.refused||[]).some(x=>x.code==='nothing_needed'))waLeBeats(true)}
+ catch(e){if(n!==WA.n)return;WA.perr=e}
+ WA.pega=false;rWa();waLe()}
+// a pasta escolhida só é lida para achar o .flp; nada sai do lugar
+async function waPasta(titulo){if(WA.esc)return null;const n=WA.n;WA.esc=true;rWa();
+ try{const p=await exAbre({title:'Choose the project of '+titulo,directory:true,multiple:false});if(!p||Array.isArray(p)||n!==WA.n)return null;
+  const b=((await exLe([p]))||[])[0];if(n!==WA.n)return null;if(b&&exExportavel(b))return {folder:b.folder,expectedFile:b.projectFile,title:b.folderName};
+  throw new Error(`${b&&b.folderName||exBase(p)}: ${b&&exTr(b.detail)||b&&EX_ST[b.state]||'no FL Studio project in this folder'}`)}
+ finally{if(n===WA.n){WA.esc=false;rWa()}}}
+async function waProjeto(id){const t=waFaixa(id);if(!t)return;WA.rerr.delete(id);
+ try{const p=await waPasta(t.title);if(!p)return;WA.proj.set(id,p);WA.marca.set(id,true)}catch(e){WA.rerr.set(id,{error:exErr(e)})}rWa()}
+async function waJobA(id,cmd,extra){if(WA.jo.has(id))return;const n=WA.n;WA.jo.add(id);WA.jerr.delete(id);rWa();
+ try{const j=await waInv(cmd,{id,...extra});if(n!==WA.n)return;if(cmd==='beat_wav_remove')WA.jobs=j.jobs||[];else waJunta([j])}
+ catch(e){if(n!==WA.n)return;WA.jerr.set(id,e.message)}
+ WA.jo.delete(id);rWa();waLe()}
+async function waJobProj(id){const j=WA.jobs.find(x=>x.id===id);if(!j)return;WA.jerr.delete(id);
+ try{const p=await waPasta(j.beat.title);if(p)waJobA(id,'beat_wav_retry',{folder:p.folder,expectedFile:p.expectedFile})}catch(e){WA.jerr.set(id,exErr(e));rWa()}}
+function waUsa(id){const j=WA.jobs.find(x=>x.id===id);if(!j)return;confirma({titulo:'Use this WAV anyway?',ok:'Use this one',sem:'Back',
+ html:`<p class="mu" style="margin-top:12px;overflow-wrap:anywhere">It does not sound like <b>${esc(j.beat.title)}</b> on 1CE. If you use it, this WAV goes into that beat.</p>`,fn:()=>waJobA(id,'beat_wav_use')})}
+
+// --- ligar o WhatsApp: o QR oficial aparece numa janela do app ---
+async function waCon(cmd){if(WA.cocup)return;WA.cocup=true;WA.cerr=null;WA.cav=false;rWa();let ok=false;
+ try{WA.st=await waInv(cmd);ok=true}catch(e){WA.cerr=e.message}
+ WA.cocup=false;if(ok&&cmd==='whatsapp_disconnect')WA.cav=true;rWa();waLe()}
+function waDesliga(){confirma({titulo:'Disconnect WhatsApp?',ok:'Disconnect',html:'<p class="mu" style="margin-top:12px">The app closes WhatsApp and deletes its login from this PC. Your chats stay on your phone.</p>',fn:()=>waCon('whatsapp_disconnect')})}
+
+// --- para quem: a lista é digitada aqui e fica neste PC; o app não lê a agenda do WhatsApp ---
+async function waContatos(){try{WA.ct=(await waInv('whatsapp_contacts',{})).contacts||[];WA.cterr=null}catch(e){WA.cterr=e.code==='sem_motor'?null:e.message}
+ if(WA.cid&&WA.ct&&!WA.ct.some(c=>c.id===WA.cid))WA.cid=null;rWa()}
+const waTel=t=>{t=String(t||'').replace(/[\s().-]/g,'');return /^\+\d{8,15}$/.test(t)?t:''};
+function waPara(p){WA.para=p;WA.cterr=WA.erro=null;if(p!=='novo'&&WA.ed){WA.ed=null;waCampos('','')}rWa()}
+function waCampos(nome,fone){WA.nome=nome;WA.fone=fone;const a=$('#wanome'),b=$('#wafone');if(a)a.value=nome;if(b)b.value=fone}
+function waCt(id){WA.cid=id;WA.erro=null;rWa()}
+function waCtEd(id){const c=(WA.ct||[]).find(x=>x.id===id);if(!c)return;WA.ed=id;WA.para='novo';WA.cterr=null;waCampos(c.name,c.phone);rWa();const i=$('#wanome');if(i)i.focus()}
+async function waCtSalva(){const nome=limpaN(WA.nome),fone=waTel(WA.fone);if(WA.ctocup||!nome||!fone)return;WA.ctocup=true;WA.cterr=null;rWa();
+ try{const c=await waInv('whatsapp_contact_save',{...(WA.ed?{id:WA.ed}:{}),name:nome,phone:fone});
+  WA.ct=[...(WA.ct||[]).filter(x=>x.id!==c.id),c].sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  WA.cid=c.id;WA.para='salvo';WA.ed=null;WA.cq='';const q=$('#wacq');if(q)q.value='';waCampos('','')}
+ catch(e){WA.cterr=e.message}
+ WA.ctocup=false;rWa()}
+function waCtTira(id){const c=(WA.ct||[]).find(x=>x.id===id);if(!c)return;confirma({titulo:'Remove this contact?',ok:'Remove',
+ html:`<p class="mu" style="margin-top:12px;overflow-wrap:anywhere"><b>${esc(c.name)}</b> leaves this list. Nothing changes in WhatsApp.</p>`,
+ fn:async()=>{try{WA.ct=(await waInv('whatsapp_contact_remove',{id})).contacts||[];if(WA.cid===id)WA.cid=null}catch(e){WA.cterr=e.message}rWa()}})}
+function waAlvo(){if(WA.para==='chat')return {};if(WA.para==='novo'){const phone=waTel(WA.fone);return phone?{phone}:null}return WA.cid?{contactId:WA.cid}:null}
+
+// --- enviar ---
+function waFalta(){const s=waSel();
+ if(!waFonte())return 'Pick a pack or beats';
+ if(WA.serr)return 'See the message above';
+ if(WA.lendo||WA.tem||!WA.tr)return 'Checking the beats';
+ if(!s.length)return 'Tick the beats to send';
+ if(s.length>WA_MAX)return `Up to ${WA_MAX} beats in one send. Untick ${s.length-WA_MAX}`;
+ const f=s.filter(waSemWav).length;if(f)return peN(f,'beat still needs','beats still need')+' a WAV';
+ if(waAtivo())return 'Finish the send in progress first';
+ if(!waAlvo())return WA.para==='novo'?'Type the number with the country code':'Choose who gets it';
+ if(WA.st&&WA.st.state==='unavailable')return 'WhatsApp did not start on this PC';
+ return ''}
+function waEnvia(){if(!WA.envia&&!waFalta())waManda({beatIds:waSel().map(t=>t.beatId),...waAlvo()})}
+async function waManda(a){if(WA.envia)return;const n=WA.n;WA.envia=true;WA.erro=null;rWa();let d=null,e=null;
+ try{d=await waInv('whatsapp_send_start',a)}catch(x){e=x}
+ if(n!==WA.n)return;WA.envia=false;
+ if(d){waPoeEnv(d);WA.ver=d.id;rWa();waLe();const h=$('#watit');if(h)h.focus({preventScroll:true});return}
+ if(e.code==='already_sent'){rWa();confirma({titulo:'Send again?',ok:'Send again',sem:'Back',html:`<p class="mu" style="margin-top:12px;overflow-wrap:anywhere">${esc(e.message)}</p>`,fn:()=>waManda({...a,again:true})});return}
+ WA.erro=e;if(['wav_missing','file_gone','beat_gone'].includes(e.code))waLeBeats(true);else if(e.code==='contact_gone')waContatos();
+ rWa();waLe()}
+function waPoeEnv(d){const i=WA.envs.findIndex(x=>x.id===d.id);if(i>=0)WA.envs[i]=d;else WA.envs.unshift(d)}
+async function waEnvA(id,cmd){if(WA.eo)return;const n=WA.n;WA.eo=true;WA.erro=null;rWa();
+ try{const d=await waInv(cmd,{id});if(n!==WA.n)return;if(cmd==='whatsapp_send_remove'){WA.envs=d.sends||[];if(WA.ver===id)WA.ver=null}else waPoeEnv(d)}
+ catch(e){if(n!==WA.n)return;WA.erro=e}
+ WA.eo=false;rWa();waLe()}
+function waVer(id){WA.ver=id;WA.erro=null;rWa();const h=$(id?'#watit':'#wabox');if(h){h.focus({preventScroll:true});if(h.getBoundingClientRect().top<0)h.scrollIntoView({block:'start'})}}
+
+// --- tela ---
+function vWa(){return `<div class="pad"><div class="wrap"><div class="thd"><div><span class="badge">WhatsApp · WAV files</span><h1 class="big chrome">Pitch</h1><p class="mu">Send beats as WAV files from your own WhatsApp. The app opens the chat with the files; you press Send there.</p></div></div>
+  ${piAbas()}<div id="wafora"></div>
+  <div class="ptgrid" id="wagrid"><div class="pecol"><div class="card pepk"><div class="ptbar"><div class="seg" role="tablist" aria-label="Library" id="wak"></div><button class="ib" title="Reload from 1CE" aria-label="Reload from 1CE" onclick="ptItens(true);if(waFonte())waLeBeats(true)">${ic('refresh',14)}</button><input id="waq" placeholder="Search your 1CE library" aria-label="Search your 1CE library" value="${esc(WA.q)}" oninput="WA.q=this.value;rWa()"></div>
+    <div class="ptil" id="wail"></div><div id="wakn"></div></div><div id="wajobs"></div><div id="wasent"></div></div>
+   <div class="card" id="wabox" tabindex="-1"><div id="wacon"></div><div id="waform">
+     <div class="ptsec"><h4>WAV files</h4><div id="watr"></div><div id="wapega"></div></div>
+     <div class="ptsec"><h4>Who gets it</h4><div class="seg" role="tablist" aria-label="Who gets it" id="wapara"></div>
+      <div id="wasalvo"><input id="wacq" placeholder="Search your contacts" aria-label="Search your contacts" value="${esc(WA.cq)}" oninput="WA.cq=this.value;rWa()"><div id="wact"></div></div>
+      <div id="wanovo"><div class="pef"><label class="pel" for="wafone">Number</label><input id="wafone" type="tel" autocomplete="off" placeholder="+55 11 91234-5678" value="${esc(WA.fone)}" oninput="WA.fone=this.value;WA.cterr=null;rWa()"></div><div class="pef"><label class="pel" for="wanome">Name</label><input id="wanome" maxlength="80" autocomplete="off" placeholder="Only needed to save the contact" value="${esc(WA.nome)}" oninput="WA.nome=this.value;WA.cterr=null;rWa()"></div><div id="wasv"></div></div>
+      <div id="wachat"><p class="hint">WhatsApp opens and you click the chat there. Use this for groups.</p></div><div id="wacte"></div></div>
+     <div id="waav"></div><div class="pego" id="wago"></div></div><div id="wares"></div></div></div>
+ </div></div>`}
+// os campos de texto nunca são refeitos; só os pedaços em volta deles
+function rWa(){if(!waOn())return;const g=$('#wagrid');if(!g)return;const at=document.activeElement;
+ const set=(id,h)=>{const e=document.getElementById(id);if(!e||e._h===h)return;
+  const f=e.contains(at)&&at.dataset.wa,i=f&&[...e.querySelectorAll('[data-wa]')].indexOf(at),ys=['.ptil',''].map(s=>s?e.querySelector(s):e).map(x=>x?x.scrollTop:0);e.innerHTML=h;e._h=h;e.scrollTop=ys[1];const l=e.querySelector('.ptil');if(l)l.scrollTop=ys[0];ptImgs(e);
+  if(f){const L=[...e.querySelectorAll('[data-wa]')],b=L.find(x=>x.dataset.wa===f)||L[Math.min(i,L.length-1)];if(b)b.focus({preventScroll:true})}};
+ const fora=waForaHTML();set('wafora',fora);g.style.display=fora?'none':'';if(fora)return;
+ set('wak',waKHTML());set('wail',waLibHTML());set('wakn',waKnHTML());set('wajobs',waOutrosHTML());set('wasent',waHistHTML());set('wacon',waConHTML());
+ const d=waEnv(WA.ver);$('#waform').style.display=d?'none':'';set('wares',d?waEnvHTML(d):'');if(d)return;
+ set('watr',waTrHTML());set('wapega',waPegaHTML());set('wapara',waParaHTML());
+ for(const [id,p] of [['#wasalvo','salvo'],['#wanovo','novo'],['#wachat','chat']])$(id).style.display=WA.para===p?'':'none';
+ set('wact',waCtHTML());set('wasv',waSvHTML());set('wacte',WA.cterr?`<p class="hint bad" role="alert">${esc(WA.cterr)}</p>`:'');
+ set('waav',waErrHTML(WA.erro)+(WA.lerr?waErrHTML({message:WA.lerr}):''));set('wago',waGoHTML())}
+const waConf=c=>['signed_out','fl_missing'].includes(c)?`<button class="btn s" data-wa="conf" onclick="go('conf')">Open Settings</button>`:'';
+const waErrHTML=(e,b='')=>e?`<div class="exnote bad" role="alert"><span>${esc(e.message)}</span>${waConf(e.code)||b}</div>`:'';
+function waForaHTML(){
+ if(!TAURI)return `<div class="card semc"><div class="nh">${ic('chat',18)} Open it in the 1CE Desktop app</div><p class="mu">WAV files come from FL Studio on this PC, so this only runs inside the 1CE Desktop app.</p></div>`;
+ if(WA.mod==='fora')return `<div class="card"><p class="empty pefora" role="status">${ic('chat',16)} WhatsApp is not available in this version of the app yet.</p></div>`;
+ return WA.mod?'':`<div class="card">${carrHTML('Checking WhatsApp…')}</div>`}
+const waKHTML=()=>[['pack','Packs'],['beat','Beats']].map(([k,l])=>`<button role="tab" data-wa="k${k}" aria-selected="${WA.k===k}" class="${WA.k===k?'on':''}" onclick="waKind('${k}')">${l}${k==='beat'&&WA.beats.length?` <small class="pecn">${WA.beats.length}</small>`:''}</button>`).join('');
+function waLibHTML(){const q=nrm(WA.q),pk=WA.k==='pack',cheio=!pk&&WA.beats.length>=WA_MAX;
+ if(PT.ierr)return ptItensErro();
+ if(!PT.itens)return `<div style="padding:0 10px">${carrHTML('Reading your 1CE library…')}</div>`;
+ const L=(PT.itens[pk?'packs':'beats']||[]).filter(x=>!q||nrm(x.title+' '+(x.artist||'')).includes(q));
+ return L.length?L.slice(0,200).map(x=>{const o=pk?!!WA.pack&&WA.pack.id===x.id:WA.beats.some(b=>b.id===x.id);
+   return `<label class="ptit ${o?'on':''} ${!o&&cheio?'off':''}"><input type="${pk?'radio':'checkbox'}" ${pk?'name="wapk"':''} data-wa="i${esc(x.id)}" data-k="${WA.k}" data-id="${esc(x.id)}" ${o?'checked':cheio?'disabled':''} onchange="waTog(this)">${ptK(x.id,pk?'layers':'beats')}<span class="tx"><b>${esc(x.title)}</b><span>${esc(peSub(x))}</span></span></label>`}).join('')+(L.length>200?`<p class="hint" style="padding:6px 10px 8px">Showing 200 of ${L.length}. Search to find the others.</p>`:'')
+  :`<p class="empty" style="padding:12px">${q?'Nothing matches.':pk?'No packs in your 1CE library.':'No beats in your 1CE library.'}</p>`}
+function waKnHTML(){const n=WA.beats.length;return waFonte()?`<div class="pekn"><span class="hint">${WA.pack?'Pack: '+esc(WA.pack.title):n+' selected'+(n>=WA_MAX?', the most for one send':'')}</span><button class="lnk" data-wa="solta" onclick="waSolta()">Clear</button></div>`:''}
+// conexão, com a janela do WhatsApp aberta ou não
+function waConHTML(){const s=WA.st,o=WA.cocup?'disabled':'',b=(c,t,cls='')=>`<button class="btn s ${cls}" data-wa="${c}" ${o} onclick="${c==='whatsapp_disconnect'?'waDesliga()':`waCon('${c}')`}">${t}</button>`;
+ if(!s)return `<div class="wacn">${carrHTML('Checking WhatsApp…')}</div>`;
+ const [d,t,bs]={connected:['pub','WhatsApp connected',b('whatsapp_connect','Open WhatsApp','gh')+b('whatsapp_disconnect','Disconnect','gh')],
+  waiting:['','Waiting for WhatsApp',b('whatsapp_connect','Show the window')+b('whatsapp_close','Cancel','gh')],
+  expired:['ing','WhatsApp asked you to connect again',b('whatsapp_connect','Connect again','pri')],
+  disconnected:['off','WhatsApp is not connected',b('whatsapp_connect','Connect WhatsApp','pri')]}[s.state]||['bad','WhatsApp is not available on this PC',''];
+ const m=s.state==='connected'?'':s.state==='disconnected'?'Opens the official WhatsApp Web in a window of the app. Scan the QR code with your phone. 1CE never reads your chats.':s.message||'';
+ return `<div class="wacn"><div class="wacl" role="status">${d?`<i class="sd ${d}"></i>`:'<span class="spin"></span>'}<b>${t}</b><div class="acts">${bs}</div></div>${m?`<p class="hint">${esc(m)}</p>`:''}${WA.cav?'<p class="hint warn">Also remove this device in WhatsApp on your phone: Settings, Linked devices.</p>':''}${WA.cerr?`<p class="hint bad" role="alert">${esc(WA.cerr)}</p>`:''}</div>`}
+// o botão segue o que o motor diz que pode (can), não o estado
+function waJobHTML(j){const c=j.can||{},id=esc(j.id),o=WA.jo.has(j.id)||WA.esc?'disabled':'',b=(k,t,f,cls='')=>`<button class="btn s ${cls}" data-wa="${k}${id}" ${o} onclick="${f}">${t}</button>`,p=j.progress,k=j.check,er=WA.jerr.get(j.id),rv=j.state==='review';
+ const h=[c.project?b('p','Choose another project',`waJobProj('${id}')`):'',c.use?b('u','Use this one',`waUsa('${id}')`):'',c.retry?b('r',j.state==='waiting'?'Try now':'Try again',`waJobA('${id}','beat_wav_retry')`):'',c.cancel?b('c','Cancel',`waJobA('${id}','beat_wav_cancel')`,'gh'):'',c.remove&&j.state==='failed'?b('x','Dismiss',`waJobA('${id}','beat_wav_remove')`,'gh'):'',j.state==='failed'?waConf(j.code):''].join('');
+ return `<div class="wajb"><p class="hint ${j.state==='failed'?'bad':rv?'warn':''}" role="status">${esc(rv?'This project does not sound like the beat on 1CE. Nothing was uploaded.':j.state==='failed'?j.error||j.message:j.message)}${rv&&k?`<br>Match ${Math.round((k.similarity||0)*100)}% · ${mmss(k.seconds||0)} here, ${mmss(k.onlineSeconds||0)} on 1CE`:''}${j.state==='uploading'&&p&&p.total?` · ${p.file==='stems'?'stems':'WAV'} ${exMB(p.sent)} of ${exMB(p.total)}`:''}</p>
+  ${waVivo(j)&&j.state!=='queued'&&j.state!=='waiting'?p&&p.total?`<div class="expg"><i style="width:${exPct(p.sent/p.total*100)}%"></i></div>`:'<div class="expg run"><i></i></div>':''}${er?`<p class="hint bad" role="alert">${esc(er)}</p>`:''}${h?`<div class="acts">${h}</div>`:''}</div>`}
+const waTag=(t,j)=>waVivo(j)?['ac',j.state==='queued'?'In line':'Getting WAV']:j&&j.state==='review'?['av','Check it']:waPronto(t)?['ok','WAV ready']:j&&j.state==='failed'?['bad','Failed']:['av',t.audio?String(t.audio).toUpperCase()+' only':'No WAV'];
+function waTrHTML(){const T=WA.tr;
+ if(!waFonte())return '<p class="empty pevz">Pick a pack or beats from your library.</p>';
+ const er=waErrHTML(WA.serr,`<button class="btn s" data-wa="ler" onclick="waLeBeats(true)">Try again</button>`);
+ if(!T)return er||carrHTML('Checking the beats on 1CE and the projects on this PC…');
+ const ok=T.filter(waPronto).length,fora=T.length-waSel().length;
+ return er+`<div class="peft" role="status">${WA.lendo||WA.tem?'<span class="spin"></span> ':''}<b>${ok} of ${T.length}</b> ready as WAV${fora?` · ${fora} left out`:''}</div>
+  <div class="ptil watl">${T.map(t=>{const id=esc(t.beatId),j=waJob(t.beatId),p=waProj(t),m=waMarc(t),r=WA.rerr.get(t.beatId),[c,l]=waTag(t,j),pr=waPronto(t),anda=waVivo(j)||j&&j.state==='review';
+   const s=pr?'':p?'Project: '+p.title+(!WA.proj.has(t.beatId)&&t.match==='title'?' · matched by name':''):'No project found on this PC';
+   return `<div class="watk ${m?'on':''}"><label class="ptit"><input type="checkbox" data-wa="t${id}" data-id="${id}" ${m?'checked':''} onchange="waMarca(this)"><span class="tx"><b title="${esc(t.title)}">${esc(t.title)}</b>${s?`<span title="${esc(p?exMostra(p.folder):'')}">${esc(s)}</span>`:''}</span><span class="pttag ${c}">${l}</span></label>
+    ${!pr&&!anda?`<div class="wajb"><button class="lnk" data-wa="e${id}" ${WA.esc?'disabled':''} onclick="waProjeto('${id}')">${p?'Change project':'Choose project'}</button></div>`:''}${r?`<div class="wajb"><p class="hint bad" role="alert">${esc(r.error)}</p>${waConf(r.code)}</div>`:''}${j&&(j.state!=='cancelled'||WA.jerr.has(j.id))&&(j.state!=='failed'||!pr)?waJobHTML(j):''}</div>`}).join('')}</div>`}
+function waPegaHTML(){if(!WA.tr)return '';const L=waFaz(),w=L.filter(waSemWav).length,n=w||L.length;
+ if(!WA.tr.some(t=>waSemWav(t)||(t.needs||[]).includes('stems')))return '';
+ return `${waErrHTML(WA.perr)}<div class="acts"><button class="btn s ${w?'pri':''}" data-wa="pega" ${!L.length||WA.pega?'disabled':''} onclick="waPega()">${WA.pega?'<span class="spin"></span> Starting…':`${ic('exp',14)} ${w||!L.length?'Get WAV':'Add stems'}${n?' for '+peN(n,'beat','beats'):''}`}</button><button class="chip ${WA.stems?'on':''}" data-wa="stems" aria-pressed="${WA.stems}" onclick="waStems()" title="Also adds the stems to beats that have none on 1CE">Stems too</button></div>
+  <p class="hint">FL Studio renders in the background from a copy, so your project stays where it is. The WAV is added to the same beat on 1CE.</p>`}
+const waParaHTML=()=>[['salvo','Contacts'],['novo',WA.ed?'Edit contact':'New number'],['chat','Pick in WhatsApp']].map(([k,l])=>`<button role="tab" data-wa="p${k}" aria-selected="${WA.para===k}" class="${WA.para===k?'on':''}" onclick="waPara('${k}')">${l}</button>`).join('');
+function waCtHTML(){const q=nrm(WA.cq.trim()),d=q.replace(/\D/g,''),L=(WA.ct||[]).filter(c=>!q||nrm(c.name).includes(q)||d&&String(c.phone).includes(d));
+ if(!WA.ct)return WA.cterr?'':carrHTML('Reading your contacts…');
+ return L.length?`<div class="ptil wacts" role="radiogroup" aria-label="Contacts">${L.map(c=>{const id=esc(c.id),o=WA.cid===c.id;return `<div class="wact ${o?'on':''}"><label class="ptit"><input type="radio" name="wact" data-wa="c${id}" ${o?'checked':''} onchange="waCt('${id}')"><span class="tx"><b>${esc(c.name)}</b><span>${esc(c.phone)}</span></span></label><button class="ib" data-wa="ce${id}" title="Edit" aria-label="Edit ${esc(c.name)}" onclick="waCtEd('${id}')">${ic('type',13)}</button><button class="ib" data-wa="cx${id}" title="Remove" aria-label="Remove ${esc(c.name)}" onclick="waCtTira('${id}')">${ic('x',13)}</button></div>`}).join('')}</div>`
+  :`<p class="hint">${WA.ct.length?'Nobody matches.':'No contacts yet. Add the first one in New number. The list stays on this PC.'}</p>`}
+function waSvHTML(){const f=waTel(WA.fone),n=limpaN(WA.nome);
+ return `${WA.fone.trim()&&!f?'<p class="hint">Start with + and the country code, like +55 11 91234-5678.</p>':''}<div class="acts"><button class="btn s" data-wa="cts" ${!f||!n||WA.ctocup?'disabled':''} onclick="waCtSalva()">${WA.ctocup?'Saving…':'Save contact'}</button></div>`}
+function waGoHTML(){const f=WA.envia?'':waFalta(),n=waSel().length,a=waAtivo();
+ return `<div class="acts"><button class="btn pri" data-wa="send" ${f||WA.envia?'disabled':''} onclick="waEnvia()">${WA.envia?'<span class="spin"></span> Opening…':`${ic('send',15)} Open ${n&&!f?peN(n,'WAV','WAVs'):'WAVs'} in WhatsApp`}</button><span class="hint" role="status">${esc(f)}</span>${a?`<button class="lnk" data-wa="veja" onclick="waVer('${esc(a.id)}')">See it</button>`:''}</div>
+  <p class="hint">Nothing is sent yet: you press Send in WhatsApp.</p>`}
+const WA_TIT={preparing:'Getting the WAV files',connecting:'Waiting for WhatsApp',ready:'Attach the files in WhatsApp',attached:'Now press Send in WhatsApp',done:'Marked as sent by you',failed:'This send stopped',cancelled:'Send cancelled'};
+const waQuem=d=>d.contact?d.contact.name||d.contact.phone||'':'Chat picked in WhatsApp';
+function waEnvHTML(d){const c=d.can||{},id=esc(d.id),o=WA.eo?'disabled':'',at=d.state==='attached',viva=WA_ENV.includes(d.state),p=d.progress,F=d.files||[],b=(k,t,cls='')=>`<button class="btn ${cls}" data-wa="s${k}" ${o} onclick="waEnvA('${id}','whatsapp_send_${k}')">${t}</button>`;
+ return `<div class="ptsec"><div class="nh" id="watit" tabindex="-1" role="status">${d.state==='preparing'||d.state==='connecting'?'<span class="spin"></span>':ic(d.state==='done'?'check':'chat',18)} ${WA_TIT[d.state]||esc(d.state)}</div>
+  <h3 class="persj">${esc(waQuem(d))}</h3><p class="mu sm" style="margin:6px 0 0">${esc([d.contact&&d.contact.name&&d.contact.phone,ptD(d.createdAt)].filter(Boolean).join(' · '))}</p>
+  ${d.state==='failed'?`<div class="exnote bad" role="alert" style="margin-top:14px"><span>${esc(d.error||d.message)}</span>${waConf(d.code)}</div>`:d.message&&d.state!=='done'?`<p class="wamsg">${esc(d.message)}</p>`:''}
+  ${p&&p.total?`<div class="expg"><i style="width:${exPct(p.sent/p.total*100)}%"></i></div><p class="hint">${exMB(p.sent)} of ${exMB(p.total)}</p>`:''}</div>
+  <div class="ptsec"><h4>${peN(F.length,'WAV file','WAV files')} · ${exMB(d.size)}</h4><div class="pefl">${F.map(f=>`<div>${ic(f.ready?'check':'beats',13)}<span title="${esc(f.name)}">${esc(f.name)}</span><small>${f.size?exMB(f.size):''}</small></div>`).join('')}</div></div>
+  ${WA.erro?`<div style="margin-top:14px">${waErrHTML(WA.erro)}</div>`:''}
+  <div class="acts" style="margin-top:20px">${c.open?b('open',d.state==='connecting'?'Open WhatsApp':'Open chat',at?'':'pri'):''}${c.files?b('files','Show files'):''}${c.done?b('done','I sent it',at?'pri':''):''}${c.retry?b('retry','Try again','pri'):''}${c.cancel?b('cancel','Cancel','gh'):''}${c.remove?b('remove','Remove from list','gh'):''}<button class="btn gh" data-wa="volta" onclick="waVer(null)">${viva?'Back to the beats':'New send'}</button></div>
+  ${viva?'<p class="hint" style="margin-top:14px">The app never presses Send and cannot see if the message arrived. Press “I sent it” after you send, to keep it in your list.</p>':''}`}
+// o que está sendo gerado para beats que não estão na lista aberta (outro pack, ou de antes de reabrir o app)
+function waOutrosHTML(){const L=WA.jobs.filter(j=>!['done','cancelled'].includes(j.state)&&!waFaixa(j.beat.id));if(!L.length)return '';
+ return `<div class="card"><div class="nh" style="margin-bottom:8px">${ic('exp',18)} Other WAVs</div>${L.map(j=>`<div class="watk"><b class="waot">${esc(j.beat.title)}</b>${waJobHTML(j)}</div>`).join('')}</div>`}
+function waHistHTML(){const L=WA.envs;if(!L.length)return '';
+ const tag={done:['ok','Sent by you'],failed:['bad','Stopped'],cancelled:['','Cancelled']};
+ return `<div class="card"><div class="nh" style="margin-bottom:8px">${ic('send',18)} WhatsApp sends</div><div class="pehs">${L.map(d=>{const [c,t]=tag[d.state]||['ac','In progress'],F=d.files||[];
+  return `<button class="ptrow ${WA.ver===d.id?'on':''}" data-wa="h${esc(d.id)}" onclick="waVer('${esc(d.id)}')"><span class="tx"><b>${esc(waQuem(d))}</b><span>${esc([ptD(d.createdAt),F.length>1?F[0].title+' and '+(F.length-1)+' more':F.map(f=>f.title).join('')].filter(Boolean).join(' · '))}</span></span><span class="pttag ${c}">${t}</span></button>`}).join('')}</div></div>`}
 
 // ---------- Pitch: e-mail ----------
 // Manda beats e packs pelo Gmail da própria pessoa. Quem envia é a 1CE (rotas /api/pitch/email); aqui fica só a tela.
