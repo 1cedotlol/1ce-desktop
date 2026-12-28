@@ -4026,7 +4026,7 @@ async function waJobA(id,cmd,extra){if(WA.jo.has(id))return;const n=WA.n;WA.jo.a
 async function waJobProj(id){const j=WA.jobs.find(x=>x.id===id);if(!j)return;WA.jerr.delete(id);
  try{const p=await waPasta(j.beat.title);if(p)waJobA(id,'beat_wav_retry',{folder:p.folder,expectedFile:p.expectedFile})}catch(e){WA.jerr.set(id,exErr(e));rWa()}}
 function waUsa(id){const j=WA.jobs.find(x=>x.id===id);if(!j)return;confirma({titulo:'Use this WAV anyway?',ok:'Use this one',sem:'Back',
- html:`<p class="mu" style="margin-top:12px;overflow-wrap:anywhere">It does not sound like <b>${esc(j.beat.title)}</b> on 1CE. If you use it, this WAV goes into that beat.</p>`,fn:()=>waJobA(id,'beat_wav_use')})}
+ html:`<p class="mu" style="margin-top:12px;overflow-wrap:anywhere">${esc(j.message)} If you use it, this WAV goes into <b>${esc(j.beat.title)}</b> on 1CE.</p>`,fn:()=>waJobA(id,'beat_wav_use')})}
 
 // --- ligar o WhatsApp: o QR oficial aparece numa janela do app ---
 async function waCon(cmd){if(WA.cocup)return;WA.cocup=true;WA.cerr=null;WA.cav=false;rWa();let ok=false;
@@ -4132,7 +4132,7 @@ function waConHTML(){const s=WA.st,o=WA.cocup?'disabled':'',b=(c,t,cls='')=>`<bu
 // o botão segue o que o motor diz que pode (can), não o estado
 function waJobHTML(j){const c=j.can||{},id=esc(j.id),o=WA.jo.has(j.id)||WA.esc?'disabled':'',b=(k,t,f,cls='')=>`<button class="btn s ${cls}" data-wa="${k}${id}" ${o} onclick="${f}">${t}</button>`,p=j.progress,k=j.check,er=WA.jerr.get(j.id),rv=j.state==='review';
  const h=[c.project?b('p','Choose another project',`waJobProj('${id}')`):'',c.use?b('u','Use this one',`waUsa('${id}')`):'',c.retry?b('r',j.state==='waiting'?'Try now':'Try again',`waJobA('${id}','beat_wav_retry')`):'',c.cancel?b('c','Cancel',`waJobA('${id}','beat_wav_cancel')`,'gh'):'',c.remove&&j.state==='failed'?b('x','Dismiss',`waJobA('${id}','beat_wav_remove')`,'gh'):'',j.state==='failed'?waConf(j.code):''].join('');
- return `<div class="wajb"><p class="hint ${j.state==='failed'?'bad':rv?'warn':''}" role="status">${esc(rv?'This project does not sound like the beat on 1CE. Nothing was uploaded.':j.state==='failed'?j.error||j.message:j.message)}${rv&&k?`<br>Match ${Math.round((k.similarity||0)*100)}% · ${mmss(k.seconds||0)} here, ${mmss(k.onlineSeconds||0)} on 1CE`:''}${j.state==='uploading'&&p&&p.total?` · ${p.file==='stems'?'stems':'WAV'} ${exMB(p.sent)} of ${exMB(p.total)}`:''}</p>
+ return `<div class="wajb"><p class="hint ${j.state==='failed'?'bad':rv?'warn':''}" role="status">${esc(j.state==='failed'?j.error||j.message:j.message)}${rv&&k?`<br>Match ${Math.round((k.similarity||0)*100)}% · ${mmss(k.seconds||0)} here, ${mmss(k.onlineSeconds||0)} on 1CE`:''}${j.state==='uploading'&&p&&p.total?` · ${p.file==='stems'?'stems':'WAV'} ${exMB(p.sent)} of ${exMB(p.total)}`:''}</p>
   ${waVivo(j)&&j.state!=='queued'&&j.state!=='waiting'?p&&p.total?`<div class="expg"><i style="width:${exPct(p.sent/p.total*100)}%"></i></div>`:'<div class="expg run"><i></i></div>':''}${er?`<p class="hint bad" role="alert">${esc(er)}</p>`:''}${h?`<div class="acts">${h}</div>`:''}</div>`}
 const waTag=(t,j)=>waVivo(j)?['ac',j.state==='queued'?'In line':'Getting WAV']:j&&j.state==='review'?['av','Check it']:waPronto(t)?['ok','WAV ready']:j&&j.state==='failed'?['bad','Failed']:['av',t.audio?String(t.audio).toUpperCase()+' only':'No WAV'];
 function waTrHTML(){const T=WA.tr;

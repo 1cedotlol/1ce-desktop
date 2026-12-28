@@ -192,7 +192,7 @@ test('connecting: each state has its own button, and the QR wait can be cancelle
 });
 
 test('a project that does not sound like the beat waits for the person', async () => {
-  const review = job(2, 'review', { can: { retry: false, use: true, cancel: true, remove: false, project: true }, check: { same: false, similarity: 0.31, seconds: 150, onlineSeconds: 180 } });
+  const review = job(2, 'review', { code: 'different_audio', message: 'It does not sound like the beat on 1CE. Nothing was uploaded.', can: { retry: false, use: true, cancel: true, remove: false, project: true }, check: { same: false, similarity: 0.31, seconds: 150, onlineSeconds: 180 } });
   const s = await screen({ beat_wav_list: { jobs: [review] }, beat_wav_use: job(2, 'uploading'), beat_wav_retry: job(2, 'queued') }, { tracks: [track(1), mp3(2)] });
   await s.pick('pack', 'p1');
   const html = s.waTrHTML();
@@ -207,7 +207,20 @@ test('a project that does not sound like the beat waits for the person', async (
   assert.deepEqual(s.of('beat_wav_retry'), [{ id: 'j2', folder: 'C:\\Demo\\Picked', expectedFile: 'C:\\Demo\\Picked\\Picked.flp' }]);
 });
 
-test('a beat without a project asks for the folder, and stays out until then', async () => {
+test('a project with a missing plugin or sample says that, even when it sounds like the beat', async () => {
+  const review = job(2, 'review', { code: 'project_incomplete', message: 'A plugin <or> sample is missing.', can: { use: true, cancel: true, project: true }, check: { same: true, similarity: 0.98, seconds: 150, onlineSeconds: 150 } });
+  const s = await screen({ beat_wav_list: { jobs: [review] } }, { tracks: [track(1), mp3(2)] });
+  await s.pick('pack', 'p1');
+  s.waUsa('j2');
+  for (const html of [s.waTrHTML(), s.asks[0].html]) {
+    assert.match(html, /A plugin &lt;or&gt; sample is missing\./);
+    assert.doesNotMatch(html, /does not sound like/);
+  }
+  assert.match(s.waTrHTML(), /Match 98%[\s\S]*Choose another project[\s\S]*Use this one/);
+  assert.doesNotMatch(s.waJobHTML({ ...review, check: null }), /Match/, 'nothing was compared');
+});
+
+test('a beat without a project asks for the folder, and stays out until then',async () => {
   const s = await screen({}, { tracks: [track(1), mp3(2, { project: null, match: 'none' })] });
   await s.pick('pack', 'p1');
   assert.deepEqual(plain(s.waSel().map((t) => t.beatId)), ['b1']);
