@@ -995,26 +995,43 @@ $main.Show()
             script_text.push_str("Start-Sleep 30\n");
         }
         std::fs::write(&script, script_text).unwrap();
-        let result = run(
-            &powershell(),
-            &[
-                "-NoProfile".into(),
-                "-NonInteractive".into(),
-                "-File".into(),
-                script.to_string_lossy().into_owned(),
-            ],
-            &root,
-            &AtomicBool::new(false),
-            // Room for two PowerShell starts while other tests load a slow
-            // CI runner; the script itself sleeps for 30 s.
-            Duration::from_secs(if normal_exit { 20 } else { 10 }),
-        );
+        let pid_file = root.join("child.pid");
+        let (cancel, ended) = (AtomicBool::new(false), AtomicBool::new(false));
+        let result = std::thread::scope(|scope| {
+            if !normal_exit {
+                // Stops the job as soon as the child runs, however long a loaded CI runner
+                // needs for two PowerShell starts.
+                scope.spawn(|| {
+                    while !ended.load(Ordering::Acquire) {
+                        if std::fs::read_to_string(&pid_file).is_ok_and(|pid| pid.ends_with('\n')) {
+                            cancel.store(true, Ordering::Release);
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                });
+            }
+            let result = run(
+                &powershell(),
+                &[
+                    "-NoProfile".into(),
+                    "-NonInteractive".into(),
+                    "-File".into(),
+                    script.to_string_lossy().into_owned(),
+                ],
+                &root,
+                &cancel,
+                Duration::from_secs(60),
+            );
+            ended.store(true, Ordering::Release);
+            result
+        });
         if normal_exit {
             assert_eq!(result.unwrap(), 0);
         } else {
-            assert!(result.unwrap_err().contains("timed out"));
+            assert!(result.unwrap_err().contains("cancelled"));
         }
-        let pid: u32 = std::fs::read_to_string(root.join("child.pid"))
+        let pid: u32 = std::fs::read_to_string(&pid_file)
             .expect("Child must actually start during the test")
             .trim()
             .parse()
