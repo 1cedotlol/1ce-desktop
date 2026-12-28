@@ -364,7 +364,7 @@ test('text from outside never becomes markup, and an account change clears every
 test('the e-mail tab hangs from the Pitch screen without changing Contacts', () => {
   assert.match(page, /function vPitch\(\)\{if\(PE\.aba\)return vMail\(\);/);
   assert.match(page, /function rPitch\(\)\{if\(view!=='pitch'\)return;if\(PE\.aba\)\{rMail\(\);return\}/);
-  const box = { PE: { aba: false }, PI: { on: false, aba: false }, ic: () => '', renders: 0, render() { box.renders++; } };
+  const box = { PE: { aba: false }, PI: { on: false, aba: false }, WA: { aba: false }, ic: () => '', renders: 0, render() { box.renders++; } };
   vm.runInNewContext(['const ptAba=', 'function piAbas(', 'function piAba('].map(line).join('\n') + '\nObject.assign(globalThis,{ptAba,piAbas,piAba});', box);
   assert.match(box.piAbas(), /Contacts[\s\S]*E-mail/);
   assert.doesNotMatch(box.piAbas(), /Inbox/, 'Inbox only when it is on');
