@@ -399,6 +399,12 @@ fn preview_internal(
     })
 }
 
+/// A title as the name of a file, without what Windows does not take in one.
+pub(crate) fn file_name(title: &str) -> String {
+    let safe = |c| if "<>:\"/\\|?*".contains(c) { '-' } else { c };
+    title.chars().map(safe).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

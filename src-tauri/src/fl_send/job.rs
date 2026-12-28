@@ -1,46 +1,19 @@
 //! The saved jobs, one small JSON file each in app data, and what the screen sees of them.
-use super::{cloud::Fail, *};
-use crate::connected_apps::uuid_shape;
+use super::{cloud::Upload, *};
+pub(super) use crate::job_store::{now, uuid};
+use crate::{
+    connected_apps::uuid_shape,
+    job_store::{Refused, Store, Stored},
+};
 use std::{
     collections::BTreeMap,
-    io::Write,
-    sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
-        Condvar, MutexGuard,
-    },
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
-const KEEP: usize = 100;
-const NOT_SAVED: &str = "Could not save this send on this PC. Check the free space.";
-const GONE: &str = "This send is not on the list anymore.";
 const CHECK: &str = "Check the details before the upload";
 const ROOTS: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
-
-pub(super) fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |time| time.as_secs())
-}
-
-/// A random UUID (version 4), for jobs and for the pack that a job creates.
-pub(super) fn uuid() -> Result<String, String> {
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).map_err(|_| "Could not create this send. Try again.")?;
-    bytes[6] = bytes[6] & 0x0f | 0x40;
-    bytes[8] = bytes[8] & 0x3f | 0x80;
-    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-    let parts = [
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..],
-    ];
-    Ok(parts.join("-"))
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -234,10 +207,7 @@ pub(super) struct Part {
 impl Part {
     /// The name of the file on 1CE: the checked title, without what a file name cannot have.
     pub(super) fn name(&self, title: &str) -> String {
-        let safe: String = title
-            .chars()
-            .map(|c| if "<>:\"/\\|?*".contains(c) { '-' } else { c })
-            .collect();
+        let safe = crate::naming::file_name(title);
         match self.kind {
             PartKind::Mp3 => format!("{safe}.mp3"),
             PartKind::Wav => format!("{safe}.wav"),
@@ -246,11 +216,6 @@ impl Part {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(super) struct Upload {
-    pub(super) id: u64,
-    pub(super) ready: bool,
-}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Beat {
     pub(super) id: String,
@@ -584,178 +549,37 @@ impl Job {
     }
 }
 
-#[derive(Default)]
-struct Store {
-    folder: Option<PathBuf>,
-    /// Oldest first.
-    jobs: Vec<Job>,
-}
-#[derive(Default)]
-pub(super) struct Shared {
-    store: Mutex<Store>,
-    wake: Condvar,
-}
+pub(super) type Shared = Store<Job>;
 
-fn write(folder: &Path, job: &Job) -> Result<(), String> {
-    let save = || -> std::io::Result<()> {
-        let mut temp = tempfile::NamedTempFile::new_in(folder)?;
-        temp.write_all(&serde_json::to_vec_pretty(job)?)?;
-        temp.as_file().sync_all()?;
-        temp.persist(folder.join(format!("{}.json", job.id)))?;
-        Ok(())
-    };
-    save().map_err(|_| NOT_SAVED.into())
-}
-
-impl Shared {
-    /// Reads the saved jobs. An export that was cut by closing the app waits for "Try again".
-    pub(super) fn load(&self, folder: PathBuf) -> std::io::Result<()> {
-        std::fs::create_dir_all(&folder)?;
-        let mut jobs: Vec<Job> = std::fs::read_dir(&folder)?
-            .filter_map(|file| std::fs::read(file.ok()?.path()).ok())
-            .filter_map(|bytes| serde_json::from_slice(&bytes).ok())
-            .collect();
-        jobs.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
-        for job in jobs.iter_mut().filter(|job| job.state == State::Exporting) {
-            job.fail(
-                "1CE Desktop was closed during the export. Try again.".into(),
-                false,
-            );
+impl Stored for Job {
+    const WHAT: &'static str = "send";
+    const KEEP: usize = 100;
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn created_at(&self) -> u64 {
+        self.created_at
+    }
+    fn touch(&mut self) {
+        self.updated_at = now();
+    }
+    fn ended(&self) -> bool {
+        self.state.ended()
+    }
+    fn forgettable(&self) -> bool {
+        matches!(self.state, State::Done | State::Cancelled)
+    }
+    fn clash(&self, other: &Self) -> Option<Refused> {
+        jobs::same_folder(&other.project.folder, &self.project.folder).then(|| {
+            let twice = "This project is already on its way. Finish or cancel that send first.";
+            Refused::new("already_running", twice)
+        })
+    }
+    /// An export that was cut by closing the app waits for "Try again".
+    fn restarted(&mut self) {
+        if self.state == State::Exporting {
+            let closed = "1CE Desktop was closed during the export. Try again.";
+            self.fail(closed.into(), false);
         }
-        let mut store = self.lock();
-        store.jobs = jobs;
-        store.folder = Some(folder);
-        Ok(())
-    }
-    fn lock(&self) -> MutexGuard<'_, Store> {
-        self.store.lock().unwrap_or_else(|error| error.into_inner())
-    }
-
-    /// Newest first.
-    pub(super) fn list(&self) -> Vec<Job> {
-        self.lock().jobs.iter().rev().cloned().collect()
-    }
-    pub(super) fn get(&self, id: &str) -> Result<Job, String> {
-        let store = self.lock();
-        let job = store.jobs.iter().find(|job| job.id == id);
-        job.cloned().ok_or_else(|| GONE.into())
-    }
-    /// The stems ZIP of a job, while it needs one.
-    pub(super) fn zip(&self, id: &str) -> Result<PathBuf, String> {
-        let folder = self.lock().folder.clone().ok_or(NOT_SAVED)?;
-        Ok(folder.join("work").join(format!("{id}.zip")))
-    }
-    pub(super) fn forget_zip(&self, id: &str) {
-        if let Ok(zip) = self.zip(id) {
-            let _ = std::fs::remove_file(zip);
-        }
-    }
-
-    pub(super) fn add(&self, job: Job) -> Result<Job, String> {
-        let mut store = self.lock();
-        let folder = store.folder.clone().ok_or(NOT_SAVED)?;
-        let same = |other: &&Job| {
-            !other.state.ended()
-                && crate::render::jobs::same_folder(&other.project.folder, &job.project.folder)
-        };
-        if store.jobs.iter().any(|other| same(&other)) {
-            return Err(
-                "This project is already on its way. Finish or cancel that send first.".into(),
-            );
-        }
-        write(&folder, &job)?;
-        store.jobs.push(job.clone());
-        while store.jobs.len() > KEEP {
-            let over = |job: &Job| matches!(job.state, State::Done | State::Cancelled);
-            let Some(old) = store.jobs.iter().position(over) else {
-                break;
-            };
-            let old = store.jobs.remove(old);
-            let _ = std::fs::remove_file(folder.join(format!("{}.json", old.id)));
-        }
-        drop(store);
-        self.wake.notify_all();
-        Ok(job)
-    }
-
-    /// Changes a job and saves it. When `edit` refuses or the disk is full, nothing changes.
-    pub(super) fn change<E: From<String>>(
-        &self,
-        id: &str,
-        edit: impl FnOnce(&mut Job) -> Result<(), E>,
-    ) -> Result<Job, E> {
-        let mut store = self.lock();
-        let folder = store.folder.clone().ok_or_else(|| NOT_SAVED.to_string())?;
-        let job = store.jobs.iter_mut().find(|job| job.id == id);
-        let job = job.ok_or_else(|| GONE.to_string())?;
-        let mut next = job.clone();
-        edit(&mut next)?;
-        next.updated_at = now();
-        write(&folder, &next)?;
-        *job = next.clone();
-        drop(store);
-        self.wake.notify_all();
-        Ok(next)
-    }
-    /// The end of a worker's turn: shown even when it cannot be saved.
-    pub(super) fn settle(&self, id: &str, edit: impl FnOnce(&mut Job)) {
-        let mut store = self.lock();
-        let folder = store.folder.clone();
-        if let Some(job) = store.jobs.iter_mut().find(|job| job.id == id) {
-            edit(job);
-            job.updated_at = now();
-            if let Some(folder) = folder {
-                let _ = write(&folder, job);
-            }
-        }
-        drop(store);
-        self.wake.notify_all();
-    }
-    /// Text and progress for the screen, not worth a write to disk.
-    pub(super) fn show(&self, id: &str, edit: impl FnOnce(&mut Job)) {
-        if let Some(job) = self.lock().jobs.iter_mut().find(|job| job.id == id) {
-            edit(job);
-        }
-    }
-
-    pub(super) fn remove(&self, id: &str) -> Result<(), String> {
-        let mut store = self.lock();
-        let folder = store.folder.clone().ok_or(NOT_SAVED)?;
-        let Some(index) = store.jobs.iter().position(|job| job.id == id) else {
-            return Ok(());
-        };
-        if !store.jobs[index].state.ended() {
-            return Err("Cancel this send before you remove it.".into());
-        }
-        match std::fs::remove_file(folder.join(format!("{id}.json"))) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                return Err("Could not remove this send. Try again.".into())
-            }
-            _ => {}
-        }
-        store.jobs.remove(index);
-        drop(store);
-        self.forget_zip(id);
-        Ok(())
-    }
-
-    /// Waits for the oldest job that `pick` wants.
-    pub(super) fn wait_for(&self, pick: impl Fn(&Job) -> bool) -> String {
-        let mut store = self.lock();
-        loop {
-            if let Some(job) = store.jobs.iter().find(|job| pick(job)) {
-                return job.id.clone();
-            }
-            store = match self.wake.wait_timeout(store, Duration::from_secs(2)) {
-                Ok((store, _)) => store,
-                Err(error) => error.into_inner().0,
-            };
-        }
-    }
-}
-
-impl From<String> for Fail {
-    fn from(message: String) -> Self {
-        Fail::stop(message)
     }
 }

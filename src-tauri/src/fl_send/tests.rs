@@ -3,11 +3,11 @@ use super::{
     job::{Details, KeyFrom, PartKind},
     *,
 };
+use crate::stand_in::{self, Answer};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashSet},
-    io::{Read, Write},
-    net::{TcpListener, TcpStream},
+    sync::Mutex,
 };
 
 const PACK: &str = "11111111-1111-4111-8111-111111111111";
@@ -135,61 +135,30 @@ impl Server {
     }
 }
 
-fn request(stream: &mut TcpStream) -> Option<(String, String, String, Vec<u8>)> {
-    let mut head = Vec::new();
-    let mut byte = [0u8];
-    while !head.ends_with(b"\r\n\r\n") {
-        if stream.read(&mut byte).ok()? == 0 {
+fn serve(server: Arc<Mutex<Server>>) -> String {
+    stand_in::serve(move |request, own| {
+        let mut server = server.lock().unwrap();
+        if server.offline {
             return None;
         }
-        head.push(byte[0]);
-    }
-    let head = String::from_utf8(head).unwrap();
-    let field = |name: &str| {
-        head.lines()
-            .find_map(|line| {
-                line.to_lowercase()
-                    .strip_prefix(name)
-                    .map(|_| line[name.len()..].trim().to_owned())
-            })
-            .unwrap_or_default()
-    };
-    let mut body = vec![0; field("content-length:").parse().unwrap_or(0)];
-    stream.read_exact(&mut body).ok()?;
-    let mut line = head.split(' ');
-    let (method, path) = (line.next()?.to_owned(), line.next()?.to_owned());
-    Some((method, path, field("authorization:"), body))
-}
-
-fn serve(server: Arc<Mutex<Server>>) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let origin = format!("http://{}", listener.local_addr().unwrap());
-    let own = origin.clone();
-    std::thread::spawn(move || {
-        for mut stream in listener.incoming().flatten() {
-            let Some((method, path, access, body)) = request(&mut stream) else {
-                continue;
-            };
-            let mut server = server.lock().unwrap();
-            if server.offline {
-                continue;
-            }
-            let (status, answer) = if server.refused_tokens.contains(&access) {
-                (401, json!({"error": "Expired"}))
-            } else {
-                let logged = serde_json::from_slice(&body).unwrap_or_default();
-                server.log.push((format!("{method} {path}"), logged));
-                server.answer(&method, &path, &body, &own)
-            };
-            if let Some(index) = server.lost.iter().position(|route| path.ends_with(route)) {
-                server.lost.remove(index);
-                continue;
-            }
-            let answer = answer.to_string();
-            let _ = write!(stream, "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", answer.len());
+        let (method, path) = (&request.method, &request.path);
+        let (status, answer) = if server.refused_tokens.contains(&request.access) {
+            (401, json!({"error": "Expired"}))
+        } else {
+            let logged = serde_json::from_slice(&request.body).unwrap_or_default();
+            server.log.push((format!("{method} {path}"), logged));
+            server.answer(method, path, &request.body, own)
+        };
+        if let Some(index) = server.lost.iter().position(|route| path.ends_with(route)) {
+            server.lost.remove(index);
+            return None;
         }
-    });
-    origin
+        Some(Answer {
+            status,
+            head: "content-type: application/json\r\n".into(),
+            body: answer.to_string().into_bytes(),
+        })
+    })
 }
 
 #[derive(Default)]
@@ -227,7 +196,7 @@ fn key(root: &str, mode: &str, source: &str) -> ReviewedKey {
         source: source.into(),
     }
 }
-impl Outside for Desk {
+impl SignIn for Desk {
     fn access(&self, old: Option<&str>) -> Result<StudioAccess, String> {
         let mut studio = self.studio.lock().unwrap();
         if studio.starting {
@@ -243,6 +212,11 @@ impl Outside for Desk {
             account: studio.account.clone(),
         })
     }
+    fn signed_url(&self) -> fn(&str) -> Result<Url, String> {
+        |url| Url::parse(url).map_err(|error| error.to_string())
+    }
+}
+impl Outside for Desk {
     fn studio(&self, route: &str, body: &Value) -> Result<Value, Fail> {
         let mut studio = self.studio.lock().unwrap();
         if studio.archived {
@@ -265,9 +239,6 @@ impl Outside for Desk {
         }
         let url = format!("https://1ce.test/shared/{}", text("token"));
         studio_answer(200, json!({"id": "9f8e7d6c5b4a", "url": url}))
-    }
-    fn signed_url(&self) -> fn(&str) -> Result<Url, String> {
-        |url| Url::parse(url).map_err(|error| error.to_string())
     }
     fn exporting(&self) -> bool {
         *self.busy.lock().unwrap()
@@ -792,6 +763,7 @@ fn a_busy_app_keeps_the_job_in_line_and_a_project_goes_once() {
         .shared
         .add(again)
         .unwrap_err()
+        .error
         .contains("already on its way"));
     assert!(world.shared.remove(&id).is_err());
 }

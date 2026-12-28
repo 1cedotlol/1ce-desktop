@@ -1,32 +1,30 @@
 //! FL Studio straight to 1CE: export a project, let Ygor check the details, then upload it to the
 //! Library, a pack or a Pitch draft. Every step is saved, so closing the app or losing the
 //! internet never repeats a beat, a pack, a link or a draft.
-mod cloud;
-mod export;
+pub(crate) mod cloud;
+pub(crate) mod export;
 mod job;
 mod send;
-mod stems_zip;
+pub(crate) mod stems_zip;
 #[cfg(test)]
 mod tests;
 
 use crate::{
     connected_apps::busy_error,
-    desktop_upload::{
-        studio_access, StudioAccess, SIGN_IN, SIGN_IN_AGAIN, STUDIO_STARTING as STUDIO,
-    },
+    desktop_upload::{StudioAccess, SIGN_IN, SIGN_IN_AGAIN, STUDIO_STARTING as STUDIO},
     render::{
         finalize::{self, AttemptAudio, Request, ReviewedKey},
         jobs::{self, ExportInput, ExportJob, ExportState},
     },
 };
-use cloud::Fail;
+use cloud::{studio_starting, Fail, SignIn};
 use job::{Destination, Job, Key, Kind, Project, Shared, State};
 use reqwest::{Method, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
 use tauri::{async_runtime::block_on, AppHandle, Manager};
 
@@ -35,11 +33,8 @@ const LINK: &str = "/api/app/pitch-link";
 const TURN: &str = "Waiting for another export to finish";
 
 /// The rest of the app, as the two workers see it. Tests put a stand-in here.
-trait Outside: Send + Sync {
-    /// The sign-in of the Studio. `old`: a token that 1CE refused.
-    fn access(&self, old: Option<&str>) -> Result<StudioAccess, String>;
+trait Outside: SignIn + Send + Sync {
     fn studio(&self, route: &str, body: &Value) -> Result<Value, Fail>;
-    fn signed_url(&self) -> fn(&str) -> Result<Url, String>;
 
     fn exporting(&self) -> bool;
     fn start_export(&self, job: &Job) -> Result<(), String>;
@@ -54,15 +49,17 @@ trait Outside: Send + Sync {
 }
 
 struct App(AppHandle);
-impl Outside for App {
+impl SignIn for App {
     fn access(&self, old: Option<&str>) -> Result<StudioAccess, String> {
-        block_on(studio_access(&self.0, old))
-    }
-    fn studio(&self, route: &str, body: &Value) -> Result<Value, Fail> {
-        block_on(studio(&self.0, Method::POST, route, Some(body)))
+        self.0.access(old)
     }
     fn signed_url(&self) -> fn(&str) -> Result<Url, String> {
-        crate::desktop_upload::storage_url
+        self.0.signed_url()
+    }
+}
+impl Outside for App {
+    fn studio(&self, route: &str, body: &Value) -> Result<Value, Fail> {
+        block_on(studio(&self.0, Method::POST, route, Some(body)))
     }
     fn exporting(&self) -> bool {
         crate::audio_queue::busy() || self.0.state::<ExportState>().snapshot().1
@@ -104,7 +101,7 @@ impl Outside for App {
 }
 
 /// Asks the Studio on this computer, with the key that only this app has.
-async fn studio(
+pub(crate) async fn studio(
     app: &AppHandle,
     method: Method,
     route: &str,
@@ -123,15 +120,6 @@ async fn studio(
     let status = response.status().as_u16();
     let bytes = response.bytes().await.map_err(|_| Fail::later(STUDIO))?;
     studio_answer(status, serde_json::from_slice(&bytes).unwrap_or_default())
-}
-
-/// Right after the app opens, the Studio needs a few seconds: a send that goes
-/// on by itself looks again soon and not after the wait for a lost connection.
-fn studio_starting() -> Fail {
-    Fail::Later {
-        message: STUDIO.into(),
-        after: Some(5),
-    }
 }
 
 fn studio_answer(status: u16, body: Value) -> Result<Value, Fail> {
@@ -288,7 +276,7 @@ pub(crate) async fn fl_send_retry(
 pub(crate) fn fl_send_cancel(state: tauri::State<FlSends>, id: String) -> Result<Value, String> {
     let job = state.0.change(&id, Job::cancel)?;
     if job.state == State::Cancelled {
-        state.0.forget_zip(&id);
+        state.0.forget_work(&id);
     }
     Ok(job.view())
 }

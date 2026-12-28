@@ -9,10 +9,10 @@ use std::{
 };
 
 /// What 1CE takes for one stems file.
-pub(super) const LIMIT: u64 = 250 * 1024 * 1024;
+pub(crate) const LIMIT: u64 = 250 * 1024 * 1024;
 
 #[derive(Debug, PartialEq)]
-pub(super) enum Failed {
+pub(crate) enum Failed {
     /// Over the limit of 1CE: the stems stay on this PC.
     TooLarge,
     Cancelled,
@@ -65,7 +65,7 @@ impl<W: Write> Write for Counted<W> {
 }
 
 /// Writes `files` (name inside the ZIP, path) to `target`. A failed build leaves no file there.
-pub(super) fn build(
+pub(crate) fn build(
     files: &[(String, PathBuf)],
     target: &Path,
     limit: u64,

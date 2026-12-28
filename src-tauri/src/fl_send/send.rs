@@ -1,12 +1,12 @@
 //! Second half: uploads the checked files and puts the beat where Ygor chose. Each step is saved
 //! before and after it runs, so a new try goes on from the last finished one.
 use super::{
-    cloud::Cloud,
-    job::{now, uuid, Beat, Pack, Part, PartKind, Pitch, Upload},
+    cloud::{self, pause, signed_in, Cloud, Upload},
+    job::{now, uuid, Beat, Pack, Part, PartKind, Pitch},
     *,
 };
 use reqwest::Client;
-use std::{sync::atomic::Ordering, time::Duration};
+use std::sync::atomic::Ordering;
 
 fn due(job: &Job) -> bool {
     match job.state {
@@ -17,29 +17,11 @@ fn due(job: &Job) -> bool {
 }
 
 pub(super) fn run(shared: &Shared, outside: &dyn Outside) {
-    let client = loop {
-        match crate::desktop_upload::client() {
-            Ok(client) => break client,
-            Err(_) => std::thread::sleep(Duration::from_secs(30)),
-        }
-    };
+    let client = cloud::client();
     loop {
         let id = shared.wait_for(due);
         one(shared, outside, &client, &id);
     }
-}
-
-/// How long to wait after `attempts` tries in a row without a finished step.
-fn pause(attempts: u32, after: Option<u64>) -> u64 {
-    let usual = match attempts {
-        0 | 1 => 30,
-        2 => 60,
-        3 => 120,
-        4 => 300,
-        5 => 600,
-        _ => 900,
-    };
-    after.map_or(usual, |after| after.clamp(5, 3600))
 }
 
 /// One try of one job, until it is done, waits for the internet or needs a person.
@@ -88,23 +70,14 @@ pub(super) fn one(shared: &Shared, outside: &dyn Outside, client: &Client, id: &
             Err(Fail::Stop {
                 message,
                 destination,
+                ..
             }) => job.fail(message, destination),
             Err(Fail::Expired | Fail::Resend) => job.fail(SIGN_IN_AGAIN.into(), false),
         }
     });
     let over = |job: Job| matches!(job.state, State::Done | State::Cancelled);
     if shared.get(id).is_ok_and(over) {
-        shared.forget_zip(id);
-    }
-}
-
-fn sign_in(error: String) -> Fail {
-    if error == SIGN_IN {
-        Fail::stop(error)
-    } else if error == STUDIO {
-        studio_starting()
-    } else {
-        Fail::later(error)
+        shared.forget_work(id);
     }
 }
 
@@ -138,42 +111,22 @@ impl Sending<'_> {
 
     fn all(&self) -> Result<(), Fail> {
         self.local_files()?;
-        let mut access = self.outside.access(None).map_err(sign_in)?;
-        let mut renewed = None;
-        let mut resent = false;
-        loop {
-            self.account(&access.account)?;
-            let cloud = Cloud {
-                client: self.client.clone(),
-                origin: access.api.clone(),
-                token: access.token.clone(),
-                signed_url: self.outside.signed_url(),
-            };
-            match self.steps(&cloud) {
-                Err(Fail::Expired) => {
-                    // a renewed sign-in that finished nothing is refused for another reason
-                    let done = Some(self.job()?.steps_done());
-                    if done == renewed {
-                        return Err(Fail::stop(SIGN_IN_AGAIN));
-                    }
-                    renewed = done;
-                    access = self.outside.access(Some(&access.token)).map_err(sign_in)?;
-                }
-                Err(Fail::Resend) if !resent => {
-                    resent = true;
-                    self.note(|job| {
-                        job.uploads.clear();
-                        job.enter(State::Uploading, "Checking the files again");
-                    })?;
-                }
-                Err(Fail::Resend) => {
-                    return Err(Fail::stop(
-                        "1CE could not use the uploaded files. Try again in a few minutes.",
-                    ))
-                }
-                result => return result,
-            }
-        }
+        signed_in(
+            self.client,
+            self.outside,
+            || Ok(self.job()?.steps_done()),
+            || {
+                self.note(|job| {
+                    job.uploads.clear();
+                    job.enter(State::Uploading, "Checking the files again");
+                })
+                .map(|_| ())
+            },
+            |cloud, account| {
+                self.account(account)?;
+                self.steps(cloud)
+            },
+        )
     }
 
     /// Without a detected key, the export waited for the one that Ygor chose.
@@ -386,13 +339,14 @@ impl Sending<'_> {
         };
         if part.kind == PartKind::Stems && !part.path.exists() {
             let attempt = job.attempt.as_deref().unwrap_or(Path::new(""));
-            export::pack_stems(self.outside, attempt, &part.path, &job.live.stop).map_err(
-                |error| match error {
+            let audio = self.outside.audio(attempt)?;
+            export::pack_stems(audio, attempt, &part.path, &job.live.stop).map_err(|error| {
+                match error {
                     stems_zip::Failed::Cancelled => Fail::Cancelled,
                     stems_zip::Failed::Other(error) => Fail::stop(error),
                     stems_zip::Failed::TooLarge => Fail::stop("The stems are over 250 MB."),
-                },
-            )?;
+                }
+            })?;
         }
         let changed = "The exported files are not on this PC anymore, or they changed.";
         let mut asset = block_on(crate::desktop_upload::asset(
@@ -417,15 +371,8 @@ impl Sending<'_> {
                 }
             })?
             .live;
-        let (file, url) = block_on(cloud.init(&asset))?;
-        self.uploaded(&sha, file, url.is_none())?;
-        let Some(url) = url else {
-            return Ok(file);
-        };
-        block_on(cloud.put(url, asset, &live.sent, &live.stop))?;
-        let file = block_on(cloud.complete(file, false))?
-            .ok_or_else(|| Fail::later("1CE did not keep the file. The app tries again."))?;
-        self.uploaded(&sha, file, true)
+        let save = |file, ready| self.uploaded(&sha, file, ready).map(|_| ());
+        block_on(cloud.upload(asset, &live.sent, &live.stop, save))
     }
     fn uploaded(&self, sha: &str, id: u64, ready: bool) -> Result<u64, Fail> {
         let edit = |job: &mut Job| {
