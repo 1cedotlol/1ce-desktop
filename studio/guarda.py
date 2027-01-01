@@ -119,12 +119,15 @@ def _encostar(path):
     while os.path.exists(destino):
         n += 1
         destino = f"{base}-{n}"
+    outros = danificados(path.removesuffix(".bak"))
+    # a ordem é a de quando foi encostado, não a da última gravação, e vale também no mesmo instante ou com o relógio atrasado
+    hora = max([time.time_ns()] + [os.stat(p).st_mtime_ns + 1000 for p in outros])
     _insistir(lambda: os.replace(path, destino))
     try:
-        os.utime(destino)  # a ordem é a de quando foi encostado, não a da última gravação
+        os.utime(destino, ns=(hora, hora))
     except OSError:
         pass
-    _apagar(danificados(path.removesuffix(".bak"))[:-MAX_DANIFICADOS])
+    _apagar(outros[:max(0, len(outros) + 1 - MAX_DANIFICADOS)])  # o de agora sempre fica
 
 
 def danificados(path):

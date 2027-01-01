@@ -88,18 +88,19 @@ fn damaged(path: &Path) -> Vec<PathBuf> {
 }
 
 /// Takes a damaged file (`path` or its copy) out of the way. Only the name changes.
+/// Of the older ones, the first go away. The new one always stays, also if the clock went back.
 fn set_aside(path: &Path, file: &Path) -> io::Result<()> {
-    let when = chrono::Local::now().format(".damaged-%Y%m%d-%H%M%S");
+    let when = chrono::Local::now().format(".damaged-%Y%m%d-%H%M%S-%3f");
     let mut target = beside(file, &when.to_string());
     let mut n = 1;
     while target.exists() {
         n += 1;
         target = beside(file, &format!("{when}-{n}"));
     }
+    let mut older = damaged(path);
     insist(WAIT, || fs::rename(file, &target))?;
-    let mut kept = damaged(path);
-    kept.truncate(kept.len().saturating_sub(KEEP_DAMAGED));
-    for old in kept {
+    older.truncate((older.len() + 1).saturating_sub(KEEP_DAMAGED));
+    for old in older {
         let _ = fs::remove_file(old);
     }
     Ok(())
@@ -290,6 +291,23 @@ mod tests {
             .map(|file| fs::read_to_string(file).unwrap())
             .collect();
         assert_eq!(kept, ["broken 3", "broken 4", "broken 5"]);
+    }
+
+    #[test]
+    fn the_newest_damaged_file_stays_when_the_clock_goes_back() {
+        let place = Place::new();
+        save(&place.path, &folders("A")).unwrap();
+        for day in 1..=3 {
+            let name = format!(".damaged-2999010{day}-000000-000");
+            fs::write(beside(&place.path, &name), format!("day {day}")).unwrap();
+        }
+        fs::write(&place.path, "now").unwrap();
+        assert_eq!(place.load(), Ok(Some(folders("A"))));
+        let kept: Vec<String> = damaged(&place.path)
+            .iter()
+            .map(|file| fs::read_to_string(file).unwrap())
+            .collect();
+        assert_eq!(kept, ["now", "day 2", "day 3"]);
     }
 
     #[test]

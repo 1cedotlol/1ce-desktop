@@ -122,13 +122,24 @@ class Guarda(Base):
         poe(bib.CONFIG, b"")
         poe(bib.CONFIG + ".bak", b"\0" * 9)
         bib.config()
-        self.assertEqual(sorted(len(le(p)) for p in guarda.danificados(bib.CONFIG)), [0, 6, 9])  # os 3 últimos, contando a cópia
+        self.assertEqual([len(le(p)) for p in guarda.danificados(bib.CONFIG)], [6, 0, 9])  # os 3 últimos, contando a cópia
         self.assertEqual(avisos(), [("folders", "restored"), ("folders", "lost")])  # um de cada, até o "Got it"
         for p in glob.glob(os.path.join(AVISOS, "*.json")):
             os.remove(p)
         poe(bib.CONFIG, b"\0")
         bib.config()
         self.assertEqual(avisos(), [("folders", "lost")])  # um dano novo depois do "Got it" avisa de novo
+
+    def test_o_danificado_mais_novo_fica_mesmo_com_o_relogio_atrasado(self):
+        bib.salvar_config({"pastas": ["C:\\Beats"], "tags": []})
+        for n in range(1, 4):
+            p = f"{bib.CONFIG}.damaged-2999010{n}-000000"
+            poe(p, b"\0" * n)
+            os.utime(p, (32472144000 + n, 32472144000 + n))
+        for n in (7, 8):
+            poe(bib.CONFIG, b"\0" * n)
+            self.assertEqual(bib.config()["pastas"], ["C:\\Beats"])
+        self.assertEqual([len(le(p)) for p in guarda.danificados(bib.CONFIG)], [3, 7, 8])
 
     def test_arquivo_sumido_volta_da_copia(self):
         bib.salvar_config({"pastas": ["C:\\Beats"], "tags": []})
