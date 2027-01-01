@@ -5,6 +5,7 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
 import biblioteca as bib
+import guarda
 import servicos as sv
 
 VOTOS = os.path.join(bib.DADOS, "stems-votos.json")
@@ -52,10 +53,10 @@ def ff(entrada, *args):
 
 # ---------- votos ----------
 def votos():
-    v = bib.ler_json(VOTOS, None)
+    v = guarda.ler(VOTOS, None)
     if v is None:
         v = _importar_ron()
-        bib.gravar_json(VOTOS, v)
+        guarda.gravar(VOTOS, v)
     return v
 
 
@@ -94,17 +95,17 @@ def votar(bid, v):
             d[bid] = {"v": v, "por": "Studio", "quando": int(time.time())}
         else:
             d.pop(bid, None)
-        bib.gravar_json(VOTOS, d)
+        guarda.gravar(VOTOS, d)
     return d.get(bid)
 
 
 def rechavear(velho, novo):
     for arq in (VOTOS, ENVIOS):
         with _vlock:
-            d = bib.ler_json(arq, None)
+            d = guarda.ler(arq, None)
             if d and velho in d:
                 d[novo] = d.pop(velho)
-                bib.gravar_json(arq, d)
+                guarda.gravar(arq, d)
     with _lock:
         _cache.pop(velho, None)
 
@@ -138,7 +139,7 @@ def bloqueio(b):
 
 def fila():
     v = votos()
-    envios = bib.ler_json(ENVIOS, {})
+    envios = guarda.ler(ENVIOS, {})
     idx = _indice_1ce() if sv.contas.ler("onece") else None
     idx_m = _indice_1ce("song") if idx is not None else None
     out = []
@@ -409,9 +410,9 @@ def _enviar(bid, b):
             if aviso:
                 feito["aviso"] = aviso
         with _vlock:
-            d = bib.ler_json(ENVIOS, {})
+            d = guarda.ler(ENVIOS, {})
             d[bid] = feito
-            bib.gravar_json(ENVIOS, d)
+            guarda.gravar(ENVIOS, d)
         JOBS[bid].update(ativo=False, fase="Pronto", feito=feito)
     except (sv.ErroServico, OSError, zipfile.BadZipFile) as e:
         JOBS[bid].update(ativo=False, fase="Failed", erro=str(e)[:300])

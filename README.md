@@ -2,13 +2,14 @@
 
 Windows-first local workflow for FL Studio producers, built with Tauri 2, Rust, React and TypeScript.
 
-**Version: 0.2.0-alpha.8.** The main window is the 1CE Studio: real beats from the folders you choose, beat review, export, and the production Timer in one place. Musical key detection is experimental. Samply, Google Drive and other storage providers are added by the user. "Sign in with 1CE" uses the same account as 1ce.lol: the browser signs in and hands this PC its own renewable session, encrypted by Windows (a pasted 1CE API key still works as an alternative). Once signed in, the user can pick beat files in Google Drive through 1CE (only the picked files, nothing to install). Whole Google Drive folders are still read through the Google Drive for desktop app (Drive mounted as a disk such as `G:`), with no key. 1CE Library, licensing, and automatic updates are pending.
+**Version: 0.2.0-alpha.22.** The main window is the 1CE Studio: real beats from the folders you choose, beat review, export, and the production Timer in one place. Musical key detection is experimental. Samply, Google Drive and other storage providers are added by the user. "Sign in with 1CE" uses the same account as 1ce.lol: the browser signs in and hands this PC its own renewable session, encrypted by Windows (a pasted 1CE API key still works as an alternative). Once signed in, the user can pick beat files in Google Drive through 1CE (only the picked files, nothing to install). Whole Google Drive folders are still read through the Google Drive for desktop app (Drive mounted as a disk such as `G:`), with no key. The app tells the user when there is a newer version and opens the installer in the browser; it does not install by itself. 1CE Library and licensing are pending.
 
 ## 1CE Studio
 
 - The Studio source lives in `studio/` (Python standard library plus one `index.html`). `npm run studio:sync` copies it into the installer; `npm run tauri build` does this automatically.
 - The app starts it with `pythonw.exe` (Python 3.10 or newer, or the path in `ONECE_STUDIO_PYTHON`) on `127.0.0.1:8795` and shows it in the main window. Studio data stays in the user's profile, never in the repo.
 - New installs start with no beat folders; choose them in the Studio settings.
+- Sign-in, folders and settings have a copy and come back after a power cut or a damaged file. See [Data safety](docs/data-safety.md).
 
 ## Beat Review
 
@@ -78,3 +79,4 @@ Real FL tests are ignored by default and require explicit disposable fixtures. N
 - [Roadmap and remaining gates](docs/ROADMAP.md)
 - [Development workflow](docs/WORKFLOW.md)
 - [Validation evidence](docs/VALIDATION.md)
+- [Data safety and the new version notice](docs/data-safety.md)

@@ -1,10 +1,11 @@
 # Chaves de API do usuário (Samply e 1CE) e a sessão do "Entrar com 1CE" (par de tokens do Desktop).
 # Ficam cifradas com a conta do Windows (DPAPI): o arquivo só abre neste PC, com este usuário.
 # O navegador nunca recebe chave nem token de volta.
-import base64, ctypes, os, threading, time
+import base64, ctypes, os, sys, threading, time
 from ctypes import wintypes
 
-from biblioteca import DADOS, ler_json, gravar_json
+import guarda
+from biblioteca import DADOS
 
 ARQ = os.path.join(DADOS, "contas.json")
 SERVICOS = {"samply": "Samply", "onece": "1CE"}
@@ -49,8 +50,13 @@ def _dpapi(cifrar, data):
         _k.LocalFree(ctypes.cast(saida.pbData, ctypes.c_void_p))
 
 
+def _tudo():
+    """Os registros guardados, sempre os últimos gravados (o token de renovação só vale uma vez)."""
+    return guarda.ler_numerado(ARQ)
+
+
 def ler(servico):
-    reg = ler_json(ARQ, {}).get(servico)
+    reg = _tudo().get(servico)
     if not reg:
         return None
     try:
@@ -62,44 +68,54 @@ def ler(servico):
 def salvar(servico, chave, info):
     blob = base64.b64encode(_dpapi(True, chave.encode("utf-8"))).decode()
     with _lock:
-        d = ler_json(ARQ, {})
+        d = _tudo()
         d[servico] = {"blob": blob, "info": info, "quando": int(time.time())}
-        gravar_json(ARQ, d)
+        guarda.gravar_numerado(ARQ, d)
 
 
 def info(servico):
-    reg = ler_json(ARQ, {}).get(servico) or {}
+    reg = _tudo().get(servico) or {}
     return reg.get("info") or {}
 
 
 def trocar(servico, chave):
-    """Troca só o segredo guardado (o par novo de tokens da sessão 1CE), mantendo info e data."""
+    """Troca só o segredo guardado (o par novo de tokens da sessão 1CE), mantendo info e data.
+    Se o disco não aceitar agora, o par novo já vale na memória e é gravado na próxima leitura."""
     blob = base64.b64encode(_dpapi(True, chave.encode("utf-8"))).decode()
     with _lock:
-        d = ler_json(ARQ, {})
+        d = _tudo()
         if servico not in d:
             return False
         d[servico]["blob"] = blob
-        gravar_json(ARQ, d)
+        try:
+            guarda.gravar_numerado(ARQ, d)
+        except OSError as e:
+            print(f"login ainda não gravado no disco: {e}", file=sys.stderr, flush=True)
         return True
 
 
 def atualizar_info(servico, info):
     with _lock:
-        d = ler_json(ARQ, {})
+        d = _tudo()
         if servico in d:
             d[servico]["info"] = {**d[servico].get("info", {}), **info}
-            gravar_json(ARQ, d)
+            guarda.gravar_numerado(ARQ, d)
 
 
 def remover(servico):
     with _lock:
-        d = ler_json(ARQ, {})
+        d = _tudo()
         if d.pop(servico, None) is not None:
-            gravar_json(ARQ, d)
+            guarda.gravar_numerado(ARQ, d)
+
+
+def esquecer(servico):
+    """O usuário desconectou: a chave sai do arquivo, da cópia e também dos arquivos danificados guardados."""
+    remover(servico)
+    guarda.esquecer_danificados(ARQ)
 
 
 def resumo():
-    d = ler_json(ARQ, {})
+    d = _tudo()
     return {s: {"conectado": s in d, "nome": n, **(d[s].get("info", {}) if s in d else {}),
                 "desde": d[s].get("quando") if s in d else None} for s, n in SERVICOS.items()}

@@ -164,6 +164,7 @@ fn launch(app: &AppHandle) -> Result<Child, String> {
         .env("STUDIO_MIDIA", &midia)
         .env("STUDIO_TOKEN", &token)
         .env("STUDIO_APP", "1")
+        .env("STUDIO_AVISOS", crate::notices::folder(app)?)
         .env("STUDIO_PARENT_PID", std::process::id().to_string())
         .env("PYTHONIOENCODING", "utf-8")
         .stdin(Stdio::null())

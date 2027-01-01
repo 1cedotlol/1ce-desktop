@@ -16,6 +16,7 @@ pub(crate) mod wave;
 mod win32;
 pub use jobs::ExportState;
 
+use crate::safe_file;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -151,11 +152,8 @@ fn validate_config(config: &ExportConfig) -> Result<(), String> {
 
 #[tauri::command]
 pub fn get_export_config(app: tauri::AppHandle) -> Result<ExportConfig, String> {
-    let path = config_path(&app)?;
-    if path.exists() {
-        return serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
-            .map(migrate_config)
-            .map_err(|e| e.to_string());
+    if let Some(config) = safe_file::load(&config_path(&app)?, "export")? {
+        return Ok(migrate_config(config));
     }
     let default_exe = Path::new("C:\\Program Files\\Image-Line\\FL Studio 2024\\FL64.exe");
     Ok(ExportConfig {
@@ -175,14 +173,8 @@ pub fn save_export_config(
 ) -> Result<ExportConfig, String> {
     let config = migrate_config(config);
     validate_config(&config)?;
-    let path = config_path(&app)?;
-    fs::create_dir_all(path.parent().ok_or("Invalid config directory")?)
-        .map_err(|e| e.to_string())?;
-    fs::write(
-        path,
-        serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
+    safe_file::save(&config_path(&app)?, &config)
+        .map_err(|e| format!("Could not save the export settings: {e}"))?;
     Ok(config)
 }
 

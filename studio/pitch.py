@@ -8,6 +8,7 @@ from datetime import datetime
 from urllib.parse import quote, urlsplit
 
 import biblioteca as bib
+import guarda
 import servicos as sv
 import sessao
 
@@ -53,16 +54,10 @@ def _vazio():
 
 
 def _ler():
-    if not os.path.exists(ARQ):
-        return _vazio()
     try:
-        with open(ARQ, encoding="utf-8-sig") as f:
-            d = json.load(f)
-    except (OSError, ValueError):
-        d = None
-    if not isinstance(d, dict) or not isinstance(d.get("contatos"), list) or not isinstance(d.get("envios"), list):
-        # nunca grava por cima de uma lista que não deu para ler
-        raise sv.ErroServico("Could not read your Pitch list (dados/pitch.json). Nothing was changed.", 500)
+        d = guarda.ler(ARQ, _vazio(), lambda d: isinstance(d.get("contatos"), list) and isinstance(d.get("envios"), list))
+    except OSError:
+        raise sv.ErroServico("Another program is using your Pitch list (dados/pitch.json). Nothing was changed. Try again.", 500)
     m = d.get("modelos") if isinstance(d.get("modelos"), dict) else {}
     d["modelos"] = {k: m[k] if isinstance(m.get(k), str) else v for k, v in MODELOS.items()}
     if not isinstance(d.get("meta"), dict):
@@ -71,7 +66,7 @@ def _ler():
 
 
 def _gravar(d):
-    bib.gravar_json(ARQ, d)
+    guarda.gravar(ARQ, d)
 
 
 def publico(d=None):

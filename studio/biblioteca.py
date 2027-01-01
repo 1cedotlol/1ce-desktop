@@ -4,6 +4,8 @@ import hashlib, json, os, re, threading, time, unicodedata
 from collections import Counter
 from functools import lru_cache
 
+import guarda
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 DADOS = os.environ.get("STUDIO_DADOS") or os.path.join(HERE, "dados")  # outra pasta só para testes
 CONFIG = os.path.join(DADOS, "config.json")
@@ -20,32 +22,23 @@ KEY_RE = re.compile(r"\b(\d{2,3})\s*(?:bpm)?\s+([a-g][#b]?m?)(?=\s|$|@|\))", re.
 # "c# 140 nome": tom antes do BPM no começo do nome
 KEY_INI = re.compile(r"^\s*(?P<k>[a-g][#b]?m?)\s+(?P<b>\d{2,3})\b", re.I)
 
-_io = threading.Lock()
 
-
+# Arquivos de fora e caches, que podem ser refeitos. O que é do usuário (login, pastas, votos…) passa por guarda.ler/gravar.
 def ler_json(path, padrao):
     try:
-        with open(path, encoding="utf-8-sig") as f:
-            return json.load(f)
+        dados = guarda.ler_bytes(path)
+        return padrao if dados is None else json.loads(dados.decode("utf-8-sig"))
     except (OSError, ValueError):
         return padrao
 
 
 def gravar_json(path, obj):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with _io:
-        tmp = f"{path}.{threading.get_ident()}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(obj, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, path)
+    guarda.escrever(path, guarda.em_json(obj))
 
 
 # ---------- ajustes ----------
 def config():
-    c = ler_json(CONFIG, None)
-    if c is None:
-        c = {"pastas": [], "tags": []}
-        gravar_json(CONFIG, c)
+    c = guarda.ler(CONFIG, {}, lambda c: all(isinstance(c.get(k, []), list) for k in ("pastas", "tags")))
     c.setdefault("pastas", [])
     c.setdefault("tags", [])
     return c
@@ -55,7 +48,7 @@ _TAGS = {"v": None}
 
 
 def salvar_config(c):
-    gravar_json(CONFIG, c)
+    guarda.gravar(CONFIG, c)
     _TAGS["v"] = None
 
 
@@ -531,8 +524,7 @@ def _aplicar(cru, dec):
 
 
 def decisoes():
-    d = ler_json(MUSICAS, {})
-    return d if isinstance(d, dict) else {}
+    return guarda.ler(MUSICAS, {})
 
 
 CACHE = {"beats": {}, "cru": {}, "t": 0}

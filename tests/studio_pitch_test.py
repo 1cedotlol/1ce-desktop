@@ -1,7 +1,7 @@
 # Testes da aba Pitch do Studio (studio/pitch.py e as rotas /api/pitch* do server.py).
 # Usa uma pasta de dados temporária e uma 1CE falsa em 127.0.0.1: nenhum link real é criado e nenhuma DM é aberta.
 # Rodar: python -I tests/studio_pitch_test.py
-import json, os, re, shutil, sys, tempfile, threading, time, unittest
+import glob, json, os, re, shutil, sys, tempfile, threading, time, unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -122,6 +122,13 @@ threading.Thread(target=STUDIO.serve_forever, daemon=True).start()
 BASE = "http://127.0.0.1:8899"
 
 
+def apaga_lista():
+    """A lista e a cópia dela: só sem as duas o app começa do zero sem aviso (studio/guarda.py)."""
+    for p in (pitch.ARQ, pitch.ARQ + ".bak"):
+        if os.path.exists(p):
+            os.remove(p)
+
+
 def chama(path, body=None, origem=BASE):
     h = {"Host": "127.0.0.1:8899"}
     data = None
@@ -139,8 +146,7 @@ def chama(path, body=None, origem=BASE):
 
 class Pitch(unittest.TestCase):
     def setUp(self):
-        if os.path.exists(pitch.ARQ):
-            os.remove(pitch.ARQ)
+        apaga_lista()
         pitch.esquecer()
         ig_conta.cancelar()
         ig_conta.ULTIMO["r"] = None
@@ -292,14 +298,16 @@ class Pitch(unittest.TestCase):
         st, r = chama("/api/pitch/modelos", {"loop": "x" * 1001})
         self.assertEqual(st, 400)
 
-    def test_arquivo_estragado_nao_e_sobrescrito(self):
-        os.makedirs(os.path.dirname(pitch.ARQ), exist_ok=True)
+    def test_arquivo_estragado_volta_da_copia_e_nao_e_apagado(self):
+        ana = self.novo()
         with open(pitch.ARQ, "w", encoding="utf-8") as f:
             f.write("{quebrado")
-        st, r = chama("/api/pitch/contato", {"ig": "ana", "conversa": True})
-        self.assertEqual(st, 500)
-        self.assertIn("Nothing was changed", r["erro"])
-        with open(pitch.ARQ, encoding="utf-8") as f:
+        st, r = chama("/api/pitch/contato", {"ig": "bia", "conversa": True})
+        self.assertEqual(st, 200, r)
+        self.assertEqual({c["ig"] for c in chama("/api/pitch")[1]["contatos"]}, {ana["ig"], "bia"})
+        danificados = glob.glob(pitch.ARQ + ".damaged-*")
+        self.assertEqual(len(danificados), 1)
+        with open(danificados[0], encoding="utf-8") as f:
             self.assertEqual(f.read(), "{quebrado")
 
     def _dois_links(self):
@@ -705,7 +713,7 @@ class Pitch(unittest.TestCase):
         self.assertEqual(self.app("/api/app/pitch-link", pedido), (200, r))
         self.assertEqual(len(chama("/api/pitch")[1]["envios"]), 1)
         # a resposta da 1CE se perdeu antes de gravar: o mesmo token volta e o link continua um só
-        os.remove(pitch.ARQ)
+        apaga_lista()
         c = self.novo(nome="Ana")
         self.app("/api/app/pitch-link", {**pedido, "contato": c["id"]})
         self.assertEqual(Falsa1CE.links, [("beat", B1, t)])

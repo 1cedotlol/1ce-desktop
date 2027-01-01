@@ -3,6 +3,7 @@
 import os, re, threading, time
 
 import biblioteca as bib
+import guarda
 import servicos as sv
 
 ESTADO = os.path.join(bib.DADOS, "nomes.json")
@@ -17,7 +18,7 @@ _lock = threading.Lock()
 
 
 def estado():
-    return bib.ler_json(ESTADO, {})
+    return guarda.ler(ESTADO, {})
 
 
 def _grava(fid, **kw):
@@ -25,7 +26,7 @@ def _grava(fid, **kw):
         d = estado()
         reg = {**d.get(fid, {}), **kw}
         d[fid] = {k: v for k, v in reg.items() if v is not None}
-        bib.gravar_json(ESTADO, d)
+        guarda.gravar(ESTADO, d)
 
 
 # ---------- comparação ----------
@@ -268,7 +269,7 @@ def rechavear(velho, novo):
                 reg["local"] = novo
                 mudou = True
         if mudou:
-            bib.gravar_json(ESTADO, d)
+            guarda.gravar(ESTADO, d)
     import musica, stems
     stems.rechavear(velho, novo)
     musica.rechavear(velho, novo)

@@ -10,6 +10,7 @@ import threading, time
 from urllib.parse import quote
 
 import biblioteca as bib
+import guarda
 import servicos as sv
 
 _lock = threading.Lock()
@@ -29,7 +30,7 @@ def _gravar(mudar):
     with _lock:
         d = bib.decisoes()
         mudar(d)
-        bib.gravar_json(bib.MUSICAS, d)
+        guarda.gravar(bib.MUSICAS, d)
 
 
 def rechavear(velho, novo):

@@ -1,6 +1,6 @@
 [package]
 name = "onece-desktop"
-version = "0.2.0-alpha.20"
+version = "0.2.0-alpha.22"
 description = "1CE Desktop — local beat production workflow"
 authors = ["1CE"]
 edition = "2021"
@@ -24,6 +24,7 @@ serde_json = "1"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls", "stream"] }
 base64 = "0.23"
 getrandom = "0.4"
+semver = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["fs", "io-util", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["io"] }

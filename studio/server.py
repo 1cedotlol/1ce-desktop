@@ -1,4 +1,5 @@
-# 1CE Studio local. Lê as pastas de beats escolhidas em Ajustes e a pasta Projects do export; posts e modelos ficam no navegador.
+# 1CE Studio local. Lê as pastas de beats escolhidas em Ajustes e a pasta Projects do export. Posts, modelos e ajustes de tela
+# ficam na janela do app, com uma cópia em "dados/tela.json" (rota /api/tela) para o dia em que a janela perder os dela.
 # Fotos e vídeos enviados no editor ficam só neste PC, na pasta "midia". Chaves do Samply/1CE ficam
 # cifradas pelo Windows em "dados" e nunca voltam para o navegador.
 import hashlib, hmac, json, os, re, sys, mimetypes, urllib.parse, threading, time
@@ -8,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # roda com python -I, que não põe a pasta do script no caminho
 
 import biblioteca as bib
-import acervo, contas, gdrive, gdrive_conta, ig_conta, migracao, musica, nomes, pitch, pitch_email, sessao, stems
+import acervo, contas, gdrive, gdrive_conta, guarda, ig_conta, migracao, musica, nomes, pitch, pitch_email, sessao, stems
 import servicos as sv
 
 PORT = int(os.environ.get("STUDIO_PORT", "8795"))  # 8787 continua sendo a prévia do James
@@ -20,6 +21,9 @@ MIDIA = os.environ.get("STUDIO_MIDIA") or os.path.join(HERE, "midia")
 TOKEN = os.environ.get("STUDIO_TOKEN", "")
 MAXUP = 2 * 1024 ** 3
 MAXJSON = 1024 * 1024
+TELA = os.path.join(bib.DADOS, "tela.json")
+MAXTELA = 16 * 1024 * 1024
+TELA_RE = re.compile(r"^studio-[A-Za-z0-9_-]{1,80}$")
 HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
 ORIGENS = {f"http://{h}" for h in HOSTS}
 MIDIA_RE = re.compile(r"^/midia/([0-9a-f]{16}\.[a-z0-9]{2,4})$")
@@ -100,6 +104,21 @@ def _conectar(svc, body):
     return _contas()
 
 
+def _tela_ok(d):
+    return isinstance(d.get("itens"), dict) and isinstance(d.get("n"), int)
+
+
+def _salvar_tela(body):
+    """A cópia do que a janela guarda. `n` cresce a cada cópia: a janela com um `n` menor perdeu gravações."""
+    itens, n = body.get("itens"), body.get("n")
+    if not isinstance(itens, dict) or type(n) is not int or n < 0 \
+            or not all(TELA_RE.match(k) and isinstance(v, str) for k, v in itens.items()):
+        raise ValueError("Invalid request.")
+    if guarda.ler(TELA, {}, _tela_ok).get("itens") != itens:
+        guarda.gravar(TELA, {"n": n, "itens": itens})
+    return {"ok": True}
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -124,12 +143,12 @@ class H(BaseHTTPRequestHandler):
         self.send(421, {"erro": "Open the app through localhost."})
         return False
 
-    def corpo(self):
+    def corpo(self, limite=MAXJSON):
         try:
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             n = 0
-        if n > MAXJSON:
+        if n > limite:
             raise ValueError("Request too large.")
         raw = self.rfile.read(n) if n > 0 else b""
         try:
@@ -294,6 +313,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"locais": gdrive.achar(), "pastas": gdrive.publico()})
         if path == "/api/config":
             return self.send(200, _config_publica())
+        if path == "/api/tela":
+            return self.send(200, guarda.ler(TELA, {"n": 0, "itens": {}}, _tela_ok), extra={"Cache-Control": "no-store"})
         if path == "/api/samply/projetos":
             return self.send(200, {"projetos": sv.samply_projetos()})
         if path == "/api/nomes":
@@ -379,7 +400,12 @@ class H(BaseHTTPRequestHandler):
         self.protegido(lambda: self.post(path))
 
     def post(self, path):
+        if path == "/api/tela":
+            return self.send(200, _salvar_tela(self.corpo(MAXTELA)))
         body = self.corpo()
+        if path == "/api/tela/voltou":  # a janela estava sem os dados dela e voltou desta cópia
+            guarda.avisar("screen", "restored", os.path.join(bib.DADOS, "avisos"))
+            return self.send(200, {"ok": True})
         m = CONTA_RE.match(path)
         if m:
             svc = m.group(1)
@@ -395,7 +421,7 @@ class H(BaseHTTPRequestHandler):
                 if svc == "onece" and sessao.ativa():
                     sessao.sair()
                 else:
-                    contas.remover(svc)
+                    contas.esquecer(svc)
                 if svc == "onece":
                     sv.onece_esquecer()
                     pitch.esquecer()
@@ -505,6 +531,8 @@ class H(BaseHTTPRequestHandler):
                     h.update(chunk)
                     f.write(chunk)
                     left -= len(chunk)
+                f.flush()
+                os.fsync(f.fileno())  # o nome vem do conteúdo: um arquivo pela metade ficaria no lugar do bom para sempre
         except OSError:
             left = -1
         if left:
