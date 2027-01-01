@@ -18,7 +18,10 @@ enum Halt {
 pub(super) fn run(shared: &Shared, outside: &dyn Outside) {
     loop {
         let id = shared.wait_for(|job| job.state == State::Queued);
-        if !one(shared, outside, &id) {
+        let running = work::turn(work::Kind::Export);
+        let ran = one(shared, outside, &id);
+        drop(running);
+        if !ran {
             std::thread::sleep(Duration::from_secs(2));
         }
     }

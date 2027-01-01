@@ -11,3 +11,4 @@ src-tauri/gen/
 .idea/
 src-tauri/studio/*
 !src-tauri/studio/README.md
+/release/

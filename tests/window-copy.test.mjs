@@ -51,7 +51,7 @@ function open({ own = {}, copy = { n: 0, itens: {} }, room = Infinity, app = tru
     },
   });
   return {
-    data, localStorage, sent, told, timers, state,
+    window, data, localStorage, sent, told, timers, state,
     async pass() { for (const t of timers.splice(0, timers.length, ...timers.map(() => ({ run: null })))) await t.run?.() },
   };
 }
@@ -100,6 +100,17 @@ test('changes go to the copy, without the waveforms', async () => {
     { n: 3, itens: { 'studio-v5': posts('B') } },
   ]);
   assert.equal(w.data.get('studio-copia-n'), '3');
+});
+
+test('an update sends what is pending without waiting, and nothing when it is all there', async () => {
+  const w = open({ own: { 'studio-v5': posts('A') } });
+  await w.pass();
+  w.localStorage.setItem('studio-v5', posts('B'));
+  await w.window.copiaTela();
+  assert.deepEqual(w.sent.at(-1).itens, { 'studio-v5': posts('B') });
+  assert.ok(w.timers.every(t => !t.run));
+  await w.window.copiaTela();
+  assert.equal(w.sent.length, 2);
 });
 
 test('a copy that failed is sent again', async () => {

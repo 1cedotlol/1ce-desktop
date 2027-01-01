@@ -1,7 +1,7 @@
 {
   "name": "1ce-desktop",
   "private": true,
-  "version": "0.2.0-alpha.22",
+  "version": "0.2.0-alpha.23",
   "type": "module",
   "scripts": {
     "dev": "vite",

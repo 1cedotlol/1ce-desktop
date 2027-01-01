@@ -23,6 +23,7 @@ mod studio;
 mod task_overlay;
 mod update;
 mod whatsapp;
+mod work;
 
 use serde::Serialize;
 use tauri::Manager;
@@ -132,6 +133,8 @@ pub fn run() {
             }
         })
         .plugin(tauri_plugin_dialog::init())
+        // only the engine uses it, see update/package.rs: the pages have no permission for it
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             get_app_status,
             explorer::take_explorer_requests,
@@ -226,7 +229,10 @@ pub fn run() {
             notices::data_notices_seen,
             update::update_status,
             update::update_check,
-            update::update_download
+            update::update_download,
+            update::update_install,
+            update::update_cancel,
+            update::update_seen
         ])
         .build(tauri::generate_context!())
         .expect("failed to build 1CE Desktop")

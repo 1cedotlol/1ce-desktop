@@ -12,6 +12,7 @@ use crate::{
     fl_send::cloud::SignIn,
     render::{finalize::Receipt, jobs, ExportState},
     safe_file,
+    work::{self, Kind},
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use reqwest::{Client, Method, StatusCode};
@@ -1173,7 +1174,8 @@ impl Agent {
         let hash = list_hash(&self.projects);
         let full = self.sent_for.as_ref() != Some(&(account.clone(), true))
             || self.sent_hash.as_ref() != Some(&hash);
-        let busy = self.busy();
+        let running = work::begin(Kind::Busy).ok();
+        let busy = running.is_none() || self.busy();
         if full || (busy && due(self.last_put, HEARTBEAT)) {
             let projects = full.then(|| self.projects.clone());
             if let Err(fail) = self.put(true, projects) {
@@ -1201,6 +1203,9 @@ impl Agent {
                     .and_then(|job| serde_json::from_value::<Job>(job).ok());
                 match job {
                     Some(job) if job_id_shape(&job.id) => {
+                        if let Some(running) = &running {
+                            running.becomes(Kind::Export);
+                        }
                         self.run_job(job, &settings);
                         // Exported projects moved to Projects: their keys change.
                         self.rescanned = None;

@@ -1,3 +1,4 @@
+use crate::work::{self, Kind};
 use serde::{Deserialize, Serialize};
 use std::{
     path::Path,
@@ -8,7 +9,8 @@ use std::{
 };
 
 static BUSY: AtomicBool = AtomicBool::new(false);
-pub(crate) struct Reservation;
+/// The queue, and the app kept open until it is free again.
+pub(crate) struct Reservation(#[allow(dead_code)] work::Running);
 impl Drop for Reservation {
     fn drop(&mut self) {
         BUSY.store(false, Ordering::Release);
@@ -17,10 +19,11 @@ impl Drop for Reservation {
 pub(crate) fn busy() -> bool {
     BUSY.load(Ordering::Acquire)
 }
-pub(crate) fn reserve() -> Result<Reservation, String> {
+pub(crate) fn reserve(kind: Kind) -> Result<Reservation, String> {
+    let running = work::begin(kind)?;
     BUSY.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .map_err(|_| "Another queue operation is running".to_string())?;
-    Ok(Reservation)
+    Ok(Reservation(running))
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -88,7 +91,7 @@ fn start_analysis(
         return Err("Choose between 1 and 250 audio files".into());
     }
     let _ = template;
-    let reservation = reserve()?;
+    let reservation = reserve(Kind::Analysis)?;
     let mut seen = std::collections::HashSet::new();
     let mut list = Vec::new();
     for input in inputs {
@@ -235,7 +238,7 @@ pub fn rename_audio_files(inputs: Vec<RenameInput>) -> Result<Vec<RenameResult>,
     if inputs.is_empty() || inputs.len() > 250 {
         return Err("Choose between 1 and 250 audio files".into());
     }
-    let _reservation = reserve()?;
+    let _reservation = reserve(Kind::Files)?;
     Ok(inputs
         .iter()
         .map(|i| match rename_one(i) {
@@ -309,7 +312,7 @@ mod tests {
             String::new(),
         )
         .unwrap();
-        assert!(reserve().is_err());
+        assert!(reserve(Kind::Files).is_err());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while state.running.load(Ordering::Acquire) && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(10));

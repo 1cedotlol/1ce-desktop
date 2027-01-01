@@ -26,6 +26,8 @@ struct Inner {
     /// Studio tab to open once it is ready (URL fragment such as "timer").
     pending: Option<String>,
     token: String,
+    /// The startup screen, to show it again while the app closes for an update.
+    home: Option<Url>,
 }
 
 #[derive(Serialize, Clone)]
@@ -81,7 +83,7 @@ fn start(app: &AppHandle, navigate: bool) {
     {
         let state = app.state::<StudioState>();
         let Ok(mut inner) = state.0.lock() else { return };
-        if matches!(inner.state, "starting" | "ready") {
+        if matches!(inner.state, "starting" | "ready" | "updating") {
             return;
         }
         inner.state = "starting";
@@ -95,6 +97,11 @@ fn start(app: &AppHandle, navigate: bool) {
             let state = handle.state::<StudioState>();
             let status = {
                 let Ok(mut inner) = state.0.lock() else { return };
+                if inner.state == "updating" {
+                    drop(inner);
+                    outcome.map(end).ok();
+                    return;
+                }
                 match outcome {
                     Ok(child) => {
                         inner.child = Some(child);
@@ -110,6 +117,7 @@ fn start(app: &AppHandle, navigate: bool) {
             };
             if status.state == "ready" && navigate {
                 if let Some(main) = handle.get_webview_window("main") {
+                    remember_home(&handle, main.url().ok());
                     let _ = main.navigate(target(&handle));
                 }
             }
@@ -282,17 +290,51 @@ fn find_python() -> Option<PathBuf> {
     })
 }
 
+fn end(mut child: Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// Stops the Studio when the app exits.
 pub fn stop(app: &AppHandle) {
     if let Some(state) = app.try_state::<StudioState>() {
         if let Ok(mut inner) = state.0.lock() {
-            if let Some(mut child) = inner.child.take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
+            inner.child.take().map(end);
             inner.state = "off";
         }
     }
+}
+
+fn remember_home(app: &AppHandle, shown: Option<Url>) {
+    let Some(shown) = shown.filter(|url| !is_studio(url) && url.has_host()) else {
+        return;
+    };
+    if let Ok(mut inner) = app.state::<StudioState>().0.lock() {
+        inner.home = Some(shown);
+    }
+}
+
+/// Closes the Studio for an update, after it said that nothing is running. The main window goes
+/// back to the startup screen, and nothing opens the Studio again until `back`.
+pub(crate) fn leave(app: &AppHandle) {
+    let state = app.state::<StudioState>();
+    let (child, home) = {
+        let mut inner = state.0.lock().unwrap_or_else(|error| error.into_inner());
+        inner.state = "updating";
+        inner.error = None;
+        (inner.child.take(), inner.home.clone())
+    };
+    let home = home.or_else(|| Url::parse("http://tauri.localhost/").ok());
+    if let Some((main, home)) = app.get_webview_window("main").zip(home) {
+        let _ = main.navigate(home);
+    }
+    child.map(end);
+}
+/// The update did not happen: opens the Studio again.
+pub(crate) fn back(app: &AppHandle) {
+    let state = app.state::<StudioState>();
+    state.0.lock().unwrap_or_else(|error| error.into_inner()).state = "";
+    start(app, true);
 }
 
 /// Shows the main window on a Studio tab ("timer"), starting the Studio when it is not running.
@@ -330,11 +372,10 @@ fn is_ready(app: &AppHandle) -> bool {
     }
     // The Studio stopped (crash or killed); clear it so it can start again.
     if let Ok(mut inner) = app.state::<StudioState>().0.lock() {
-        if let Some(mut child) = inner.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+        if inner.state == "ready" {
+            inner.child.take().map(end);
+            inner.state = "";
         }
-        inner.state = "";
     }
     false
 }

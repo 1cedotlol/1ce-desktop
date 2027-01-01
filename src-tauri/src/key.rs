@@ -924,7 +924,7 @@ mod tests {
 
 #[tauri::command]
 pub async fn analyze_audio_key(path: String) -> Result<Analysis, String> {
-    let reservation = crate::audio_queue::reserve()?;
+    let reservation = crate::audio_queue::reserve(crate::work::Kind::Analysis)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _reservation = reservation;
         analyze(Path::new(&path), &AtomicBool::new(false))

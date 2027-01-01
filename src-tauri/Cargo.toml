@@ -1,6 +1,6 @@
 [package]
 name = "onece-desktop"
-version = "0.2.0-alpha.22"
+version = "0.2.0-alpha.23"
 description = "1CE Desktop — local beat production workflow"
 authors = ["1CE"]
 edition = "2021"
@@ -19,6 +19,8 @@ tauri-build = { version = "2.7.2", features = [] }
 [dependencies]
 tauri = { version = "2.12.3", features = ["tray-icon"] }
 tauri-plugin-dialog = "2.8.2"
+# `configure_client` takes the builder of our own reqwest: both have to be the same version
+tauri-plugin-updater = { version = "~2.14.1", default-features = false, features = ["native-tls", "system-proxy"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls", "stream"] }
@@ -26,12 +28,15 @@ base64 = "0.23"
 getrandom = "0.4"
 semver = "1"
 tempfile = "3"
-tokio = { version = "1", features = ["fs", "io-util", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["io"] }
 chrono = { version = "0.4", features = ["serde"] }
 sha2 = "0.10"
 flate2 = "1"
 symphonia = { version = "0.5.5", default-features = false, features = ["mp3"] }
+
+[dev-dependencies]
+tauri = { version = "2.12.3", features = ["test"] }
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2.5.5"

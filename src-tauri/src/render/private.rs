@@ -81,20 +81,23 @@ pub(crate) fn checksum(path: &Path) -> Result<String, String> {
 }
 
 /// The free space where the renders go, in bytes.
-#[cfg(windows)]
 pub(crate) fn free() -> Option<u64> {
+    free_at(&exports_private_root().ok()?)
+}
+/// The free space on the disk of a folder, in bytes.
+#[cfg(windows)]
+pub(crate) fn free_at(folder: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-    let root = exports_private_root().ok()?;
-    let root: Vec<u16> = root.as_os_str().encode_wide().chain([0]).collect();
+    let folder: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
     let mut free = 0;
     let null = std::ptr::null_mut();
-    // SAFETY: `root` ends with a zero and lives longer than the call.
-    let ok = unsafe { GetDiskFreeSpaceExW(root.as_ptr(), &mut free, null, null) };
+    // SAFETY: `folder` ends with a zero and lives longer than the call.
+    let ok = unsafe { GetDiskFreeSpaceExW(folder.as_ptr(), &mut free, null, null) };
     (ok != 0).then_some(free)
 }
 #[cfg(not(windows))]
-pub(crate) fn free() -> Option<u64> {
+pub(crate) fn free_at(_: &Path) -> Option<u64> {
     None
 }
 

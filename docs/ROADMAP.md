@@ -21,7 +21,7 @@ Current checkpoint: local alpha 0.2.0-alpha.1, consolidated 2026-11-11. Implemen
 4. Design persistent queue/history and storage retention. Retain incomplete/unknown attempts; a cleanup policy needs explicit ownership, recoverability and disk-space tests.
 5. Add upload: account authentication, named/keyed artifacts, destination hash reverification, resumable transfer and deduplication. Website/API owns social publishing.
 6. Add licensing: account/device activation and signed offline entitlement. Define offline grace and recovery before enforcing it. No licensing exists yet.
-7. Prepare release: dependency audit, Windows installer signing, verified updater/rollback and clean install/uninstall testing.
+7. Prepare release: dependency audit, Windows installer signing and clean install/uninstall testing.
 
 ## Acceptance rules
 

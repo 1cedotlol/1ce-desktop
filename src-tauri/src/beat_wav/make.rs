@@ -33,7 +33,10 @@ pub(super) fn run(shared: &Shared, outside: &dyn Outside) {
     let client = cloud::client();
     loop {
         let id = shared.wait_for(|job| job.due(false));
-        if !one(shared, outside, &client, &id) {
+        let running = work::turn(work::Kind::Export);
+        let ran = one(shared, outside, &client, &id);
+        drop(running);
+        if !ran {
             std::thread::sleep(Duration::from_secs(2));
         }
     }

@@ -14,6 +14,7 @@ use crate::{
     desktop_upload::StudioAccess,
     fl_send::cloud::SignIn,
     job_store::{Refused, Store, Stored},
+    work::Kind,
 };
 use contacts::{Contact, Contacts};
 use reqwest::Url;
@@ -307,13 +308,37 @@ async fn slowly<T: Serialize + std::marker::Send + 'static>(
     done.unwrap_or_else(|_| Err(Refused::new("failed", "This did not work. Try again.")))
 }
 
+/// The same for what opens the window or a send. Refused while the app is about to close.
+async fn opening<T: Serialize + std::marker::Send + 'static>(
+    app: AppHandle,
+    work: impl FnOnce(&Parts) -> Result<T, Refused> + std::marker::Send + 'static,
+) -> Result<T, Refused> {
+    let running = crate::work::begin(Kind::Busy).map_err(|error| Refused::new("busy", error))?;
+    slowly(app, move |parts| {
+        let _running = running;
+        work(parts)
+    })
+    .await
+}
+
+/// What would be lost here if the app closed now.
+pub(crate) fn open_now(app: &AppHandle) -> Option<Kind> {
+    let parts = app.state::<WhatsApp>().parts().ok()?;
+    let open = parts.sends.list().into_iter().find(|send| !send.ended());
+    match open.map(|send| send.state) {
+        Some(State::Preparing) => Some(Kind::Download),
+        Some(_) => Some(Kind::WhatsAppSend),
+        None => (parts.outside.page() != Page::Closed).then_some(Kind::WhatsAppWindow),
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn whatsapp_status(app: AppHandle) -> Result<Status, Refused> {
     slowly(app, |parts| Ok(parts.outside.window.status())).await
 }
 #[tauri::command]
 pub(crate) async fn whatsapp_connect(app: AppHandle) -> Result<Status, Refused> {
-    slowly(app, |parts| {
+    opening(app, |parts| {
         parts.outside.window.show(None)?;
         Ok(parts.outside.window.status())
     })
@@ -375,7 +400,7 @@ pub(crate) async fn whatsapp_send_start(
     phone: Option<String>,
     again: Option<bool>,
 ) -> Result<Value, Refused> {
-    slowly(app, move |parts| {
+    opening(app, move |parts| {
         let to = To {
             contact: contact_id,
             phone,
@@ -402,7 +427,7 @@ pub(crate) async fn whatsapp_send_list(app: AppHandle) -> Result<Value, Refused>
 }
 #[tauri::command]
 pub(crate) async fn whatsapp_send_open(app: AppHandle, id: String) -> Result<Value, Refused> {
-    slowly(app, move |parts| open(&parts.sends, &parts.outside, &id)).await
+    opening(app, move |parts| open(&parts.sends, &parts.outside, &id)).await
 }
 #[tauri::command]
 pub(crate) async fn whatsapp_send_files(app: AppHandle, id: String) -> Result<Value, Refused> {
@@ -425,7 +450,7 @@ pub(crate) async fn whatsapp_send_done(app: AppHandle, id: String) -> Result<Val
 }
 #[tauri::command]
 pub(crate) async fn whatsapp_send_retry(app: AppHandle, id: String) -> Result<Value, Refused> {
-    slowly(app, move |parts| again(&parts.sends, &parts.outside, &id)).await
+    opening(app, move |parts| again(&parts.sends, &parts.outside, &id)).await
 }
 #[tauri::command]
 pub(crate) async fn whatsapp_send_cancel(app: AppHandle, id: String) -> Result<Value, Refused> {

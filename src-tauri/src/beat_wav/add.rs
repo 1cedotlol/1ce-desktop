@@ -40,6 +40,7 @@ pub(super) fn run(shared: &Shared, outside: &dyn Outside) {
     let client = cloud::client();
     loop {
         let id = shared.wait_for(|job| job.due(true));
+        let _running = work::turn(work::Kind::Upload);
         one(shared, outside, &client, &id);
     }
 }
