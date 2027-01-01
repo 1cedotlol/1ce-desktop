@@ -4,6 +4,7 @@ use crate::{
     desktop_upload::SIGN_IN_AGAIN,
     fl_send::cloud::{pause, Upload},
     job_store::{now, uuid, Refused, Stored},
+    render::missing::Missing,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -102,6 +103,8 @@ pub(super) struct Job {
     pub(super) parts: Vec<Part>,
     /// FL Studio could not find a plugin or a sample of the project.
     pub(super) incomplete: bool,
+    /// Which ones.
+    pub(super) missing: Option<Missing>,
     pub(super) audio: Option<Audio>,
     pub(super) check: Option<Check>,
     /// The WAV is this beat: the comparison or the person said so.
@@ -136,6 +139,7 @@ impl Job {
             attempts: 0,
             parts: Vec::new(),
             incomplete: false,
+            missing: None,
             audio: None,
             check: None,
             passed: false,
@@ -195,17 +199,18 @@ impl Job {
         let (code, why) = match self.check {
             _ if self.incomplete => (
                 "project_incomplete",
-                "FL Studio could not find a plugin or a sample of this project, so the WAV can miss a sound. Nothing was uploaded.",
+                self.missing.clone().unwrap_or_default().sentence(),
             ),
             Some(_) => (
                 "different_audio",
-                "It does not sound like the beat on 1CE. Nothing was uploaded.",
+                "It does not sound like the beat on 1CE.".into(),
             ),
             None => (
                 "different_audio",
-                "The app could not compare it with the beat on 1CE. Nothing was uploaded.",
+                "The app could not compare it with the beat on 1CE.".into(),
             ),
         };
+        let why = format!("{why} Nothing was uploaded.");
         self.enter(State::Review, why);
         self.code = Some(code.into());
     }
@@ -372,6 +377,7 @@ impl Job {
                 "project": self.can_project(),
             },
             "progress": progress, "check": self.check, "result": result,
+            "missing": self.missing,
         })
     }
 }

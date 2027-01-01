@@ -4,7 +4,7 @@ Current local behavior, consolidated 2026-11-11. This document replaces the form
 
 ## Responsibilities
 
-React/TypeScript presents Organize, Upload and Settings. Tauri exposes explicit Rust commands. Rust owns filesystem validation, FL process lifecycle, audio checks, analysis, delivery and journals. Export/organization run locally without a service dependency. Upload is not implemented; social publishing belongs to the 1CE API/web service.
+React/TypeScript presents Organize, Upload and Settings. Tauri exposes explicit Rust commands. Rust owns filesystem validation, FL process lifecycle, audio checks, analysis, delivery and journals. Export/organization run locally without a service dependency. Uploads to 1CE need the 1CE sign-in and only start from a click or from a request of a connected app (Claude, ChatGPT); social publishing belongs to the 1CE API/web service.
 
 ## Modules
 
@@ -16,6 +16,8 @@ React/TypeScript presents Organize, Upload and Settings. Tauri exposes explicit 
 - `render/win32.rs`: owned Windows child process/job, cancellation and timeout.
 - `render/settings.rs`: scoped FL split-track preference override and restoration.
 - `render/source.rs`: neutral private project copy and manifest-checked working-copy cleanup.
+- `render/notice.rs`, `missing.rs`: the plugins and samples that FL Studio could not load, read from its notice.
+- `beat_upload.rs`: uploads from the Export tab, the beat review and the connected apps. It uses the requests of `fl_send/cloud.rs`.
 - `render/wave.rs`, `integrity.rs`: audio structure, SHA-256 and checked reads.
 - `render/jobs.rs`, `pipeline.rs`: sequential render with bounded background key/delivery work.
 - `render/finalize.rs`: saved delivery plan, checked staging, no-replace publication, verified source move and explicit recovery.
@@ -43,6 +45,27 @@ Rename uses flushed write-ahead records. Pending operations block new renames. R
 9. Write source-move completion; only then clean the private manifested working copy. Retain validated processing audio and journals.
 
 A source move can invalidate external absolute sample references. Reopening real relocated projects remains an acceptance gate.
+
+## Missing sounds
+
+FL Studio keeps rendering without a plugin or a sample that it cannot load, and only a notice ("Problems loading the project") says so. The names there are painted: no window text, log or file has them. `notice.rs` takes a picture of that window, and the text recognition of Windows reads it on this PC. Nothing leaves the PC and no picture is saved. Small letters can be read wrong, so each name is matched with the plugins and samples that the FLP lists (`flp_metadata.rs`); a name that nobody could read is counted, never invented. `process-result.json` keeps `incomplete` and `missing {plugins, samples, more}`.
+
+Such a render has valid audio, but nothing goes on by itself:
+
+- Export tab: the row ends as `incomplete`, without delivery, `uploadReady` or source move. The user can finish the delivery with this audio, or fix the project and render again.
+- Send from FL: the job waits in `review` with the names. Only the user's click uploads.
+- Claude and ChatGPT: nothing is uploaded, and the answer says which sounds are missing.
+- WAV of a beat (`beat_wav`): the job waits in `review`.
+
+## Upload
+
+`beat_upload.rs` is the only uploader of the Export tab, the beat review and the connected apps. A delivered beat is read from the private copies of its attempt, which have the checksums of the export, so files that the user moved or renamed do not matter. The stems are packed into the same deterministic ZIP as in Send from FL. The master is the MP3 when there is one, else the WAV.
+
+- The files are opened and hashed before anything is sent.
+- A dropped connection, a busy 1CE or an expired transfer is tried again by itself, at most 4 times in a row (2, 5, 15 and 30 seconds). When 1CE asks for more than 90 seconds, the user gets that time instead. A full account or a file over the limit is said at once, never as "wait".
+- Files that already finished are kept in a record per account and audio checksum (`connected-apps-uploads`), so a new try does not send them twice.
+- When 1CE already has the beat, the stems go to it in a request of their own. Stems that are already there stay.
+- When the stems of an export do not end on the beat, the result has a `note` with the reason, and the app shows it.
 
 ## Layout and journals
 
@@ -75,4 +98,4 @@ Cleanup failure does not invalidate already verified delivery. Keep the private 
 
 ## Release boundary
 
-Upload/authentication, license activation, signed installer and verified automatic updates are future work. Do not describe local file safeguards or use of Rust as piracy protection. No paid provider or billing has been enabled.
+License activation, signed installer and verified automatic updates are future work. Do not describe local file safeguards or use of Rust as piracy protection. No paid provider or billing has been enabled.

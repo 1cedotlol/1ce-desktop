@@ -4,6 +4,7 @@ pub(super) use crate::job_store::{now, uuid};
 use crate::{
     connected_apps::uuid_shape,
     job_store::{Refused, Store, Stored},
+    render::missing::Missing,
 };
 use std::{
     collections::BTreeMap,
@@ -11,6 +12,7 @@ use std::{
 };
 
 const CHECK: &str = "Check the details before the upload";
+const DECIDE: &str = "Upload it only if the beat is right as it is, or cancel this send, fix the project in FL Studio and send it again.";
 const ROOTS: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
@@ -279,12 +281,17 @@ pub(super) struct Job {
     /// 1CE was asked to create the beat: a "reused" answer can be this same job.
     pub(super) beat_asked: bool,
     pub(super) beat: Option<Beat>,
+    /// 1CE had the beat already, so the stems still have to go to it in a request of their own.
+    #[serde(default)]
+    pub(super) stems_left: bool,
     pub(super) wav_done: bool,
     pub(super) pack: Option<Pack>,
     /// The code of the private link, saved before 1CE is asked for it.
     pub(super) link: Option<String>,
     pub(super) pitch: Option<Pitch>,
     pub(super) note: Option<String>,
+    /// What FL Studio could not load, so it is not in the audio.
+    pub(super) missing: Option<Missing>,
     #[serde(skip)]
     pub(super) live: Live,
 }
@@ -322,11 +329,13 @@ impl Job {
             new_pack: None,
             beat_asked: false,
             beat: None,
+            stems_left: false,
             wav_done: false,
             pack: None,
             link: None,
             pitch: None,
             note: None,
+            missing: None,
             live: Live::default(),
         })
     }
@@ -349,10 +358,22 @@ impl Job {
         self.state == State::Review || self.state == State::Failed && self.change_destination
     }
 
+    /// Adds something that the user has to know about this send, once.
+    pub(super) fn add_note(&mut self, more: &str) {
+        match &mut self.note {
+            Some(note) if note.contains(more) => {}
+            Some(note) => *note = format!("{note} {more}"),
+            None => self.note = Some(more.into()),
+        }
+    }
+
     pub(super) fn to_review(&mut self) {
         self.enter(State::Review, CHECK);
-        if let Some(note) = &self.note {
-            self.message = format!("{CHECK}. {note}");
+        let missing = self.missing.as_ref();
+        let missing = missing.map(|missing| format!("{} {DECIDE}", missing.sentence()));
+        for more in missing.iter().chain(&self.note) {
+            let end = if self.message == CHECK { "." } else { "" };
+            self.message += &format!("{end} {more}");
         }
         self.confirmed = false;
     }
@@ -545,6 +566,7 @@ impl Job {
                 "changeDestination": self.can_move(),
             },
             "progress": progress, "review": review, "result": result,
+            "missing": self.missing,
         })
     }
 }

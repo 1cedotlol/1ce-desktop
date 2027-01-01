@@ -312,7 +312,8 @@ impl Outside for Desk {
         } else {
             fs::write(attempt.join("master.wav"), &fl.song).unwrap();
         }
-        let result = json!({"incomplete": fl.incomplete}).to_string();
+        let missing = fl.incomplete.then(|| json!({"plugins": ["Clarity"]}));
+        let result = json!({"incomplete": fl.incomplete, "missing": missing}).to_string();
         fs::write(attempt.join("process-result.json"), result).unwrap();
         Ok(attempt)
     }
@@ -532,6 +533,11 @@ fn a_project_without_one_of_its_plugins_waits_for_a_person() {
     let review = world.make(&id).view();
     assert_eq!(review["state"], "review", "{review}");
     assert_eq!(review["code"], "project_incomplete");
+    assert_eq!(review["missing"]["plugins"], json!(["Clarity"]));
+    assert_eq!(
+        review["message"],
+        "FL Studio could not open Clarity. Nothing was uploaded."
+    );
     // it sounds almost the same, and that is not enough
     assert_eq!(review["check"]["same"], true);
     assert_eq!(world.add(&id).state, State::Review);
@@ -597,7 +603,7 @@ fn what_1ce_already_has_stays() {
     world.server().beats[0].stems = Some(other);
     let done = world.add(&id).view();
     assert_eq!(done["state"], "done", "{done}");
-    assert!(done["message"].as_str().unwrap().ends_with(add::KEPT_STEMS));
+    assert!(done["message"].as_str().unwrap().ends_with(crate::fl_send::cloud::KEPT_STEMS));
     assert_eq!(done["result"]["file"], Value::Null);
     assert_eq!(world.server().beats[0].stems, Some(other));
 
@@ -612,7 +618,7 @@ fn what_1ce_already_has_stays() {
     assert_eq!(world.make(&id).state, State::Uploading);
     assert_eq!(world.desk.fl().renders.last(), Some(&false));
     let done = world.add(&id).view();
-    assert!(done["message"].as_str().unwrap().contains(add::PUBLISHED));
+    assert!(done["message"].as_str().unwrap().contains(crate::fl_send::cloud::PUBLISHED));
     assert!(world.server().beats[0].wav.is_some());
 }
 

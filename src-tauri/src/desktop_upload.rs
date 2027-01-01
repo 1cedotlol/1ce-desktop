@@ -1,25 +1,27 @@
+use crate::{
+    beat_upload::{self, Files, Uploaded},
+    fl_send::cloud::SignIn,
+    render::finalize::Receipt,
+};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use reqwest::{Client, Response, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
-    fs,
     io::{Read, Write},
     net::{Ipv4Addr, TcpListener},
     path::Path,
     time::{Duration, Instant},
 };
-use tauri::{Manager, State};
+use tauri::State;
 use tokio::{
     io::{AsyncReadExt, AsyncSeekExt},
     sync::Mutex,
 };
-use tokio_util::io::ReaderStream;
 
 const API: &str = "https://1ce-v2-production.up.railway.app";
 const CONSENT: &str = "https://1ce.lol/app/desktop-upload";
-const FILES: &str = "/api/library/files";
 
 #[derive(Default)]
 pub(crate) struct UploadState(Mutex<Option<Session>>);
@@ -203,10 +205,7 @@ fn open_browser(_: &Url) -> Result<(), String> {
 
 #[tauri::command]
 pub(crate) async fn authorize_desktop_upload(state: State<'_, UploadState>) -> Result<u64, String> {
-    let mut session = state
-        .0
-        .try_lock()
-        .map_err(|_| "A 1CE operation is already running.")?;
+    let mut session = state.0.try_lock().map_err(|_| BUSY)?;
     let client = client()?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .map_err(|_| "Unable to open local browser authorization.")?;
@@ -270,10 +269,7 @@ pub(crate) fn desktop_upload_account(state: State<UploadState>) -> Option<u64> {
 
 #[tauri::command]
 pub(crate) async fn disconnect_desktop_upload(state: State<'_, UploadState>) -> Result<(), String> {
-    let mut session = state
-        .0
-        .try_lock()
-        .map_err(|_| "A 1CE operation is already running.")?;
+    let mut session = state.0.try_lock().map_err(|_| BUSY)?;
     if let Some(value) = session
         .as_ref()
         .filter(|value| value.expires > Instant::now())
@@ -298,7 +294,7 @@ fn status_error(status: StatusCode, stage: &str) -> String {
         return "1CE authorization expired. Reconnect the same account and retry.".into();
     }
     if status == StatusCode::TOO_MANY_REQUESTS {
-        return "1CE upload limit reached. Wait before retrying.".into();
+        return "1CE asked for a pause. Try again in a few minutes.".into();
     }
     format!("{stage} failed (HTTP {}).", status.as_u16())
 }
@@ -360,8 +356,16 @@ pub(crate) async fn asset(path: &str, kind: &'static str) -> Result<Asset, Strin
         .await
         .map_err(|_| "Unable to read the selected file size.")?
         .len();
-    if size == 0 || size > limit * 1024 * 1024 {
-        return Err(format!("{kind} must be between 1 byte and {limit} MiB."));
+    if size == 0 {
+        return Err("The selected file is empty.".into());
+    }
+    if size > limit * 1024 * 1024 {
+        let what = if kind == "stems" {
+            "stems ZIP"
+        } else {
+            "audio file"
+        };
+        return Err(format!("This {what} is over {limit} MB, the limit of 1CE."));
     }
     let mut digest = Sha256::new();
     let mut buffer = vec![0u8; 128 * 1024];
@@ -398,95 +402,6 @@ pub(crate) async fn asset(path: &str, kind: &'static str) -> Result<Asset, Strin
     })
 }
 
-#[derive(Deserialize, Serialize)]
-struct SavedAsset {
-    sha256: String,
-    id: u64,
-    ready: bool,
-}
-
-#[derive(Deserialize, Serialize)]
-struct Journal {
-    account: u64,
-    audio: Option<SavedAsset>,
-    stems: Option<SavedAsset>,
-}
-
-impl Journal {
-    fn load(path: &Path, account: u64) -> Result<Self, String> {
-        match fs::read(path) {
-            Ok(bytes) => {
-                let draft: Self = serde_json::from_slice(&bytes)
-                    .map_err(|_| "The upload retry record could not be read.")?;
-                if draft.account != account {
-                    return Err("This upload was started with a different 1CE account. Connect that account to resume it.".into());
-                }
-                Ok(draft)
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self {
-                account,
-                audio: None,
-                stems: None,
-            }),
-            Err(_) => Err("The upload retry record is unavailable.".into()),
-        }
-    }
-
-    fn save(&self, path: &Path) -> Result<(), String> {
-        let dir = path.parent().ok_or("Invalid upload retry path.")?;
-        let fail = |_| "Could not save the upload retry record.";
-        fs::create_dir_all(dir).map_err(fail)?;
-        let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(fail)?;
-        serde_json::to_writer(temp.as_file_mut(), self)
-            .map_err(|_| "Could not serialize the upload retry record.")?;
-        temp.as_file().sync_all().map_err(fail)?;
-        temp.persist(path)
-            .map_err(|_| "Could not commit the upload retry record.")?;
-        Ok(())
-    }
-
-    fn record(
-        &mut self,
-        path: &Path,
-        metadata: &FileMetadata,
-        id: u64,
-        ready: bool,
-    ) -> Result<(), String> {
-        let entry = if metadata.kind == "audio" {
-            &mut self.audio
-        } else {
-            &mut self.stems
-        };
-        *entry = Some(SavedAsset {
-            sha256: metadata.sha256.clone(),
-            id,
-            ready,
-        });
-        self.save(path)
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct InitResponse {
-    id: Id,
-    upload_url: Option<String>,
-    #[serde(default)]
-    reused: bool,
-}
-
-#[derive(Deserialize)]
-struct CompleteResponse {
-    id: Id,
-}
-
-#[derive(Deserialize, Serialize)]
-pub(crate) struct BeatResponse {
-    id: String,
-    #[serde(default)]
-    reused: bool,
-}
-
 pub(crate) fn storage_url(value: &str) -> Result<Url, String> {
     let url = Url::parse(value).map_err(|_| "Invalid signed storage URL.")?;
     if url.scheme() != "https"
@@ -503,161 +418,39 @@ pub(crate) fn storage_url(value: &str) -> Result<Url, String> {
     Ok(url)
 }
 
-struct UploadApi<'a> {
-    client: Client,
-    origin: &'a str,
-    token: &'a str,
-    signed_url: fn(&str) -> Result<Url, String>,
+const BUSY: &str = "A 1CE operation is already running.";
+
+/// Runs an upload where it can wait.
+async fn upload(
+    app: tauri::AppHandle,
+    from: impl SignIn + Send + 'static,
+    files: impl FnOnce() -> Result<Files, String> + Send + 'static,
+) -> Result<Uploaded, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        beat_upload::upload(&from, &beat_upload::records(&app)?, &files()?)
+    })
+    .await
+    .map_err(|_| "The upload stopped. Try again.")?
 }
 
-impl UploadApi<'_> {
-    fn post(&self, route: &str) -> reqwest::RequestBuilder {
-        self.client
-            .post(format!("{}{route}", self.origin))
-            .bearer_auth(self.token)
+/// The sign-in of the browser preview, which 1CE cannot renew.
+struct Consent {
+    token: String,
+    account: String,
+}
+impl SignIn for Consent {
+    fn access(&self, old: Option<&str>) -> Result<StudioAccess, String> {
+        match old {
+            Some(_) => Err(SIGN_IN.into()),
+            None => Ok(StudioAccess {
+                token: self.token.clone(),
+                api: API.into(),
+                account: self.account.clone(),
+            }),
+        }
     }
-
-    async fn complete(&self, id: u64, resuming: bool) -> Result<Option<u64>, String> {
-        let response = self
-            .post(&format!("{FILES}/{id}/complete"))
-            .send()
-            .await
-            .map_err(|_| "Could not verify the upload with 1CE V2. Retry with the same files.")?;
-        if resuming {
-            match response.status() {
-                StatusCode::NOT_FOUND | StatusCode::GONE => return Ok(None),
-                StatusCode::CONFLICT => {
-                    let details: serde_json::Value = response
-                        .json()
-                        .await
-                        .map_err(|_| "Could not inspect retry state.")?;
-                    if matches!(
-                        details.get("error").and_then(|value| value.as_str()),
-                        Some("Upload not found in storage" | "Invalid upload state")
-                    ) {
-                        return Ok(None);
-                    }
-                    return Err("1CE is still verifying this file. Retry shortly.".into());
-                }
-                _ => {}
-            }
-        }
-        let completed: CompleteResponse = reply(response, "Verify file").await?;
-        Ok(Some(completed.id.number()?))
-    }
-
-    async fn upload(
-        &self,
-        asset: Asset,
-        journal: &mut Journal,
-        path: &Path,
-    ) -> Result<u64, String> {
-        let Asset { metadata, file } = asset;
-        let saved = if metadata.kind == "audio" {
-            &journal.audio
-        } else {
-            &journal.stems
-        };
-        if let Some(previous) = saved
-            .as_ref()
-            .filter(|entry| entry.sha256 == metadata.sha256)
-        {
-            if previous.ready {
-                return Ok(previous.id);
-            }
-            if let Some(id) = self.complete(previous.id, true).await? {
-                journal.record(path, &metadata, id, true)?;
-                return Ok(id);
-            }
-        }
-        let response = self
-            .post(&format!("{FILES}/init"))
-            .json(&metadata)
-            .send()
-            .await
-            .map_err(|_| "Could not start the upload with 1CE V2.")?;
-        let init: InitResponse = reply(response, "Start upload").await?;
-        let id = init.id.number()?;
-        journal.record(path, &metadata, id, init.reused)?;
-        if init.reused {
-            return Ok(id);
-        }
-        let url = (self.signed_url)(
-            init.upload_url
-                .as_deref()
-                .ok_or("1CE did not return a signed storage URL.")?,
-        )?;
-        let response = self
-            .client
-            .put(url)
-            .header(reqwest::header::CONTENT_TYPE, metadata.content_type)
-            .header(reqwest::header::CONTENT_LENGTH, metadata.size)
-            .body(reqwest::Body::wrap_stream(ReaderStream::new(
-                file.take(metadata.size),
-            )))
-            .send()
-            .await
-            .map_err(|_| {
-                "File transfer to 1CE storage was interrupted. Retry with the same files."
-            })?;
-        if !response.status().is_success() {
-            return Err(format!(
-                "1CE storage rejected the file (HTTP {}). Retry with the same files.",
-                response.status().as_u16()
-            ));
-        }
-        let verified = self
-            .complete(id, false)
-            .await?
-            .ok_or("1CE did not verify the uploaded file.")?;
-        journal.record(path, &metadata, verified, true)?;
-        Ok(verified)
-    }
-
-    async fn create_beat(
-        &self,
-        title: &str,
-        audio: u64,
-        stems: Option<u64>,
-    ) -> Result<BeatResponse, String> {
-        let response = self
-            .post(&format!("{FILES}/beats"))
-            // expectedTrackType: the export always makes a beat; 1CE refuses instead of reusing a song
-            .json(&json!({
-                "title": title,
-                "audioFileId": audio,
-                "stemsFileId": stems,
-                "expectedTrackType": "beat"
-            }))
-            .send()
-            .await
-            .map_err(|_| "Could not confirm the beat with 1CE V2. Retry with the same files.")?;
-        if response.status() == StatusCode::CONFLICT {
-            let details: serde_json::Value = response.json().await.unwrap_or_default();
-            if details.get("code").and_then(|value| value.as_str()) == Some("track_type_mismatch") {
-                return Err("This audio is already a song with vocals on 1CE, not a beat. Nothing was changed.".into());
-            }
-            return Err(
-                match details.get("error").and_then(|value| value.as_str()) {
-                    Some("Beat is in Trash. Restore it first.") => {
-                        "This beat is in Trash. Restore it on 1CE and try again."
-                    }
-                    Some("This audio already has a published beat") => {
-                        "This audio already belongs to a published beat on 1CE."
-                    }
-                    Some("This audio already has a beat with different stems") => {
-                        "This audio already has a beat with different stems on 1CE."
-                    }
-                    _ => "1CE could not save this beat because it conflicts with an existing item.",
-                }
-                .into(),
-            );
-        }
-        let beat: BeatResponse = reply(response, "Save private beat").await?;
-        if beat.id.is_empty() || beat.id.len() > 64 {
-            return Err("Invalid beat ID returned by 1CE V2.".into());
-        }
-        Ok(beat)
+    fn signed_url(&self) -> fn(&str) -> Result<Url, String> {
+        storage_url
     }
 }
 
@@ -669,79 +462,22 @@ pub(crate) async fn upload_private_beat(
     title: String,
     audio_path: String,
     stems_path: Option<String>,
-) -> Result<BeatResponse, String> {
-    let mut session = state
-        .0
-        .try_lock()
-        .map_err(|_| "A 1CE operation is already running.")?;
+) -> Result<Uploaded, String> {
+    let mut session = state.0.try_lock().map_err(|_| BUSY)?;
     let value = session
         .as_ref()
         .filter(|value| value.account == account && value.expires > Instant::now())
         .ok_or("Reconnect the same 1CE account before uploading.")?;
-    let title = title.trim();
-    if title.is_empty() || title.encode_utf16().count() > 180 {
-        return Err("Enter a beat title up to 180 characters.".into());
-    }
-    let audio = asset(&audio_path, "audio").await?;
-    let stems = match stems_path {
-        Some(path) => Some(asset(&path, "stems").await?),
-        None => None,
+    let from = Consent {
+        token: value.token.clone(),
+        account: account.to_string(),
     };
-    let retry_path = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| "The upload retry folder is unavailable.")?
-        .join("v2-upload-retries")
-        .join(format!("{}.json", audio.metadata.sha256));
-    let mut journal = Journal::load(&retry_path, account)?;
-    journal.save(&retry_path)?;
-    let api = UploadApi {
-        client: client()?,
-        origin: API,
-        token: &value.token,
-        signed_url: storage_url,
-    };
-    let result = async {
-        let audio_id = api.upload(audio, &mut journal, &retry_path).await?;
-        let stems_id = match stems {
-            Some(stems) => Some(api.upload(stems, &mut journal, &retry_path).await?),
-            None => None,
-        };
-        api.create_beat(title, audio_id, stems_id).await
-    }
-    .await;
-    if matches!(&result, Err(error) if error.starts_with("1CE authorization expired.")) {
+    let files = move || Files::picked(&title, &audio_path, stems_path.as_deref());
+    let result = upload(app, from, files).await;
+    if matches!(&result, Err(error) if error == SIGN_IN) {
         *session = None;
     }
     result
-}
-
-/// Uploads an exported beat for a connected app (Claude or ChatGPT through the 1CE MCP).
-/// Same files, retry record and private beat as the Export tab, but with the access token of
-/// the Studio's "Sign in with 1CE" session instead of the upload consent. Returns the beat ID.
-pub(crate) async fn upload_beat_with_access(
-    app: &tauri::AppHandle,
-    origin: &str,
-    token: &str,
-    account: &str,
-    title: &str,
-    audio_path: &str,
-    stems_path: Option<&str>,
-) -> Result<String, String> {
-    let retries = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| "The upload retry folder is unavailable.")?
-        .join("connected-apps-uploads");
-    let api = UploadApi {
-        client: client()?,
-        origin,
-        token,
-        signed_url: storage_url,
-    };
-    upload_beat_in(&api, &retries, account, title, audio_path, stems_path)
-        .await
-        .map(|beat| beat.id)
 }
 
 pub(crate) const SIGN_IN: &str = "Sign in with 1CE in Settings to upload.";
@@ -828,31 +564,9 @@ pub(crate) async fn studio_access(
     studio_access_from(status, &body)
 }
 
-/// One upload with the Studio's access token; when 1CE refuses it, one more with a renewed one.
-async fn with_studio_access<A, AF, U, UF>(
-    mut access: A,
-    mut upload: U,
-) -> Result<BeatResponse, String>
-where
-    A: FnMut(Option<String>) -> AF,
-    AF: std::future::Future<Output = Result<StudioAccess, String>>,
-    U: FnMut(StudioAccess) -> UF,
-    UF: std::future::Future<Output = Result<BeatResponse, String>>,
-{
-    let mut refused = None;
-    for _ in 0..2 {
-        let current = access(refused.take()).await?;
-        let token = current.token.clone();
-        match upload(current).await {
-            Err(error) if error.starts_with("1CE authorization expired") => refused = Some(token),
-            result => return result,
-        }
-    }
-    Err(SIGN_IN_AGAIN.into())
-}
-
-/// Uploads from the Studio's Export tab with the Studio's "Sign in with 1CE" session, the same
-/// sign-in that Claude and ChatGPT exports use. No second browser authorization.
+/// Uploads files that the user picked in the Studio's Export tab, with the Studio's "Sign in with
+/// 1CE" session, the same sign-in that Claude and ChatGPT exports use. No second browser
+/// authorization.
 #[tauri::command]
 pub(crate) async fn upload_signed_in_beat(
     app: tauri::AppHandle,
@@ -860,73 +574,22 @@ pub(crate) async fn upload_signed_in_beat(
     title: String,
     audio_path: String,
     stems_path: Option<String>,
-) -> Result<BeatResponse, String> {
-    let _busy = state
-        .0
-        .try_lock()
-        .map_err(|_| "A 1CE operation is already running.")?;
-    let retries = app
-        .path()
-        .app_data_dir()
-        .map_err(|_| "The upload retry folder is unavailable.")?
-        .join("connected-apps-uploads");
-    let (app, retries) = (&app, &retries);
-    let (title, audio_path, stems_path) = (&title, &audio_path, stems_path.as_deref());
-    with_studio_access(
-        |old| async move { studio_access(app, old.as_deref()).await },
-        |access| async move {
-            let api = UploadApi {
-                client: client()?,
-                origin: &access.api,
-                token: &access.token,
-                signed_url: storage_url,
-            };
-            upload_beat_in(
-                &api,
-                retries,
-                &access.account,
-                title,
-                audio_path,
-                stems_path,
-            )
-            .await
-        },
-    )
-    .await
+) -> Result<Uploaded, String> {
+    let _busy = state.0.try_lock().map_err(|_| BUSY)?;
+    let files = move || Files::picked(&title, &audio_path, stems_path.as_deref());
+    upload(app.clone(), app, files).await
 }
 
-async fn upload_beat_in(
-    api: &UploadApi<'_>,
-    retries: &Path,
-    account: &str,
-    title: &str,
-    audio_path: &str,
-    stems_path: Option<&str>,
-) -> Result<BeatResponse, String> {
-    let title = title.trim();
-    if title.is_empty() || title.encode_utf16().count() > 180 {
-        return Err("The beat title must have 1 to 180 characters.".into());
-    }
-    let audio = asset(audio_path, "audio").await?;
-    let stems = match stems_path {
-        Some(path) => Some(asset(path, "stems").await?),
-        None => None,
-    };
-    // One record per 1CE account: file IDs from another account never resume here.
-    let tag: String = account
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .take(32)
-        .collect();
-    let retry_path = retries.join(format!("{tag}-{}.json", audio.metadata.sha256));
-    let mut journal = Journal::load(&retry_path, 0)?;
-    journal.save(&retry_path)?;
-    let audio_id = api.upload(audio, &mut journal, &retry_path).await?;
-    let stems_id = match stems {
-        Some(stems) => Some(api.upload(stems, &mut journal, &retry_path).await?),
-        None => None,
-    };
-    api.create_beat(title, audio_id, stems_id).await
+/// Uploads a beat that this app exported, with its stems when the export has them.
+#[tauri::command]
+pub(crate) async fn upload_delivered_beat(
+    app: tauri::AppHandle,
+    state: State<'_, UploadState>,
+    title: String,
+    delivery: Receipt,
+) -> Result<Uploaded, String> {
+    let _busy = state.0.try_lock().map_err(|_| BUSY)?;
+    upload(app.clone(), app, move || Files::delivered(&title, &delivery)).await
 }
 
 #[cfg(test)]

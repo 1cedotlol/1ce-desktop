@@ -1,5 +1,6 @@
 mod audio_queue;
 mod beat_review;
+mod beat_upload;
 mod beat_wav;
 mod connected_apps;
 mod desktop_upload;
@@ -135,6 +136,7 @@ pub fn run() {
             desktop_upload::disconnect_desktop_upload,
             desktop_upload::upload_private_beat,
             desktop_upload::upload_signed_in_beat,
+            desktop_upload::upload_delivered_beat,
             scanner::scan_beat_folders,
             beat_review::inspect_review_beat,
             beat_review::preview_review_key,

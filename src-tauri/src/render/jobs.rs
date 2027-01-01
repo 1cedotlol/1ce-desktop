@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    missing::{self, Missing},
+    *,
+};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -13,6 +16,25 @@ pub struct ExportJob {
     pub key_analysis: Option<crate::key::Analysis>,
     pub key_progress: Option<u8>,
     pub delivery: Option<super::finalize::Receipt>,
+    /// What FL Studio could not load, so it is not in the audio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<Missing>,
+}
+
+const HELD: &str = "Nothing was delivered or uploaded. Fix the project in FL Studio and export it again, or finish the export to use this audio as it is.";
+
+impl ExportJob {
+    /// The end of a row that has its audio. Without a sound of the project nothing is delivered
+    /// by itself: the files would look ready, and the delivery moves the project.
+    fn settle(&mut self, state: &str, message: &str) {
+        let held = self.missing.is_some() && state != "cancelled";
+        self.state = if held { "incomplete" } else { state }.into();
+        self.message = match &self.missing {
+            None => message.into(),
+            Some(missing) if held => format!("{} {HELD}", missing.sentence()),
+            Some(missing) => format!("{}. {}", message.trim_end_matches('.'), missing.sentence()),
+        };
+    }
 }
 #[derive(Default)]
 pub struct ExportState {
@@ -68,6 +90,13 @@ fn update(jobs: &Mutex<Vec<ExportJob>>, index: usize, stage: &str, message: &str
         }
     }
 }
+fn settle(jobs: &Mutex<Vec<ExportJob>>, index: usize, state: &str, message: &str) {
+    if let Ok(mut list) = jobs.lock() {
+        if let Some(job) = list.get_mut(index) {
+            job.settle(state, message);
+        }
+    }
+}
 
 pub(super) struct Operation {
     _reservation: crate::audio_queue::Reservation,
@@ -101,6 +130,9 @@ impl Operation {
             {
                 job.state = "delivered".into();
                 job.message = "Final files verified · reviewed key · ready for upload".into();
+                if let Some(missing) = &job.missing {
+                    job.message = format!("{}. {}", job.message, missing.sentence());
+                }
                 job.upload_ready = true;
                 job.delivery = Some(receipt.clone());
             }
@@ -264,6 +296,7 @@ pub fn start_export(
             key_analysis: None,
             key_progress: None,
             delivery: None,
+            missing: None,
         })
         .chain(earlier)
         .collect();
@@ -321,7 +354,7 @@ pub fn start_export(
                         &jobs,
                         index,
                         "delivering",
-                        "Applying detected scale and delivering named copies?",
+                        "Applying detected scale and delivering named copies…",
                     );
                     let receipt = super::finalize::automatic(
                         &config,
@@ -341,7 +374,7 @@ pub fn start_export(
                     if let Ok(mut list) = jobs.lock() {
                         let job = &mut list[index];
                         job.state = "delivered".into();
-                        job.message = "100% ? named files delivered with detected scale".into();
+                        job.message = "100% · named files delivered with detected scale".into();
                         job.upload_ready = true;
                         job.delivery = Some(receipt);
                     }
@@ -472,6 +505,7 @@ fn run_batch_with_titles(
                         }
                         .into();
                         job.output = Some(folder.to_string_lossy().into_owned());
+                        job.missing = missing::of(&folder);
                     }
                     Some(folder)
                 }
@@ -491,8 +525,13 @@ fn run_batch_with_titles(
             }
         },
         |index, folder| {
+            let held = jobs
+                .lock()
+                .is_ok_and(|list| list[index].missing.is_some());
             if let Some(Some(key)) = title_keys.get(index) {
-                if let Err(error) = finish_title(index, &folder, key) {
+                if held {
+                    settle(jobs, index, "exported", "Audio validated");
+                } else if let Err(error) = finish_title(index, &folder, key) {
                     update(
                         jobs,
                         index,
@@ -528,22 +567,18 @@ fn run_batch_with_titles(
                     if let Ok(mut list) = jobs.lock() {
                         let job = &mut list[index];
                         job.key_progress = Some(100);
-                        job.state = if save_error.is_some() {
-                            "key_failed"
-                        } else {
-                            "exported"
-                        }
-                        .into();
-                        job.message = if let Some(error) = save_error {
+                        let state = if save_ok { "exported" } else { "key_failed" };
+                        let message = if let Some(error) = save_error {
                             format!("Audio validated · key result could not be saved: {error}")
                         } else if result.candidate.is_some() {
                             "Find Key 100% · estimate requires review; final naming pending".into()
                         } else {
                             "Find Key 100% · inconclusive; final naming pending".into()
                         };
+                        job.settle(state, &message);
                         job.key_analysis = Some(result.clone());
                     }
-                    if save_ok {
+                    if save_ok && !held {
                         if let Err(error) = finish(index, &folder, &result) {
                             update(
                                 jobs,
@@ -558,7 +593,7 @@ fn run_batch_with_titles(
                         }
                     }
                 }
-                Err(error) => update(
+                Err(error) => settle(
                     jobs,
                     index,
                     if cancel.load(Ordering::Acquire) {
@@ -574,13 +609,13 @@ fn run_batch_with_titles(
             super::pipeline::Event::CancelledBeforeRender => {
                 update(jobs, index, "cancelled", "Cancelled before rendering")
             }
-            super::pipeline::Event::CancelledBeforeAnalysis => update(
+            super::pipeline::Event::CancelledBeforeAnalysis => settle(
                 jobs,
                 index,
                 "cancelled",
                 "Audio validated · Find Key cancelled before analysis",
             ),
-            super::pipeline::Event::AnalysisPanicked => update(
+            super::pipeline::Event::AnalysisPanicked => settle(
                 jobs,
                 index,
                 "key_failed",
@@ -703,6 +738,7 @@ mod tests {
             key_analysis: None,
             key_progress: None,
             delivery: None,
+            missing: None,
         }
     }
     fn test_sources(root: &Path, count: usize, bytes: &[u8]) -> Vec<Source> {
@@ -887,6 +923,67 @@ mod tests {
                 assert!(job.key_analysis.is_none());
             }
         }
+    }
+    #[test]
+    fn a_beat_with_missing_sounds_stays_with_the_user() {
+        let root = tempfile::tempdir().unwrap();
+        let sources = test_sources(root.path(), 3, b"fixture");
+        let jobs: Arc<Mutex<Vec<ExportJob>>> = Arc::new(Mutex::new(
+            sources
+                .iter()
+                .map(|s| row(s.0.parent().unwrap().to_string_lossy().into_owned()))
+                .collect(),
+        ));
+        let finished = Mutex::new(Vec::new());
+        // The key comes from the title, from the title, and from the audio.
+        let titles = [
+            crate::naming::title_key("blesses 140 e @tof"),
+            crate::naming::title_key("whole 140 e @tof"),
+            None,
+        ];
+        run_batch_with_titles(
+            &sources,
+            &jobs,
+            &AtomicBool::new(false),
+            false,
+            &titles,
+            |index, _, _| {
+                finished.lock().unwrap().push(index);
+                Ok(())
+            },
+            |_, _, _| panic!("a beat without its sounds must not be delivered"),
+            |index, _, _| {
+                let out = root.path().join(format!("out-{index}"));
+                fs::create_dir(&out).unwrap();
+                fs::write(out.join("master.wav"), b"no key in here").unwrap();
+                let result = if index == 1 {
+                    serde_json::json!({"incomplete": false})
+                } else {
+                    serde_json::json!({"incomplete": true, "missing": {"plugins": ["Demo Synth"], "samples": ["kick.wav"], "more": 0}})
+                };
+                fs::write(out.join(PROCESS_RESULT), result.to_string()).unwrap();
+                Ok(out)
+            },
+        )
+        .unwrap();
+        assert_eq!(*finished.lock().unwrap(), [1], "only the whole beat");
+        let list = jobs.lock().unwrap();
+        for index in [0, 2] {
+            let job = &list[index];
+            assert_eq!(job.state, "incomplete");
+            assert!(job.audio_exported && !job.upload_ready && job.delivery.is_none());
+            let said = "FL Studio could not open Demo Synth and did not find kick.wav.";
+            assert!(job.message.starts_with(said), "{}", job.message);
+            assert!(job.message.ends_with(HELD), "{}", job.message);
+            assert_eq!(job.missing.as_ref().unwrap().plugins, ["Demo Synth"]);
+        }
+        assert!(list[1].missing.is_none() && list[1].state != "incomplete");
+
+        // A cancelled row stays cancelled, and still says what the audio does not have.
+        let mut job = list[0].clone();
+        job.settle("cancelled", "Audio validated · Find Key cancelled");
+        assert_eq!(job.state, "cancelled");
+        assert!(job.message.contains("cancelled. FL Studio could not open Demo Synth"));
     }
     #[test]
     #[ignore = "Real two-project FL/DSP overlap smoke; copies inputs and retains only temporary outputs"]

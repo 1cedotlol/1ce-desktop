@@ -1207,8 +1207,42 @@ fn execute_hook(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    /// A beat that the engine exported and delivered, with its private copies where the app
+    /// keeps them, for the tests of what comes after.
+    pub(crate) struct Delivered {
+        pub(crate) receipt: Receipt,
+        pub(crate) attempt: PathBuf,
+        _fixture: Fixture,
+    }
+    impl Drop for Delivered {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.attempt);
+        }
+    }
+    pub(crate) fn delivered(format: &str, stems: bool) -> Delivered {
+        let mut fixture = Fixture::new(stems);
+        if format != "wav" {
+            let mp3 = include_bytes!("../../tests/fixtures/synthetic-a440.mp3");
+            fs::write(fixture.request.attempt.join("master.mp3"), mp3).unwrap();
+        }
+        fixture.record(format, stems);
+        let attempt = exports_private_root()
+            .unwrap()
+            .join(format!("1ce-attempt-{}", attempt_id()));
+        fs::rename(&fixture.request.attempt, &attempt).unwrap();
+        fixture.request.attempt.clone_from(&attempt);
+        fixture.config.stems_folder.clear();
+        let request = fixture.request.clone();
+        let receipt = automatic(&fixture.config, request, &AtomicBool::new(false)).unwrap();
+        Delivered {
+            receipt,
+            attempt,
+            _fixture: fixture,
+        }
+    }
+
     struct Fixture {
         root: PathBuf,
         config: ExportConfig,

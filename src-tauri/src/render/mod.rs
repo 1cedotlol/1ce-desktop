@@ -3,6 +3,9 @@
 pub mod finalize;
 mod integrity;
 pub mod jobs;
+pub(crate) mod missing;
+#[cfg(windows)]
+mod notice;
 mod pipeline;
 pub(crate) mod private;
 #[cfg(windows)]
@@ -460,7 +463,13 @@ fn render_audio_once(
         &|| audio_written(&renderer_output, &export_prefix),
     );
     let restored = prefs.finish();
-    let diagnostic = serde_json::json!({"mode":if config.compatibility_mode{"compatibility"}else{"isolated"},"elapsedMs":started.elapsed().as_millis(),"processResult":process.as_ref().map(|ended| ended.code),"incomplete":process.as_ref().is_ok_and(|ended| ended.incomplete),"settingsRestored":restored.is_ok(),"settingsError":restored.as_ref().err()});
+    let missing = process.as_ref().ok().and_then(|ended| ended.missing.clone());
+    let missing = missing.map(|missing| {
+        // The copy is the file that FL Studio opened. Without it the names stay as they were read.
+        let names = crate::flp_metadata::names(&renderer_project).unwrap_or_default();
+        missing.with_names(&names)
+    });
+    let diagnostic = serde_json::json!({"mode":if config.compatibility_mode{"compatibility"}else{"isolated"},"elapsedMs":started.elapsed().as_millis(),"processResult":process.as_ref().map(|ended| ended.code),"incomplete":missing.is_some(),"missing":missing,"settingsRestored":restored.is_ok(),"settingsError":restored.as_ref().err()});
     fs::write(
         attempt.join(PROCESS_RESULT),
         serde_json::to_vec_pretty(&diagnostic).map_err(|e| e.to_string())?,

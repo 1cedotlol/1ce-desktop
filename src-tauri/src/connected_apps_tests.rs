@@ -100,6 +100,12 @@ fn errors_for_the_cloud_never_carry_paths_or_the_user_name() {
         sanitize("Key inconclusive; choose a scale before final delivery", ""),
         "The key could not be detected. Open 1CE Desktop and choose the key to finish this beat."
     );
+    assert_eq!(
+        sanitize(crate::desktop_upload::SIGN_IN_AGAIN, ""),
+        "The 1CE sign-in in 1CE Desktop expired. Sign in again in Settings."
+    );
+    let full = "Your 1CE storage is full. Free some space on 1CE and try again.";
+    assert_eq!(sanitize(full, ""), full);
     let cleaned = sanitize(r"Cannot copy file: C:\Users\Someone\Beats\x.wav (os error 5)", "Someone");
     assert_eq!(cleaned, "Cannot copy file");
     let cleaned = sanitize("Disk full for someone while writing /tmp/x", "Someone");
@@ -110,37 +116,6 @@ fn errors_for_the_cloud_never_carry_paths_or_the_user_name() {
         "1CE Desktop could not export this project."
     );
     assert!(sanitize(&"long words ".repeat(50), "").encode_utf16().count() <= 200);
-}
-
-fn receipt(name: &str, files: &[&str], ready: bool) -> Receipt {
-    serde_json::from_value(json!({
-        "id": "r1",
-        "finalName": name,
-        "key": {"root": "C", "mode": "minor", "confirmed": true},
-        "destinations": files,
-        "manifest": "m.json",
-        "uploadReady": ready,
-        "sourceAction": "copied",
-    }))
-    .unwrap()
-}
-
-#[test]
-fn picks_the_same_files_as_the_upload_button() {
-    let files = [
-        r"D:\Projects\Milk 140 Cmin prod",
-        r"D:\WAV\Milk 140 Cmin prod.wav",
-        r"D:\MP3\Milk 140 Cmin prod.mp3",
-        r"D:\Stems\Milk 140 Cmin prod stems.zip",
-    ];
-    let (audio, stems) = pick_files(&receipt("Milk 140 Cmin prod", &files, true)).unwrap();
-    assert!(audio.ends_with("Milk 140 Cmin prod.mp3"));
-    assert!(stems.unwrap().ends_with("stems.zip"));
-    let (audio, stems) = pick_files(&receipt("Milk 140 Cmin prod", &files[..2], true)).unwrap();
-    assert!(audio.ends_with(".wav"));
-    assert!(stems.is_none());
-    assert!(pick_files(&receipt("Other", &files, true)).is_none());
-    assert!(pick_files(&receipt("Milk 140 Cmin prod", &files, false)).is_none());
 }
 
 #[test]
@@ -166,7 +141,14 @@ fn exported_is_not_the_end_of_a_row() {
     assert!(!finished("exported"));
     assert!(!finished("rendering"));
     assert!(!finished("delivering"));
-    for state in ["delivered", "failed", "cancelled", "delivery_failed", "key_failed"] {
+    for state in [
+        "delivered",
+        "failed",
+        "cancelled",
+        "delivery_failed",
+        "key_failed",
+        "incomplete",
+    ] {
         assert!(finished(state), "{state}");
     }
     assert!(busy_error("An export batch is already running"));
@@ -192,8 +174,27 @@ fn row(state: &str, message: &str) -> jobs::ExportJob {
 #[test]
 fn results_follow_the_row_and_the_upload() {
     let id = "0b8f2c1e-3d4a-4b5c-9d6e-7f8091a2b3c4".to_string();
-    let uploaded = row_result("k", Some(&row("delivered", "")), Some(&Ok(id.clone())), "");
-    assert_eq!(uploaded, JobResult::uploaded("k", id));
+    let mut beat = Uploaded {
+        id: id.clone(),
+        reused: false,
+        stems: true,
+        note: None,
+    };
+    let result = |beat: &Uploaded| {
+        let upload = Ok(beat.clone());
+        let result = row_result("k", Some(&row("delivered", "")), Some(&upload), "");
+        serde_json::to_value(result).unwrap()
+    };
+    assert_eq!(
+        result(&beat),
+        json!({"key": "k", "status": "uploaded", "beatId": id})
+    );
+    // the beat is there without its stems, and Claude or ChatGPT hears why
+    (beat.stems, beat.note) = (false, Some("No stems.".into()));
+    assert_eq!(
+        result(&beat),
+        json!({"key": "k", "status": "uploaded", "beatId": id, "error": "No stems."})
+    );
     let failed = row_result("k", Some(&row("delivered", "")), Some(&Err("Nope".into())), "");
     assert_eq!(failed.status, "failed");
     assert_eq!(row_result("k", Some(&row("cancelled", "")), None, "").status, "skipped");
@@ -206,8 +207,22 @@ fn results_follow_the_row_and_the_upload() {
         Some("Export did not finish")
     );
     assert_eq!(row_result("k", None, None, "").status, "failed");
-    let value = serde_json::to_value(JobResult::uploaded("k", "id".into())).unwrap();
-    assert_eq!(value, json!({"key": "k", "status": "uploaded", "beatId": "id"}));
+}
+
+#[test]
+fn a_beat_with_missing_sounds_is_not_uploaded_and_says_which() {
+    let mut row = row("incomplete", "");
+    row.missing = Some(crate::render::missing::Missing {
+        plugins: vec!["Clarity".into()],
+        samples: vec!["KICK - LOUD @MAKER.wav".into()],
+        more: 0,
+    });
+    let result = row_result("k", Some(&row), None, "");
+    assert_eq!(result.status, "failed");
+    let error = result.error.unwrap();
+    assert!(error.starts_with(INCOMPLETE), "{error}");
+    assert!(error.contains("could not open Clarity and did not find KICK - LOUD @MAKER.wav"));
+    assert!(error.encode_utf16().count() <= 200, "{error}");
 }
 
 #[test]

@@ -28,6 +28,8 @@ struct Server {
     beats: Vec<(u64, String)>,
     packs: BTreeMap<String, (String, Vec<usize>)>,
     wavs: BTreeMap<u64, u64>,
+    /// The stems of each audio file with a beat.
+    stems: BTreeMap<u64, u64>,
 }
 impl Server {
     fn ready(&self, id: u64) -> bool {
@@ -44,6 +46,8 @@ impl Server {
         }
         self.beats
             .push((audio, body["title"].as_str().unwrap().into()));
+        // a beat that is there already keeps what it has, and the stems of the request are ignored
+        self.stems.extend(stems.map(|stems| (audio, stems)));
         Some((self.beats.len() - 1, false))
     }
     fn answer(&mut self, method: &str, path: &str, body: &[u8], origin: &str) -> (u16, Value) {
@@ -117,6 +121,21 @@ impl Server {
                     200,
                     json!({"id": id, "beatId": beat_id(index), "added": added, "track_count": count, "reused": reused}),
                 )
+            }
+            ["projects", "beat", beat, "stems-binding"] => {
+                let number = |field: &str| body[field].as_str().unwrap().parse().unwrap();
+                let (audio, stems): (u64, u64) = (number("audioFileId"), number("stemsFileId"));
+                let index = self.beats.iter().position(|beat| beat.0 == audio).unwrap();
+                assert_eq!(*beat, beat_id(index));
+                assert_eq!(body["audioSha256"], *self.files[audio as usize - 1].0);
+                assert_eq!(body["stemsSha256"], *self.files[stems as usize - 1].0);
+                if *self.stems.entry(audio).or_insert(stems) != stems {
+                    return error(
+                        409,
+                        "This beat already has stems; existing stems were kept",
+                    );
+                }
+                (200, json!({"reused": false}))
             }
             ["files", audio, "wav"] => {
                 let wav = body["wavFileId"].as_u64().unwrap();
@@ -257,6 +276,7 @@ impl Outside for Desk {
             key_analysis: None,
             key_progress: Some(40),
             delivery: None,
+            missing: None,
         });
         Ok(())
     }
@@ -468,6 +488,40 @@ fn stems_go_up_only_when_asked_and_their_zip_is_temporary() {
         .log
         .iter()
         .any(|(_, body)| body["stemsFileId"] == 3));
+}
+
+#[test]
+fn a_beat_that_was_on_1ce_gets_the_stems_or_says_why_not() {
+    for (destination, other_stems) in [(library(), false), (pack(), false), (library(), true)] {
+        let world = world();
+        let attempt = &world.desk.attempt;
+        // the audio went up before, without the stems of this export
+        let first = world.confirmed(library());
+        assert_eq!(world.send(&first).state, State::Done);
+        assert!(world.server().stems.is_empty());
+        if other_stems {
+            world.server().stems.insert(1, 99);
+        }
+        for name in ["Master", "Kick"] {
+            std::fs::write(attempt.join(format!("master_{name}.wav")), name.repeat(900)).unwrap();
+        }
+        let id = world.queue("SPENDALL 140 @tof", true, destination);
+        assert_eq!(world.export(&id).parts.len(), 3);
+        world.confirm(&id, None).unwrap();
+        // 1CE gets the stems, but its answer is lost: the next try asks again and changes nothing
+        world.server().lost.push("stems-binding");
+        let job = world.send(&id);
+        assert_eq!((job.state, job.stems_left), (State::Waiting, true));
+        world.retry(&id, None).unwrap();
+        let job = world.send(&id);
+        assert_eq!((job.state, job.stems_left), (State::Done, false));
+        let kept = job.message.contains(crate::fl_send::cloud::KEPT_STEMS);
+        assert_eq!(kept, other_stems, "{}", job.message);
+        let server = world.server();
+        assert_eq!(server.stems.len(), 1);
+        assert_eq!(server.stems[&1] == 99, other_stems);
+        assert_eq!(server.beats.len(), 1);
+    }
 }
 
 #[test]
@@ -713,6 +767,37 @@ fn an_unknown_key_is_chosen_in_the_check_and_finishes_the_local_files() {
     assert_eq!(world.send(&id).state, State::Done);
     let delivered = world.desk.delivery.lock().unwrap().clone();
     assert_eq!(delivered, Some((key("D#", "minor", ""), true)));
+}
+
+#[test]
+fn a_beat_with_missing_sounds_waits_for_ygor_with_their_names() {
+    let world = world();
+    std::fs::write(
+        world.desk.attempt.join("process-result.json"),
+        r#"{"incomplete":true,"missing":{"plugins":["Clarity"],"samples":["KICK - LOUD @MAKER.wav"],"more":0}}"#,
+    )
+    .unwrap();
+    *world.desk.ending.lock().unwrap() = ("incomplete", "");
+    *world.desk.delivery.lock().unwrap() = None;
+    let id = world.queue("SPENDALL 140 F#m @tof", false, library());
+    let review = world.export(&id).view();
+    assert_eq!(review["state"], "review", "{review}");
+    let message = review["message"].as_str().unwrap();
+    assert!(
+        message.contains("could not open Clarity and did not find KICK - LOUD @MAKER.wav"),
+        "{message}"
+    );
+    assert!(message.contains("Upload it only if the beat is right as it is"));
+    assert_eq!(review["missing"]["plugins"], json!(["Clarity"]));
+    assert_eq!(review["review"]["key"], json!({"root": "F#", "mode": "minor"}));
+    // nothing is named on this PC nor on 1CE before the click
+    assert!(world.desk.delivery.lock().unwrap().is_none());
+    assert!(!world.shared.get(&id).unwrap().delivered);
+    assert_eq!(world.send(&id).state, State::Review);
+    assert!(world.server().log.is_empty());
+    world.confirm(&id, None).unwrap();
+    assert_eq!(world.send(&id).state, State::Done);
+    assert!(world.desk.delivery.lock().unwrap().is_some());
 }
 
 #[test]

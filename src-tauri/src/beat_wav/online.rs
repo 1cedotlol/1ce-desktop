@@ -1,18 +1,18 @@
 //! What 1CE has for a beat: its audio, its WAV, its stems.
 use crate::{
     connected_apps::uuid_shape,
-    fl_send::cloud::{id, text, unexpected, Cloud, Fail, FILES},
+    fl_send::cloud::{id, stems_binding, text, unexpected, Cloud, Fail, FILES},
 };
-use serde_json::{json, Value};
+use serde_json::Value;
 use tauri::async_runtime::block_on;
 
-pub(crate) const GONE: &str = "This beat is not in your 1CE account, or it is in Trash.";
+pub(crate) use crate::fl_send::cloud::GONE;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Online {
     pub(crate) id: String,
     pub(crate) title: String,
-    track_type: Option<String>,
+    pub(super) track_type: Option<String>,
     /// The audio that plays: an MP3, or a WAV that was uploaded as it is.
     pub(crate) audio: u64,
     /// The WAV next to the MP3, and its size.
@@ -129,13 +129,10 @@ impl Items {
     }
 }
 
-fn binding(beat: &str) -> String {
-    format!("/api/library/projects/beat/{beat}/stems-binding")
-}
 /// The checksum of the audio of a beat. `None`: 1CE does not take stems for this beat, because
 /// it is published.
 pub(super) fn fingerprint(cloud: &Cloud, beat: &Online) -> Result<Option<String>, Fail> {
-    let (status, body) = block_on(cloud.get(&binding(&beat.id)))?;
+    let (status, body) = block_on(cloud.get(&stems_binding(&beat.id)))?;
     let sha = text(&body, "audioSha256").to_lowercase();
     match status.as_u16() {
         404 => Ok(None),
@@ -145,31 +142,4 @@ pub(super) fn fingerprint(cloud: &Cloud, beat: &Online) -> Result<Option<String>
         200 if sha.len() == 64 => Ok(Some(sha)),
         _ => Err(unexpected("Reading the beat", status)),
     }
-}
-
-/// Puts the stems on the beat whose audio still is `audio`. `false`: it had stems, which stay.
-pub(super) fn attach_stems(
-    cloud: &Cloud,
-    beat: &Online,
-    audio: &str,
-    (stems, sha): (u64, &str),
-) -> Result<bool, Fail> {
-    let body = json!({
-        "audioFileId": beat.audio.to_string(), "audioSha256": audio,
-        "stemsFileId": stems.to_string(), "stemsSha256": sha,
-        "expectedTrackType": beat.track_type,
-    });
-    let (status, body) = block_on(cloud.post(&binding(&beat.id), Some(&body)))?;
-    match (status.as_u16(), text(&body, "error").as_str()) {
-        (200..=299, _) => Ok(true),
-        (409, "This beat already has stems; existing stems were kept") => Ok(false),
-        (409, "Beat audio no longer matches the approved binding") => Err(audio_changed()),
-        (400, _) => Err(Fail::Resend),
-        (404, _) => Err(Fail::coded("beat_gone", GONE)),
-        _ => Err(unexpected("Adding the stems", status)),
-    }
-}
-pub(super) fn audio_changed() -> Fail {
-    let changed = "The audio of this beat was replaced on 1CE. Try again to compare with it.";
-    Fail::coded("audio_changed", changed)
 }

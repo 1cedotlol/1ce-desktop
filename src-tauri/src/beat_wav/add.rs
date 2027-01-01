@@ -1,14 +1,15 @@
 //! Second half: puts the WAV and the stems on the beat that is on 1CE. Each step is saved before
 //! and after it runs, so a new try goes on from the last finished one.
 use super::*;
-use crate::fl_send::{cloud::Upload, export::WAV_LIMIT};
+use crate::fl_send::{
+    cloud::{audio_changed, Upload, KEPT_STEMS, PUBLISHED},
+    export::WAV_LIMIT,
+};
 use online::Online;
 use reqwest::Client;
 use std::sync::atomic::Ordering;
 
 const KEPT_WAV: &str = "The beat already had a WAV on 1CE, which was kept.";
-pub(super) const KEPT_STEMS: &str = "The beat already had stems on 1CE, which were kept.";
-pub(super) const PUBLISHED: &str = "The beat is published, and 1CE does not take stems for it.";
 
 impl Job {
     /// What the beat got on 1CE without this job stays there.
@@ -154,9 +155,9 @@ impl Adding<'_> {
         let beat = online::row(cloud, &self.job()?.beat.id)?;
         let print = online::fingerprint(cloud, &beat)?;
         let job = self.note(|job| job.found(&beat, print.is_none()))?;
-        let audio = job.audio.as_ref().ok_or_else(online::audio_changed)?;
+        let audio = job.audio.as_ref().ok_or_else(audio_changed)?;
         if audio.id != beat.audio || print.is_some_and(|print| print != audio.sha256) {
-            return Err(online::audio_changed());
+            return Err(audio_changed());
         }
         if job.open(Want::Wav) {
             if job.part(Want::Wav).is_some_and(|wav| wav.size > WAV_LIMIT) {
@@ -175,7 +176,10 @@ impl Adding<'_> {
         if job.open(Want::Stems) {
             let (stems, sha) = self.upload(cloud, &job, Want::Stems)?;
             self.say("Adding the stems to the beat")?;
-            let added = online::attach_stems(cloud, &beat, &audio.sha256, (stems, &sha))?;
+            let track_type = beat.track_type.as_deref();
+            let audio = (beat.audio, audio.sha256.as_str());
+            let added = cloud.attach_stems(&beat.id, track_type, audio, (stems, &sha));
+            let added = block_on(added)?;
             self.end(Want::Stems, added, KEPT_STEMS)?;
         }
         Ok(())

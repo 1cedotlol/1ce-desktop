@@ -17,7 +17,8 @@ beat, add the WAV (and the stems, when the beat has none) to that same beat.
 - `compare.rs`: loudness over time in 4 bands, new WAV against the audio on 1CE. Below 0.9, or with
   another end, the job stops in `review` and nothing is uploaded until a person decides.
 - `render/win32.rs`: FL Studio's notice about a missing plugin or sample is closed on the hidden
-  desktop too, where nobody sees it. That job also stops in `review`, whatever the comparison says.
+  desktop too, where nobody sees it. That job also stops in `review`, whatever the comparison says,
+  with the names that FL Studio reported (see "Missing sounds" in `ARCHITECTURE.md`).
   Any other question that nobody can see ends the render after 2 minutes with the reason.
 - `add.rs`, `online.rs`: uploads and attaches. What 1CE already has stays. The stems are tied to the
   fingerprint of the MP3.
