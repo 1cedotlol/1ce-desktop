@@ -32,6 +32,10 @@ pub(crate) const OFFLINE: &str = "No connection to 1CE. The files are safe on th
 const NO_SPACE: &str = "Could not save the file on this PC. Check the free space.";
 const BUSY: &str = "1CE is busy right now. The files are safe on this PC.";
 pub(crate) const IN_TRASH: &str = "This beat is in Trash on 1CE. Restore it there and try again.";
+pub(crate) const GONE: &str = "This beat is not in your 1CE account, or it is in Trash.";
+pub(crate) const KEPT_STEMS: &str = "The beat already had stems on 1CE, which were kept.";
+pub(crate) const PUBLISHED: &str = "The beat is published, and 1CE does not take stems for it.";
+const SONG: &str = "1CE has this audio as a song with vocals, so the stems were not added.";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Fail {
@@ -557,12 +561,68 @@ impl Cloud {
             _ => Err(unexpected("Adding the WAV", status)),
         }
     }
+
+    /// Puts the stems on a beat whose audio still is `audio` (file and checksum). `false`: it had
+    /// other stems, which stay. The same stems once more are fine. Code `beat_gone`: 1CE takes no
+    /// stems for this beat; when it just said that the beat is there, the beat is published.
+    pub(crate) async fn attach_stems(
+        &self,
+        beat: &str,
+        track_type: Option<&str>,
+        audio: (u64, &str),
+        stems: (u64, &str),
+    ) -> Result<bool, Fail> {
+        let body = json!({
+            "audioFileId": audio.0.to_string(), "audioSha256": audio.1,
+            "stemsFileId": stems.0.to_string(), "stemsSha256": stems.1,
+            "expectedTrackType": track_type,
+        });
+        let (status, body) = self.post(&stems_binding(beat), Some(&body)).await?;
+        if text(&body, "code") == "track_type_mismatch" {
+            return Err(refused(status, &body));
+        }
+        match (status.as_u16(), text(&body, "error").as_str()) {
+            (200..=299, _) => Ok(true),
+            (409, "This beat already has stems; existing stems were kept") => Ok(false),
+            (409, "Beat audio no longer matches the approved binding") => Err(audio_changed()),
+            (400, _) => Err(Fail::Resend),
+            (404, _) => Err(Fail::coded("beat_gone", GONE)),
+            _ => Err(unexpected("Adding the stems", status)),
+        }
+    }
+
+    /// For a beat that 1CE said it already had: it keeps the beat and ignores the stems that came
+    /// with it, so they go in a second request. Gives back why they are not on the beat, if so.
+    pub(crate) async fn stems_of_reused(
+        &self,
+        beat: &str,
+        audio: (u64, &str),
+        stems: (u64, &str),
+    ) -> Result<Option<&'static str>, Fail> {
+        match self.attach_stems(beat, Some("beat"), audio, stems).await {
+            Ok(added) => Ok((!added).then_some(KEPT_STEMS)),
+            Err(Fail::Stop {
+                code: "beat_gone", ..
+            }) => Ok(Some(PUBLISHED)),
+            Err(Fail::Stop { code: "song", .. }) => Ok(Some(SONG)),
+            Err(fail) => Err(fail),
+        }
+    }
+}
+
+pub(crate) fn stems_binding(beat: &str) -> String {
+    format!("/api/library/projects/beat/{beat}/stems-binding")
+}
+pub(crate) fn audio_changed() -> Fail {
+    let changed = "The audio of this beat was replaced on 1CE. Try again to compare with it.";
+    Fail::coded("audio_changed", changed)
 }
 
 /// Why 1CE did not save the beat, and what can be done about it.
 fn refused(status: StatusCode, body: &Value) -> Fail {
     if text(body, "code") == "track_type_mismatch" {
-        return Fail::stop(
+        return Fail::coded(
+            "song",
             "This audio is already a song with vocals on 1CE, not a beat. Nothing was changed.",
         );
     }

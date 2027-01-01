@@ -3,6 +3,7 @@ use super::{
     job::{Details, KeyFrom, Part, PartKind},
     *,
 };
+use crate::render::missing::{self, Missing};
 use std::{sync::atomic::Ordering, time::Duration};
 
 pub(crate) const WAV_LIMIT: u64 = 150 * 1024 * 1024;
@@ -60,6 +61,7 @@ pub(super) fn one(shared: &Shared, outside: &dyn Outside, id: &str) -> bool {
             job.details = Some(ready.details);
             job.parts = ready.parts;
             job.note = ready.note;
+            job.missing = ready.missing;
             job.to_review();
             if job.live.stop.load(Ordering::Acquire) {
                 job.cancelled();
@@ -113,12 +115,13 @@ fn export(shared: &Shared, outside: &dyn Outside, job: &Job) -> Result<PathBuf, 
             attempt = Some(folder);
         }
         if crate::connected_apps::finished(&row.state) {
-            let no_key = row.state == "key_failed"
+            // the audio is there, and the user decides about the rest in the check
+            let asks = matches!(row.state.as_str(), "key_failed" | "incomplete")
                 || row.state == "delivery_failed" && row.message.contains("Key inconclusive");
             return match (row.state.as_str(), attempt) {
                 ("cancelled", _) => Err(Halt::Cancelled),
                 ("delivered", Some(attempt)) => Ok(attempt),
-                (_, Some(attempt)) if no_key => Ok(attempt),
+                (_, Some(attempt)) if asks => Ok(attempt),
                 _ => Err(Halt::Failed(row.message)),
             };
         }
@@ -160,6 +163,24 @@ pub(super) fn delivery_request(job: &Job, attempt: &Path, key: &Key, source: &st
     }
 }
 
+/// The key that nobody has to choose: of a delivery that started, of the title, or of Find Key.
+fn known_key(outside: &dyn Outside, job: &Job, attempt: &Path) -> Option<ReviewedKey> {
+    let key = |root, mode, source: &str| ReviewedKey {
+        root,
+        mode,
+        confirmed: true,
+        source: source.into(),
+    };
+    if let Some((started, _)) = outside.delivery(attempt) {
+        return Some(started);
+    }
+    if let Some((root, mode)) = crate::naming::title_key(&job.project.title) {
+        return Some(key(root, mode.unwrap_or_default(), "title"));
+    }
+    let (root, mode) = outside.detected_key(attempt)?;
+    Some(key(root, mode, ""))
+}
+
 /// The audio is ready, but the named files are not all in place: goes on from there.
 fn finish_delivery(
     shared: &Shared,
@@ -167,25 +188,21 @@ fn finish_delivery(
     job: &Job,
     attempt: &Path,
 ) -> Result<PathBuf, Halt> {
-    let key = match outside.delivery(attempt) {
+    match outside.delivery(attempt) {
         Some((_, true)) => return Ok(attempt.to_path_buf()),
-        Some((key, false)) => Some((key.root, key.mode, key.source)),
-        None => crate::naming::title_key(&job.project.title)
-            .map(|(root, mode)| (root, mode.unwrap_or_default(), "title".into()))
-            .or_else(|| {
-                let (root, mode) = outside.detected_key(attempt)?;
-                Some((root, mode, String::new()))
-            }),
-    };
-    if let Some((root, mode, source)) = key {
+        // without a sound of the project, the files wait for the user
+        None if missing::of(attempt).is_some() => return Ok(attempt.to_path_buf()),
+        _ => {}
+    }
+    if let Some(known) = known_key(outside, job, attempt) {
         shared.show(&job.id, |job| job.message = stage("delivering").into());
         // the root goes as it is written: a flat in the title stays a flat on the files
         let key = Key {
-            root,
-            mode: Some(mode),
+            root: known.root,
+            mode: Some(known.mode),
         };
         outside
-            .deliver(delivery_request(job, attempt, &key, &source))
+            .deliver(delivery_request(job, attempt, &key, &known.source))
             .map_err(|error| {
                 if busy_error(&error) {
                     Halt::Busy
@@ -202,6 +219,7 @@ struct Ready {
     details: Details,
     parts: Vec<Part>,
     note: Option<String>,
+    missing: Option<Missing>,
 }
 
 fn review(
@@ -214,14 +232,13 @@ fn review(
         job.live.percent = None;
         job.message = "Getting the files ready".into();
     });
-    let delivery = outside.delivery(attempt);
-    let (key, key_from) = match &delivery {
-        Some((key, _)) if key.source == "title" => {
-            (Some(Key::sharp(&key.root, &key.mode)), KeyFrom::Title)
-        }
-        Some((key, _)) => (Some(Key::sharp(&key.root, &key.mode)), KeyFrom::Detected),
-        None => (None, KeyFrom::None),
+    let known = known_key(outside, job, attempt);
+    let key_from = match &known {
+        Some(key) if key.source == "title" => KeyFrom::Title,
+        Some(_) => KeyFrom::Detected,
+        None => KeyFrom::None,
     };
+    let key = known.map(|key| Key::sharp(&key.root, &key.mode));
     // the same reading of the title that named the files; the key here only fills the template
     let read = crate::naming::confirmed_title(
         &job.project.title,
@@ -239,10 +256,13 @@ fn review(
     };
     let (parts, note) = parts(shared, outside, job, attempt)?;
     Ok(Ready {
-        delivered: delivery.is_some_and(|(_, finished)| finished),
+        delivered: outside
+            .delivery(attempt)
+            .is_some_and(|(_, finished)| finished),
         details,
         parts,
         note,
+        missing: missing::of(attempt),
     })
 }
 
@@ -302,7 +322,15 @@ fn parts(
     Ok((parts, note))
 }
 
-/// One ZIP with a WAV for each mixer track. The master and FL's "Current" track are not stems.
+/// The name of a stem among the files of an export: a WAV for each mixer track. The master and
+/// FL's "Current" track are not stems.
+pub(crate) fn stem_name(file: &str) -> Option<&str> {
+    let name = file.strip_prefix("master_")?;
+    let stem = name.ends_with(".wav") && !matches!(name, "Master.wav" | "Current.wav");
+    stem.then_some(name)
+}
+
+/// One ZIP with the stems of an export.
 pub(crate) fn pack_stems(
     audio: Vec<AttemptAudio>,
     attempt: &Path,
@@ -312,9 +340,8 @@ pub(crate) fn pack_stems(
     let mut stems: Vec<_> = audio
         .into_iter()
         .filter_map(|audio| {
-            let name = audio.file.strip_prefix("master_")?;
-            let stem = name.ends_with(".wav") && !matches!(name, "Master.wav" | "Current.wav");
-            stem.then(|| (name.to_owned(), attempt.join(&audio.file)))
+            let name = stem_name(&audio.file)?;
+            Some((name.to_owned(), attempt.join(&audio.file)))
         })
         .collect();
     stems.sort();

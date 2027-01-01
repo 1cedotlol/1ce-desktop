@@ -254,6 +254,75 @@ pub fn repair_data_folder(copy: &Path, folder: &str) -> io::Result<bool> {
     Ok(true)
 }
 
+/// The names that a project gives to its plugins, and the paths of its samples.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Names {
+    pub plugins: Vec<String>,
+    pub samples: Vec<String>,
+}
+
+/// Event 196: the path of a sample.
+const SAMPLE: u8 = 196;
+/// Event 201: the plugin of a channel or an effect slot, as FL Studio calls it.
+const PLUGIN: u8 = 201;
+/// Event 203: the name that the user sees on a channel or an effect slot.
+const SHOWN_NAME: u8 = 203;
+/// Event 213: the state of a plugin. For a VST it starts with records of an ID, a length and a
+/// value, and record 54 is the name of the VST.
+const PLUGIN_STATE: u8 = 213;
+const VST_NAME: u32 = 54;
+/// No name of a plugin or path of a sample is longer than this, in bytes.
+const LONGEST_NAME: u64 = 4096;
+
+/// Reads the names of the plugins and the samples of a project.
+pub fn names(path: &Path) -> io::Result<Names> {
+    let mut names = Names::default();
+    let add = |list: &mut Vec<String>, name: &str| {
+        let name = name.trim_end_matches('\0').trim();
+        if !name.is_empty() && !list.iter().any(|known| known == name) {
+            list.push(name.to_owned());
+        }
+    };
+    let text = |reader: &mut io::Cursor<Vec<u8>>, value: &Range<u64>| -> io::Result<String> {
+        let mut bytes = vec![0; (value.end - value.start).min(LONGEST_NAME) as usize];
+        reader.read_exact(&mut bytes)?;
+        let pairs = bytes.chunks_exact(2);
+        let units: Vec<u16> = pairs.map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+        Ok(String::from_utf16_lossy(&units))
+    };
+    each_event(&mut io::Cursor::new(std::fs::read(path)?), |reader, id, value| {
+        match id {
+            SAMPLE => add(&mut names.samples, &text(reader, &value)?),
+            PLUGIN | SHOWN_NAME => add(&mut names.plugins, &text(reader, &value)?),
+            PLUGIN_STATE => {
+                // The version, then the records.
+                let mut at = value.start + 4;
+                while at + 12 <= value.end {
+                    reader.seek(SeekFrom::Start(at))?;
+                    let record = read_u32(reader)?;
+                    let low = u64::from(read_u32(reader)?);
+                    let length = u64::from(read_u32(reader)?) << 32 | low;
+                    at += 12;
+                    if length > value.end - at {
+                        // Not a VST: FL Studio's own plugins keep their state in other ways.
+                        break;
+                    }
+                    if record == VST_NAME && length <= LONGEST_NAME {
+                        let mut name = vec![0; length as usize];
+                        reader.read_exact(&mut name)?;
+                        add(&mut names.plugins, &String::from_utf8_lossy(&name));
+                        break;
+                    }
+                    at += length;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    })?;
+    Ok(names)
+}
+
 /// The length of a text event, seven bits in each byte, lowest first.
 fn length_bytes(mut length: usize) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -341,6 +410,44 @@ mod tests {
             assert!(!repair_data_folder(&path, folder).unwrap());
             assert!(std::fs::read(&path).unwrap() == project(&kept));
         }
+    }
+    #[test]
+    fn reads_the_names_of_plugins_and_samples() {
+        let event = |id: u8, value: &[u8]| {
+            let mut event = vec![id];
+            event.extend(length_bytes(value.len()));
+            event.extend(value);
+            event
+        };
+        let text = |id: u8, text: &str| {
+            let text = format!("{text}\0");
+            let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            event(id, &bytes)
+        };
+        let record = |id: u32, value: &[u8]| {
+            let mut record = id.to_le_bytes().to_vec();
+            record.extend((value.len() as u64).to_le_bytes());
+            record.extend(value);
+            record
+        };
+        let mut vst = 10u32.to_le_bytes().to_vec();
+        vst.extend(record(51, &[7; 300]));
+        vst.extend(record(54, b"Clarity"));
+        vst.extend(record(53, &[1; 20]));
+        let mut events = modern(140_000);
+        events.extend(text(PLUGIN, "Fruity Wrapper"));
+        events.extend(text(SHOWN_NAME, "Lead"));
+        events.extend(event(PLUGIN_STATE, &vst));
+        events.extend(event(PLUGIN_STATE, &[255; 40]));
+        events.extend(event(PLUGIN_STATE, &[1, 2]));
+        events.extend(text(SAMPLE, "Z:\\packs\\kick.wav"));
+        events.extend(text(SAMPLE, "Z:\\packs\\kick.wav"));
+        events.extend(text(SAMPLE, ""));
+        let project = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(project.path(), flp(&events)).unwrap();
+        let names = names(project.path()).unwrap();
+        assert_eq!(names.plugins, ["Fruity Wrapper", "Lead", "Clarity"]);
+        assert_eq!(names.samples, ["Z:\\packs\\kick.wav"]);
     }
     #[test]
     fn reads_three_140_bpm_event_156_fixtures() {

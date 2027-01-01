@@ -9,7 +9,7 @@ use super::{
 use crate::{
     connected_apps::busy_error,
     fl_send::{export, stems_zip},
-    render::private,
+    render::{missing, private},
 };
 use reqwest::Client;
 use std::{sync::atomic::AtomicU64, time::Duration};
@@ -245,10 +245,11 @@ impl Making<'_> {
                 }
             }
         }
-        let incomplete = private::incomplete(attempt);
+        let missing = missing::of(attempt);
         self.note(|job| {
             job.parts = parts;
-            job.incomplete = incomplete;
+            job.incomplete = missing.is_some();
+            job.missing = missing;
             if let Some(left) = left {
                 job.leave(Want::Stems, &left);
             }

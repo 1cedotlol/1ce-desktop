@@ -35,6 +35,7 @@ export function beatStatus(beat: BeatFolder, exportJob?: BeatExportSnapshot | nu
     if (exportJob.state === 'key_queued') return { label: 'Find Key queued', tone: 'validate' };
     if (RENDER_STATES.includes(exportJob.state)) return { label: 'Rendering', tone: 'render' };
     if (DELIVERY_STATES.includes(exportJob.state)) return { label: 'Delivering', tone: 'render' };
+    if (exportJob.state === 'incomplete') return { label: 'Missing sounds', tone: 'key' };
     if (exportJob.keyAnalysis && !exportJob.keyAnalysis.candidate) return { label: 'Needs key', tone: 'key' };
     if (exportJob.audioExported) return { label: 'Delivery pending', tone: 'key' };
     if (['done', 'complete', 'delivered'].includes(exportJob.state)) return { label: 'Ready on disk', tone: 'disk' };

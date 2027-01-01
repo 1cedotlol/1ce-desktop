@@ -6,7 +6,12 @@
 //! project: paths, the Windows user name and file contents stay on this PC.
 //! The 1CE sign-in belongs to the Studio (studio/sessao.py: its refresh token rotates and works
 //! once), so this module asks the Studio for the current access token over 127.0.0.1.
-use crate::render::{finalize::Receipt, jobs, ExportState};
+use crate::{
+    beat_upload::{self, Uploaded},
+    desktop_upload::StudioAccess,
+    fl_send::cloud::SignIn,
+    render::{finalize::Receipt, jobs, ExportState},
+};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use reqwest::{Client, Method, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -33,6 +38,8 @@ const WAITING_EVERY: Duration = Duration::from_secs(60);
 const BUSY_LIMIT: Duration = Duration::from_secs(20 * 60);
 const NOT_FOUND: &str = "Project not found on this computer";
 const TURNED_OFF: &str = "1CE Desktop turned off exports from connected apps.";
+const INCOMPLETE: &str =
+    "Not uploaded: sounds are missing. Open Export in 1CE Desktop to decide.";
 const FL_SETUP: &str = "FL Studio is not set up in 1CE Desktop. Choose FL Studio in Settings.";
 
 // ---------- settings ----------
@@ -418,8 +425,12 @@ pub(crate) fn sanitize(message: &str, user: &str) -> String {
             "The key could not be detected. Open 1CE Desktop and choose the key to finish this beat.",
         ),
         (
-            "1CE authorization expired",
+            "Your 1CE sign-in expired",
             "The 1CE sign-in in 1CE Desktop expired. Sign in again in Settings.",
+        ),
+        (
+            "Sign in with 1CE in Settings",
+            "The 1CE sign-in in 1CE Desktop is not available. Sign in again in Settings.",
         ),
         (
             "overlaps the source project",
@@ -432,10 +443,6 @@ pub(crate) fn sanitize(message: &str, user: &str) -> String {
         (
             "Cannot validate FLP",
             "FL Studio could not read this project file.",
-        ),
-        (
-            "upload limit reached",
-            "1CE upload limit reached. Try again later.",
         ),
     ];
     let message = message.trim();
@@ -477,35 +484,6 @@ pub(crate) fn sanitize(message: &str, user: &str) -> String {
         return "1CE Desktop could not export this project.".into();
     }
     text
-}
-
-/// The same files the Export tab's Upload button sends: the named MP3 (else WAV) and the
-/// stems ZIP.
-fn pick_files(receipt: &Receipt) -> Option<(String, Option<String>)> {
-    if !receipt.upload_ready {
-        return None;
-    }
-    let name = receipt.final_name.to_lowercase();
-    let base = |path: &PathBuf| {
-        path.file_name()
-            .and_then(|value| value.to_str())
-            .map(str::to_lowercase)
-    };
-    let audio = ["mp3", "wav"].iter().find_map(|extension| {
-        let wanted = format!("{name}.{extension}");
-        receipt
-            .destinations
-            .iter()
-            .find(|path| base(path).as_deref() == Some(wanted.as_str()))
-    })?;
-    let stems = receipt.destinations.iter().find(|path| {
-        path.extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
-    });
-    Some((
-        audio.to_string_lossy().into_owned(),
-        stems.map(|path| path.to_string_lossy().into_owned()),
-    ))
 }
 
 pub(crate) fn uuid_shape(value: &str) -> bool {
@@ -583,12 +561,13 @@ struct JobResult {
 }
 
 impl JobResult {
-    fn uploaded(key: &str, beat_id: String) -> Self {
+    /// With a note, the beat is on 1CE but its stems are not.
+    fn uploaded(key: &str, beat: &Uploaded) -> Self {
         Self {
             key: key.into(),
             status: "uploaded",
-            beat_id: Some(beat_id),
-            error: None,
+            beat_id: Some(beat.id.clone()),
+            error: beat.note.clone(),
         }
     }
     fn failed(key: &str, error: impl Into<String>) -> Self {
@@ -613,13 +592,19 @@ impl JobResult {
 fn row_result(
     key: &str,
     row: Option<&jobs::ExportJob>,
-    upload: Option<&Result<String, String>>,
+    upload: Option<&Result<Uploaded, String>>,
     user: &str,
 ) -> JobResult {
     match upload {
-        Some(Ok(beat_id)) => return JobResult::uploaded(key, beat_id.clone()),
+        Some(Ok(beat)) => return JobResult::uploaded(key, beat),
         Some(Err(error)) => return JobResult::failed(key, error.clone()),
         None => {}
+    }
+    if let Some(row) = row.filter(|row| row.state == "incomplete") {
+        // 1CE cuts a long reason at the end, so what to do comes before the names
+        let names = row.missing.clone().unwrap_or_default().sentence();
+        let error = format!("{INCOMPLETE} {names}");
+        return JobResult::failed(key, sanitize(&error, user));
     }
     match row.map(|row| (row.state.as_str(), row.message.as_str())) {
         Some(("cancelled", _)) => JobResult::skipped(key, "Cancelled"),
@@ -628,6 +613,25 @@ fn row_result(
             JobResult::failed(key, sanitize(message, user))
         }
         _ => JobResult::failed(key, "Export did not finish"),
+    }
+}
+
+/// The sign-in of an upload. It can change on the way, and the calls that tell 1CE that this app
+/// is open need the new token too.
+struct UploadSignIn<'a> {
+    app: &'a AppHandle,
+    live: &'a Mutex<String>,
+}
+impl SignIn for UploadSignIn<'_> {
+    fn access(&self, old: Option<&str>) -> Result<StudioAccess, String> {
+        let access = self.app.access(old)?;
+        if let Ok(mut live) = self.live.lock() {
+            live.clone_from(&access.token);
+        }
+        Ok(access)
+    }
+    fn signed_url(&self) -> fn(&str) -> Result<reqwest::Url, String> {
+        self.app.signed_url()
     }
 }
 
@@ -1291,43 +1295,19 @@ impl Agent {
         self.pending = Some((id.to_string(), body));
     }
 
-    fn upload(&mut self, receipt: &Receipt) -> Result<String, String> {
-        let (audio, stems) =
-            pick_files(receipt).ok_or("The exported audio file was not found.".to_string())?;
+    /// The same upload as the button of the Export tab.
+    fn upload(&self, receipt: &Receipt) -> Result<Uploaded, String> {
+        let from = UploadSignIn {
+            app: &self.app,
+            live: &self.live_token,
+        };
         let title = clean_text(&receipt.final_name, 180);
-        for attempt in 0..2 {
-            let old = (attempt > 0)
-                .then(|| self.access.as_ref().map(|a| a.token.clone()))
-                .flatten();
-            if self.ensure_access(old).is_err() {
-                return Err(
-                    "The 1CE sign-in in 1CE Desktop is not available. Sign in again in Settings."
-                        .into(),
-                );
-            }
-            let Some(access) = self.access.as_ref() else {
-                break;
-            };
-            let (api, token, account) = (access.api.clone(), access.token.clone(), access.account.clone());
-            let result = tauri::async_runtime::block_on(
-                crate::desktop_upload::upload_beat_with_access(
-                    &self.app,
-                    &api,
-                    &token,
-                    &account,
-                    &title,
-                    &audio,
-                    stems.as_deref(),
-                ),
-            );
-            match result {
-                Err(error) if attempt == 0 && error.starts_with("1CE authorization expired") => {}
-                Err(error) => return Err(sanitize(&error, &self.user)),
-                Ok(id) if uuid_shape(&id) => return Ok(id),
-                Ok(_) => return Err("1CE returned an unexpected beat ID.".into()),
-            }
-        }
-        Err("The 1CE sign-in in 1CE Desktop expired. Sign in again in Settings.".into())
+        beat_upload::records(&self.app)
+            .and_then(|records| {
+                let files = beat_upload::Files::delivered(&title, receipt)?;
+                beat_upload::upload(&from, &records, &files)
+            })
+            .map_err(|error| sanitize(&error, &self.user))
     }
 
     fn run_job(&mut self, job: Job, settings: &Settings) {
@@ -1500,7 +1480,7 @@ impl Agent {
 
         // Follow the rows, upload each delivered beat, report progress, honor a cancel.
         let before = results.iter().filter(|result| result.is_some()).count();
-        let mut uploads: HashMap<usize, Result<String, String>> = HashMap::new();
+        let mut uploads: HashMap<usize, Result<Uploaded, String>> = HashMap::new();
         let mut cancelled: Option<Option<&'static str>> = None;
         let mut sent: Option<(String, Instant)> = None;
         let rows = loop {

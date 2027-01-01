@@ -2543,7 +2543,7 @@ const EX={fila:exLeFila(lsJ('studio-exp-fila',[])),nomes:exObj(lsJ('studio-exp-n
  jobs:[],jobsJ:'',rodando:false,aud:[],audJ:'',audRod:false,up:{},subindo:false,upCancel:false,upBusy:false,cfg:null,st:null,rec:[],timer:null,
  modo:lsG('studio-exp-modo')==='upload'?'upload':'export',fmt:['wav','mp3','both'].includes(lsG('studio-exp-fmt'))?lsG('studio-exp-fmt'):'both',
  stems:lsG('studio-exp-stems')!=='false',smart:lsG('studio-exp-smart')==='true',tpl:lsG('studio-exp-tpl')||EX_TPL,
- ocupado:false,erro:null,msg:null,tplMsg:null,aberto:new Set(),fech:new Set(),kd:new Set(),dlv:{},ed:null,epE:0,epA:0,pE:false,pA:false,
+ ocupado:false,erro:null,msg:null,tplMsg:null,aberto:new Set(),fech:new Set(),kd:new Set(),trouxe:new Set(),dlv:{},ed:null,epE:0,epA:0,pE:false,pA:false,
  sujo:false,ptr:false,anun:'',syncJ:'',explRod:false,explPend:false,rv:null,iniciado:false,ajOcup:false,recup:null};
 // ids curtos para os botões: o caminho da pasta nunca entra no HTML dos cliques
 const EXID=new Map(),EXPK=new Map();let exN=0;
@@ -2577,19 +2577,19 @@ function exStatus(b){const j=exJob(b),a=exAJ(b),pc=(l,v)=>v==null?l:`${l} · ${M
   if(j.state==='key_queued')return {t:'validate',l:'Find Key queued'};
   if(EX_RENDER.includes(j.state))return {t:'render',l:'Rendering'};
   if(EX_DELIV.includes(j.state))return {t:'render',l:'Delivering'};
+  if(j.state==='incomplete')return {t:'key',l:'Missing sounds'};
   if(j.keyAnalysis&&!j.keyAnalysis.candidate)return {t:'key',l:'Needs a key'};
   if(j.audioExported)return {t:'key',l:'Delivery pending'};
   if(['done','complete','delivered'].includes(j.state))return {t:'disk',l:'Ready on disk'}}
  if(b.needsTempoReview)return {t:'key',l:'Review BPM'};
  return exAud(b)?{t:'idle',l:'Ready to review'}:{t:'idle',l:'Ready to export'}}
 const exUpRot=u=>u.state==='uploading'?{t:'render',l:'Uploading to 1CE'}:u.state==='done'?{t:'disk',l:u.msg||'On 1CE'}:u.state==='error'?{t:'error',l:'Upload failed'}:{t:'idle',l:'Waiting to upload'};
-// o que já está no disco e pode ir para a 1CE: áudio solto (WAV/MP3) ou o master conferido de um projeto entregue
+// o que já está no disco e pode ir para a 1CE: áudio solto (WAV/MP3) ou o export entregue, que o motor lê da cópia dele, com os stems
 function exUpItem(b){const nome=String(exTitulo(b)||'').trim();if(!nome)return null;
- if(exAud(b))return b.state==='ready'&&/\.(mp3|wav)$/i.test(b.folder)?{audio:b.folder,stems:null,title:nome}:null;
- const d=exEnt(b);if(!d||!d.uploadReady)return null;
- const fin=String(d.finalName||'').toLowerCase(),ds=d.destinations||[],au=ds.filter(p=>/\.(mp3|wav)$/i.test(p)),
-  m=au.find(p=>exBase(p).toLowerCase()===fin+'.mp3')||au.find(p=>exBase(p).toLowerCase()===fin+'.wav');
- return m?{audio:m,stems:ds.find(p=>/\.zip$/i.test(p))||null,title:d.finalName||nome}:null}
+ if(exAud(b))return b.state==='ready'&&/\.(mp3|wav)$/i.test(b.folder)?{audio:b.folder,title:nome}:null;
+ const d=exEnt(b);return d&&d.uploadReady?{entrega:d,title:d.finalName||nome}:null}
+const exManda=it=>it.entrega?exInv('upload_delivered_beat',{title:it.title,delivery:it.entrega}):exInv('upload_signed_in_beat',{title:it.title,audioPath:it.audio,stemsPath:null});
+const exFeito=r=>({state:'done',msg:r&&r.note?'On 1CE, stems not sent':r&&r.reused?'Already on 1CE':'On 1CE'});
 const exSubiveis=()=>EX.fila.map(b=>({b,it:exUpItem(b)})).filter(x=>x.it&&!(EX.up[exK(x.b.folder)]&&EX.up[exK(x.b.folder)].state==='done'));
 function exEstado(){const o=EX.ocupado,r=EX.rodando,a=EX.audRod,su=EX.subindo,ub=EX.upBusy,rec=EX.rec.length>0;
  return {queue:JSON.stringify(EX.fila),busy:o,rename:!o&&!r&&!a&&!su&&!rec&&EX.fila.some(exPrecisaRen),
@@ -2623,7 +2623,7 @@ function exTopo(){const d=exOcup();
  <div class="acts" style="margin:0">${FL.ok?`<button class="btn pri s" data-f="flnovo" onclick="flNovo()" title="Exports one project, lets you check it and sends it to 1CE">${ic('send',14)} Send to 1CE</button>`:''}<button class="btn s" data-f="exaddp" onclick="exEscolhe('pasta')" ${d?'disabled':''}>${ic('folder',14)} Folders</button><button class="btn s" data-f="exadda" onclick="exEscolhe('audio')" ${d?'disabled':''}>${ic('plus',14)} Audio files</button><button class="btn s" data-f="exwa" onclick="waAbre()" title="Gets the WAV of beats on 1CE and opens them in your WhatsApp">${ic('chat',14)} WAV by WhatsApp</button><button class="btn s gh" data-f="excomp" onclick="exCompacta()" title="Opens the small queue that stays on top of other windows">${ic('list',14)} Compact queue</button></div></div>`}
 function exAvisos(){const o=[],x=a=>`<button class="ib" title="Close" aria-label="Close notice" onclick="${a};exPinta()">${ic('x',12)}</button>`;
  if(EX.erro)o.push(`<div class="exnote bad" role="alert"><span style="white-space:pre-line">${esc(EX.erro)}</span>${x('EX.erro=null')}</div>`);
- if(EX.msg)o.push(`<div class="exnote ok" role="status"><span>${esc(EX.msg)}</span>${x('EX.msg=null')}</div>`);
+ if(EX.msg)o.push(`<div class="exnote ok" role="status"><span style="white-space:pre-line">${esc(EX.msg)}</span>${x('EX.msg=null')}</div>`);
  EX.rec.forEach((r,i)=>o.push(`<div class="exnote warn" role="alert"><span>A rename was left halfway: <b>${esc(exBase(r.oldFolder))}</b> → <b>${esc(exBase(r.newFolder))}</b>. Undo it before exporting or renaming again.</span><button class="btn s" onclick="exRecupera(${i})" ${exOcup()?'disabled':''}>Undo</button></div>`));
  if(EX.st&&!EX.st.exportEngineReady)o.push(`<div class="exnote warn"><span>The export engine is not ready in this app. You can read folders, rename and find keys, but not render.</span></div>`);
  if(EX.cfg&&!EX.cfg.executable)o.push(`<div class="exnote warn"><span>Choose FL Studio’s FL64.exe to export.</span><button class="btn s" onclick="exCaminho('executable')" ${exOcup()?'disabled':''}>Choose</button></div>`);
@@ -2644,7 +2644,7 @@ function exLinha(b){const k=exK(b.folder),id=exId(b),j=exJob(b),a=exAJ(b),s=exSt
  if(s.t==='render')ac=`<button class="btn s" data-f="exa-${id}" onclick="exCancela('export')" ${EX.rodando&&!exPausa()?'':'disabled'}>${exPausa()?'Stopping…':'Cancel'}</button>`;
  else if(EX.modo==='upload'&&ui&&!feito)ac=`<button class="btn pri s" data-f="exa-${id}" onclick="exSobeUm('${id}')" ${o||!exLig()?'disabled':''} title="${!exLig()?'Sign in with 1CE in Settings first':'Goes to your private 1CE library'}">${ic('upload',13)} Upload</button>`;
  else if(EX.modo==='export'&&exPodeUm(b))ac=`<button class="btn pri s" data-f="exa-${id}" onclick="exUm('${id}')" ${o||exPausa()||!exMotorOk()||EX.rec.length?'disabled':''} title="Exports only this beat">${ic('exp',13)} ${j&&['failed','key_failed','cancelled'].includes(j.state)?'Try again':'Export'}</button>`;
- else if(s.t==='key'&&exPendente(b))ac=`<button class="btn s" data-f="exa-${id}" onclick="exDet('${id}',true)">Set key</button>`;
+ else if(s.t==='key'&&exPendente(b))ac=`<button class="btn s" data-f="exa-${id}" onclick="exDet('${id}',true)">${j.state==='incomplete'?'Review':'Set key'}</button>`;
  else if(s.t==='disk'&&ui&&!feito)ac=`<button class="btn s" data-f="exa-${id}" onclick="exSobeUm('${id}')" ${o?'disabled':''} title="Goes to your private 1CE library">${ic('upload',13)} Upload</button>`;
  else if(s.t==='idle'&&aud)ac=`<button class="btn s" data-f="exa-${id}" onclick="exRevisa('${id}')" ${o?'disabled':''}>Review</button>`;
  else ac=`<button class="btn s gh" data-f="exa-${id}" onclick="exDet('${id}')">${ab?'Hide':'Details'}</button>`;
@@ -2681,7 +2681,7 @@ function exEntregaHTML(b){const k=exK(b.folder),id=exId(b),j=exJob(b),c=j.keyAna
  tit=exManual(b)||b.namePreview||b.folderName,sig=JSON.stringify([j.output,tit,EX.tpl]);
  let v=EX.dlv[k];if(!v||v.sig!==sig)v=EX.dlv[k]={sig,root:c&&c.root||'',mode:c&&c.mode||'minor',prev:null,err:null,work:false,ini:false};
  const bl=exOcup()||v.work,tr=bl||v.ini,ro=v.root&&!EX_ROOTS.includes(v.root)?[...EX_ROOTS,v.root]:EX_ROOTS;
- return `<div class="exdl"><b>Set the key and finish the export</b><p class="mu">Pick the right key and finish without rendering again.</p>
+ return `<div class="exdl"><b>${j.state==='incomplete'?'Finish without the missing sounds':'Set the key and finish the export'}</b><p class="mu">${j.state==='incomplete'?'Only if the audio is right as it is: pick the key and finish.':'Pick the right key and finish without rendering again.'}</p>
  <div class="exsel"><label>Key<select id="exsr-${id}" data-f="exsr-${id}" ${tr?'disabled':''} onchange="exDl('${id}','root',this.value)"><option value="">Choose</option>${ro.map(r=>`<option ${r===v.root?'selected':''}>${esc(r)}</option>`).join('')}</select></label>
  <label>Scale<select id="exsm-${id}" data-f="exsm-${id}" ${tr?'disabled':''} onchange="exDl('${id}','mode',this.value)"><option value="minor" ${v.mode!=='major'?'selected':''}>Minor</option><option value="major" ${v.mode==='major'?'selected':''}>Major</option></select></label></div>
  ${v.prev?`<p><b>${esc(v.prev.finalName)}</b></p><ul class="expaths">${(v.prev.destinations||[]).map(p=>`<li>${esc(exMostra(p))}</li>`).join('')}</ul>`:''}
@@ -2820,8 +2820,14 @@ async function exPollE(){if(!TAURI||EX.pE||EX.iniE)return;EX.pE=true;const ep=EX
   const mud=jj!==EX.jobsJ||!!s.running!==EX.rodando;EX.jobs=jobs;EX.jobsJ=jj;EX.rodando=!!(s&&s.running);
   // parou por causa do cancelar: a pausa conta a partir de quando parou de verdade
   if(era&&!EX.rodando&&EX.parou&&Date.now()-EX.parou<60000)exSegura();
-  if(novo)exSalva();if(mud||novo)exPinta();if(novo||(era&&!EX.rodando))exBeatsRe()}
+  if(novo)exSalva();if(mud||novo)exPinta();if(novo||(era&&!EX.rodando))exBeatsRe();await exTraz()}
  catch(e){}finally{EX.pE=false}}
+// export pedido pelo Claude ou pelo ChatGPT que parou por falta de som entra na fila uma vez, para o usuário decidir aqui
+async function exTraz(){const f=EX.jobs.filter(j=>{if(j.state!=='incomplete'||!j.output||EX.trouxe.has(j.output))return false;
+  if(!flNaFila(j)&&!EX.fila.some(b=>exK(b.folder)===exK(j.folder)))return true;EX.trouxe.add(j.output);return false});
+ if(!f.length||exOcup()||EX.fila.length+f.length>EX_MAX)return;
+ EX.ocupado=true;
+ try{f.forEach(j=>EX.trouxe.add(j.output));EX.fila=exLeFila([...EX.fila,...await exLe(f.map(j=>j.folder))]);exSalva()}finally{EX.ocupado=false;exPinta()}}
 async function exPollA(){if(!TAURI||EX.pA||EX.iniA)return;EX.pA=true;const ep=EX.epA;
  try{const s=await exInv('audio_analysis_status');if(ep!==EX.epA||EX.iniA)return;const jobs=Array.isArray(s&&s.jobs)?s.jobs:[],jj=JSON.stringify(jobs);
   const mud=jj!==EX.audJ||!!s.running!==EX.audRod;EX.aud=jobs;EX.audJ=jj;EX.audRod=!!(s&&s.running);if(mud)exPinta()}
@@ -2839,21 +2845,21 @@ function exSaiu(){carregaContas().then(()=>{exPinta();rAjDesk()})}
 function exSobeFila(via){if(exOcup()||!exLig())return;const p=exSubiveis();if(!p.length)return;
  const vai=()=>exSobeJa(p.map(x=>exK(x.b.folder)));if(via==='compacta'){vai();return}
  confirma({titulo:p.length===1?'Upload 1 beat to 1CE?':`Upload ${p.length} beats to 1CE?`,ok:'Upload',fn:vai,
-  html:`<p class="mu" style="margin-top:10px">They go to your library as private. Audio that is already there is not duplicated.</p><div class="chg">${exLi(p,x=>`<div><b>${esc(x.it.title)}</b>${x.it.stems?' <span class="mu">+ stems</span>':''}</div>`)}</div>`})}
+  html:`<p class="mu" style="margin-top:10px">They go to your library as private, with the stems of the export when it has them. Audio that is already there is not duplicated.</p><div class="chg">${exLi(p,x=>`<div><b>${esc(x.it.title)}</b></div>`)}</div>`})}
 function exSobeUm(id){const b=exPor(id);if(!b||exOcup())return;const it=exUpItem(b);if(!it){exRevisa(id);return}
  if(!exLig()){EX.erro='Sign in with 1CE in Settings before uploading.';exPinta();return}
  confirma({titulo:'Upload to 1CE?',ok:'Upload',fn:()=>exSobeJa([exK(b.folder)]),
-  html:`<p class="mu" style="margin-top:10px">Goes to your library as private.</p><div class="chg"><div><b>${esc(it.title)}</b>${it.stems?' <span class="mu">+ stems</span>':''}</div></div>`})}
+  html:`<p class="mu" style="margin-top:10px">Goes to your library as private${it.entrega?', with the stems of the export when it has them':''}.</p><div class="chg"><div><b>${esc(it.title)}</b></div></div>`})}
 async function exSobeJa(ks){if(exOcup())return;
  if(!exLig()){EX.erro='Sign in with 1CE in Settings before uploading.';exPinta();return}
- EX.upCancel=false;EX.subindo=true;EX.upBusy=true;EX.erro=null;EX.msg=null;ks.forEach(k=>EX.up[k]={state:'queued',msg:''});exPinta();const falhas=[];let n=0;
+ EX.upCancel=false;EX.subindo=true;EX.upBusy=true;EX.erro=null;EX.msg=null;ks.forEach(k=>EX.up[k]={state:'queued',msg:''});exPinta();const falhas=[],avisos=[];let n=0;
  try{for(const k of ks){if(EX.upCancel){if(EX.up[k]&&EX.up[k].state==='queued')delete EX.up[k];continue}
    const b=EX.fila.find(x=>exK(x.folder)===k),it=b&&exUpItem(b);if(!it){delete EX.up[k];continue}
    EX.up[k]={state:'uploading',msg:''};exPinta();
-   try{const r=await exInv('upload_signed_in_beat',{title:it.title,audioPath:it.audio,stemsPath:it.stems||null});EX.up[k]={state:'done',msg:r&&r.reused?'Already on 1CE':'On 1CE'};n++}
+   try{const r=await exManda(it);EX.up[k]=exFeito(r);n++;if(r&&r.note)avisos.push(`${it.title}: ${r.note}`)}
    catch(e){const m=exErr(e);falhas.push(`${it.title}: ${m}`);EX.up[k]={state:'error',msg:m};if(/sign in with 1CE/i.test(String(e&&e.message||e))){EX.upCancel=true;exSaiu()}}
    exPinta()}}
- finally{EX.subindo=false;EX.upBusy=false;EX.upCancel=false;if(falhas.length)EX.erro=falhas.join('\n');if(n)EX.msg=n===1?'1 beat in your 1CE library.':n+' beats in your 1CE library.';exPinta();rAjDesk()}}
+ finally{EX.subindo=false;EX.upBusy=false;EX.upCancel=false;if(falhas.length)EX.erro=falhas.join('\n');if(n)EX.msg=[n===1?'1 beat in your 1CE library.':n+' beats in your 1CE library.',...avisos].join('\n');exPinta();rAjDesk()}}
 async function exCompacta(){try{await exInv('production_timer_set_queue_mode',{enabled:true});await exInv('production_timer_show');exAnuncia(true)}catch(e){EX.erro=exErr(e);exPinta()}}
 // depois de exportar, renomear ou entregar, a lista de beats do Studio lê as pastas de novo
 function exBeatsRe(){clearTimeout(exBeatsRe.t);exBeatsRe.t=setTimeout(()=>api('/api/beats?rescan=1').then(j=>{poeBeats(j);ACV.itens=null;if(view==='beats'||view==='cal'||view==='stats')render()}).catch(()=>{}),800)}
@@ -2887,13 +2893,10 @@ const exRvSel=b=>({path:b.folder,audioFile:EX.rv.audio||null,projectFile:EX.rv.l
 const exRvRev=()=>{const r=EX.rv;return r?JSON.stringify([r.beatId,r.k,r.local&&r.local.projectFile,r.audio,r.name]):''};
 function exRvSrc(){const r=EX.rv,b=exRvBeat(),l=r&&r.local;if(!l)return b?b.folderName:'';const c=[l.folderName,exStemA(l.projectFile||''),exStemA(r.audio)];return c.find(n=>n&&!exMeta(n))||c.find(Boolean)||''}
 const exRvExist=()=>[...EX.fila.map(b=>b.folderName),...BEATS.map(b=>b.nome)].filter(Boolean);
-// o que dá para enviar daqui: o áudio escolhido na pasta ou, se a pasta não tem áudio, o master entregue
-function exRvUpload(b){const r=EX.rv,l=r&&r.local;if(!l)return null;const d=exEnt(b),ds=d&&d.uploadReady?d.destinations||[]:[],da=ds.filter(p=>/\.(mp3|wav)$/i.test(p)),fin=d?String(d.finalName||'').toLowerCase():'',
- mst=da.find(p=>exBase(p).toLowerCase()===fin+'.mp3')||da.find(p=>exBase(p).toLowerCase()===fin+'.wav')||'';
- let ap='';if(r.audio&&(l.audioFiles||[]).includes(r.audio))ap=exAud(b)?b.folder:b.folder.replace(/[\\/]+$/,'')+(b.folder.includes('\\')?'\\':'/')+r.audio;
- else if(!(l.audioFiles||[]).length&&!exAud(b))ap=mst;
- const st=ap&&da.some(p=>exK(p)===exK(ap))?ds.find(p=>/\.zip$/i.test(p))||'':'';
- return {audio:ap,stems:st,title:r.name.trim(),project:l.projectFile||''}}
+// o que dá para enviar daqui: o áudio escolhido na pasta ou, se a pasta não tem áudio, o export entregue
+function exRvUpload(b){const r=EX.rv,l=r&&r.local;if(!l)return null;const d=exEnt(b),tem=(l.audioFiles||[]).length>0;let ap='';
+ if(r.audio&&(l.audioFiles||[]).includes(r.audio))ap=exAud(b)?b.folder:b.folder.replace(/[\\/]+$/,'')+(b.folder.includes('\\')?'\\':'/')+r.audio;
+ return {audio:ap,entrega:!tem&&!exAud(b)&&d&&d.uploadReady?d:null,title:r.name.trim()}}
 async function exRevisa(id){const b=exPor(id);if(!b||!TAURI)return;const k=exK(b.folder);
  if(!EX.ids[k]){EX.ids[k]=exUid();exSalva()}
  if(EX.rv&&EX.rv.src)URL.revokeObjectURL(EX.rv.src);
@@ -2927,11 +2930,11 @@ async function exRvUsaTom(){const r=EX.rv,v=r&&r.analysis&&exRevKey(r.analysis);
  if(EX.rv===r)exRvPinta()}
 function exRvEstado(){const r=EX.rv,b=exRvBeat(),l=r&&r.local;if(!r||!b)return null;const nome=r.name.trim(),trava=r.op||exOcup(),
  pronto=!!l&&(exAud(b)?!!r.audio:!!l.projectFile),igual=!!l&&l.folderName===nome&&(!l.projectFile||l.projectFile===nome+'.flp')&&(!r.audio||exStemA(r.audio)===nome),up=l?exRvUpload(b):null;
- return {b,l,nome,trava,up,ren:!trava&&!!nome&&pronto&&!igual&&!PROIB.test(nome),sobe:!trava&&!!nome&&!!(up&&up.audio)}}
+ return {b,l,nome,trava,up,ren:!trava&&!!nome&&pronto&&!igual&&!PROIB.test(nome),sobe:!trava&&!!nome&&!!(up&&(up.audio||up.entrega))}}
 function exRvBotoes(){const s=exRvEstado();if(!s)return;const a=$('#exrvren'),u=$('#exrvup');if(a)a.disabled=!s.ren;if(u)u.disabled=!s.sobe}
 function exRvPinta(){const r=EX.rv,m=$('#exmodal');if(!r){m.classList.remove('on');m.innerHTML='';return}
  const s=exRvEstado();if(!s){exRvFecha();return}const {b,l,trava,up}=s,u=EX.up[r.k],d=exEnt(b);
- const lib=!l?'The PC files must be available to prepare the upload.':up&&up.audio?'Check the files and save as a private beat in your library.':(l.audioFiles||[]).length?'Pick a WAV or MP3 from the folder to prepare the upload.':'Export the project or put a WAV or MP3 in the folder to prepare the upload.';
+ const lib=!l?'The PC files must be available to prepare the upload.':up&&(up.audio||up.entrega)?'Check the files and save as a private beat in your library.':(l.audioFiles||[]).length?'Pick a WAV or MP3 from the folder to prepare the upload.':'Export the project or put a WAV or MP3 in the folder to prepare the upload.';
  const ae=document.activeElement,fid=ae&&m.contains(ae)&&ae.id?ae.id:null,car=fid&&ae.selectionStart!=null?[ae.selectionStart,ae.selectionEnd]:null,mb=m.querySelector('.exmb'),st=mb?mb.scrollTop:0;
  // o player que está tocando muda de lugar sem parar
  const au=m.querySelector('#exrvA');if(au)au.remove();
@@ -2945,7 +2948,7 @@ function exRvPinta(){const r=EX.rv,m=$('#exmodal');if(!r){m.classList.remove('on
    <div class="exply">${r.audio?(ouvindo?'<span id="exrvslot" style="width:100%"></span>':`<button class="btn s" id="exrvpl" onclick="exRvToca()" ${r.pst==='carregando'?'disabled':''}>${ic('play',13)} ${r.pst==='carregando'?'Loading…':'Play'}</button>`):''}${r.pst&&r.pst!=='carregando'?`<span class="hint bad" style="margin:0">${esc(r.pst)}</span>`:''}</div>
    <p class="mu sm">${l&&l.bpm?esc(l.bpm)+' BPM':'BPM unavailable'}${l&&l.needsTempoReview?' · check the tempo in the FLP':''}</p></div>
   <div class="card"><div class="nh">${ic('beats',16)} 1CE library</div><p class="mu sm">${esc(lib)}</p>
-   ${up&&up.audio?`<p class="sm" title="${esc(exMostra(up.audio))}">${esc(exBase(up.audio))}${up.stems?' <span class="mu">+ stems ZIP</span>':''}</p>`:''}
+   ${up&&up.audio?`<p class="sm" title="${esc(exMostra(up.audio))}">${esc(exBase(up.audio))}</p>`:up&&up.entrega?'<p class="sm">The audio of the export, with its stems when it has them</p>':''}
    ${u?`<p><span class="pill" style="color:${EX_COR[exUpRot(u).t]}">${esc(exUpRot(u).l)}</span></p>`:''}
    ${d?`<p class="mu sm">Delivered as <b>${esc(d.finalName)}</b></p>`:''}
    ${!exLig()?`<p class="mu sm">To upload, sign in with 1CE.</p><div class="acts" style="margin-top:8px"><button class="btn s" onclick="exConecta()" ${exEntrando()?'disabled':''}>${ic('key',13)} ${exEntrando()?'Finish in your browser…':'Sign in with 1CE'}</button></div>`:''}</div>
@@ -2987,12 +2990,12 @@ async function exRvRenomeado(old,o,title){const np=o.newPath,ok=exK(old.folder),
 function exRvSobe(){const r=EX.rv,s=exRvEstado();if(!r||!s||!s.sobe)return;const d={...s.up,title:s.nome};
  if(!exLig()){r.notice={t:'Sign in with 1CE in Settings first.',err:true};exRvPinta();return}
  confirma({titulo:'Upload to 1CE?',ok:'Upload',fn:()=>exRvSobeJa(s.b,d),
-  html:`<p class="mu" style="margin-top:10px">Goes to your library as private. Audio that is already there is not duplicated.</p><div class="chg"><div><i>Name</i><b>${esc(d.title)}</b></div><div><i>Audio</i>${esc(exBase(d.audio))}</div>${d.stems?`<div><i>Stems</i>${esc(exBase(d.stems))}</div>`:''}</div>`})}
+  html:`<p class="mu" style="margin-top:10px">Goes to your library as private. Audio that is already there is not duplicated.</p><div class="chg"><div><i>Name</i><b>${esc(d.title)}</b></div><div><i>Audio</i>${d.entrega?'From the export, with its stems when it has them':esc(exBase(d.audio))}</div></div>`})}
 async function exRvSobeJa(b,d){const r=EX.rv,k=exK(b.folder);if(exOcup())return;
  if(!exLig()){if(EX.rv===r){r.notice={t:'Sign in with 1CE in Settings first.',err:true};exRvPinta()}return}
  EX.upBusy=true;EX.up[k]={state:'uploading',msg:''};if(r){r.op=true;r.notice={t:'Uploading to your 1CE library…'}}exRvPinta();exPinta();
- try{const x=await exInv('upload_signed_in_beat',{title:d.title,audioPath:d.audio,stemsPath:d.stems||null});EX.up[k]={state:'done',msg:x&&x.reused?'Already on 1CE':'On 1CE'};
-  if(r)r.notice={t:x&&x.reused?'This audio is already in your private 1CE library. The existing beat was kept.':'Beat saved in your private 1CE library.'}}
+ try{const x=await exManda(d);EX.up[k]=exFeito(x);
+  if(r)r.notice={t:[x&&x.reused?'This audio is already in your private 1CE library. The existing beat was kept.':'Beat saved in your private 1CE library.',x&&x.note].filter(Boolean).join(' ')}}
  catch(e){const m=exErr(e);EX.up[k]={state:'error',msg:m};if(r)r.notice={t:m,err:true};if(/sign in with 1CE/i.test(String(e&&e.message||e)))exSaiu()}
  finally{EX.upBusy=false;if(r)r.op=false;if(EX.rv===r)exRvPinta();exPinta()}}
 // --- Ajustes do 1CE Desktop: modelo de nome, pastas do export, conta de envio, timer e recuperação ---

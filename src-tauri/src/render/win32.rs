@@ -2,6 +2,7 @@
 //! an existing FL Studio. Assign the job atomically at process creation.
 //! Compatibility mode stays on the user's desktop and hides only the windows of
 //! processes inside this attempt's job.
+use super::{missing::Missing, notice::Reader};
 use std::{
     collections::HashMap,
     ffi::OsStr,
@@ -34,9 +35,10 @@ use windows_sys::Win32::{
     },
     UI::WindowsAndMessaging::{
         EnumChildWindows, EnumWindows, GetClassNameW, GetWindow, GetWindowLongW, GetWindowRect,
-        GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW, ShowWindowAsync,
-        GWL_STYLE, GW_OWNER, SW_HIDE, SW_SHOWNA, WM_CLOSE, WM_LBUTTONDOWN, WM_LBUTTONUP,
-        WM_MOUSEMOVE, WS_DISABLED, WS_VISIBLE,
+        GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW, SetWindowPos,
+        ShowWindowAsync, GWL_STYLE, GW_OWNER, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOSIZE,
+        SWP_NOZORDER, SW_HIDE, SW_SHOWNA, WM_CLOSE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+        WS_DISABLED, WS_VISIBLE,
     },
 };
 
@@ -61,12 +63,12 @@ impl Drop for Desktop {
     }
 }
 /// Puts this thread on the private desktop: windows answer only to threads of their own desktop.
-struct OnDesktop(HDESK);
+pub(super) struct OnDesktop(HDESK);
 impl OnDesktop {
-    fn enter(desktop: &Desktop) -> Option<Self> {
+    pub(super) fn enter(desktop: HDESK) -> Option<Self> {
         unsafe {
             let before = GetThreadDesktop(GetCurrentThreadId());
-            (!before.is_null() && SetThreadDesktop(desktop.0) != 0).then_some(Self(before))
+            (!before.is_null() && SetThreadDesktop(desktop) != 0).then_some(Self(before))
         }
     }
 }
@@ -141,8 +143,8 @@ pub(super) fn run(
 #[derive(Debug)]
 pub(super) struct Ended {
     pub(super) code: u32,
-    /// It could not find a plugin or a sample of the project, and rendered without it.
-    pub(super) incomplete: bool,
+    /// What it could not load, when it rendered without a plugin or a sample of the project.
+    pub(super) missing: Option<Missing>,
 }
 
 /// `rendered` tells whether the audio of this job is completely written. Only
@@ -274,10 +276,10 @@ pub(super) fn run_with_mode(
         let on_desktop = if diagnostic_current_desktop {
             None
         } else {
-            OnDesktop::enter(&desktop)
+            OnDesktop::enter(desktop.0)
         };
         let mut windows = (diagnostic_current_desktop || on_desktop.is_some())
-            .then(|| JobWindows::new(job.0, diagnostic_current_desktop));
+            .then(|| JobWindows::new(job.0, desktop.0));
         // A short poll keeps a compatibility-mode window from staying on screen.
         let poll_ms = if diagnostic_current_desktop { 15 } else { 100 };
         let result = loop {
@@ -302,8 +304,7 @@ pub(super) fn run_with_mode(
                     if GetExitCodeProcess(process.0, &mut code) == 0 {
                         break Err(error("Read renderer exit code"));
                     }
-                    let incomplete = windows.as_ref().is_some_and(|windows| windows.incomplete);
-                    break Ok(Ended { code, incomplete });
+                    break Ok(code);
                 }
                 WAIT_TIMEOUT => {}
                 _ => break Err(error("Wait for renderer")),
@@ -318,13 +319,15 @@ pub(super) fn run_with_mode(
         // TerminateJobObject is asynchronous. Waiting for the root alone is not
         // enough: an FL child can still be alive when preferences are restored.
         let stopped = wait_for_owned_job(job.0, process.0);
+        // The readers of the notices leave the private desktop before it closes.
+        let missing = windows.and_then(JobWindows::end);
         drop(thread);
         drop(process);
         drop(job);
         drop(on_desktop);
         drop(desktop);
         stopped?;
-        result
+        result.map(|code| Ended { code, missing })
     }
 }
 
@@ -337,8 +340,8 @@ const BACKGROUND_CLASSES: [&str; 4] = [
 ];
 /// FL Studio's "Problems loading the project" notice. In testing it closed by
 /// itself only while on screen: hidden or moved off screen, the render waited
-/// until the timeout. Close it at once instead, as a user would.
-const CLOSE_CLASSES: [&str; 1] = ["TMissingPluginsForm"];
+/// until the timeout. Close it instead, as a user would, after `notice` read it.
+const NOTICE_CLASS: &str = "TMissingPluginsForm";
 /// FL Studio's own message box. A plugin that marks the project as changed
 /// makes FL Studio ask "Save changes?" (Yes, No, Cancel) after the render and
 /// wait for an answer before it closes.
@@ -372,21 +375,52 @@ struct TrackedWindow {
 /// A user's own FL Studio is never in that job, so its windows are never touched.
 struct JobWindows {
     job: HANDLE,
+    /// The private desktop of the windows, null on the desktop of the user.
+    desktop: HDESK,
     /// The windows are on the desktop of the user and must not be seen.
     hide: bool,
-    /// FL Studio showed its "Problems loading the project" notice.
-    incomplete: bool,
+    /// What the "Problems loading the project" notices said. None when FL Studio showed none.
+    missing: Option<Missing>,
+    /// Each notice, with its reader until the notice is read.
+    notices: HashMap<usize, Option<Reader>>,
     windows: HashMap<usize, TrackedWindow>,
 }
 
 impl JobWindows {
-    fn new(job: HANDLE, hide: bool) -> Self {
+    fn new(job: HANDLE, desktop: HDESK) -> Self {
         Self {
             job,
-            hide,
-            incomplete: false,
+            desktop,
+            hide: desktop.is_null(),
+            missing: None,
+            notices: HashMap::new(),
             windows: HashMap::new(),
         }
+    }
+
+    /// Starts to read a notice when it is new. True when it is read and can close.
+    fn notice_read(&mut self, window: HWND) -> bool {
+        let desktop = self.desktop;
+        let missing = self.missing.get_or_insert_default();
+        let reader = self
+            .notices
+            .entry(window as usize)
+            .or_insert_with(|| Some(Reader::start(window, desktop)));
+        if reader.as_ref().is_some_and(|reader| !reader.finished()) {
+            return false;
+        }
+        if let Some(reader) = reader.take() {
+            missing.add(reader.end());
+        }
+        true
+    }
+
+    /// What FL Studio reported. Ends the readers that are still at work.
+    fn end(mut self) -> Option<Missing> {
+        for reader in std::mem::take(&mut self.notices).into_values().flatten() {
+            self.missing.get_or_insert_default().add(reader.end());
+        }
+        self.missing
     }
 
     /// Closes the notices of FL Studio, and hides every window that the user could see.
@@ -397,6 +431,11 @@ impl JobWindows {
         }
         let now = Instant::now();
         for window in visible_top_level_windows(&ids) {
+            let notice = class_name(window) == NOTICE_CLASS;
+            let reading = notice && !self.notice_read(window);
+            if reading && !self.hide {
+                continue;
+            }
             let tracked = self
                 .windows
                 .entry(window as usize)
@@ -417,8 +456,12 @@ impl JobWindows {
             // Async on purpose: a busy FL UI thread must never stall the
             // cancel and timeout checks of the wait loop.
             unsafe {
-                if CLOSE_CLASSES.contains(&class_name(window).as_str()) {
-                    self.incomplete = true;
+                if reading {
+                    // A hidden window has no picture, so this one waits outside the screen.
+                    move_off_screen(window);
+                    continue;
+                }
+                if notice {
                     PostMessageW(window, WM_CLOSE, 0, 0);
                 }
                 if self.hide {
@@ -489,6 +532,24 @@ impl JobWindows {
             }
             unsafe { ShowWindowAsync(window, SW_SHOWNA) };
             tracked.revealed = true;
+        }
+    }
+}
+
+fn move_off_screen(window: HWND) {
+    const FAR: i32 = -32000;
+    unsafe {
+        let mut area: RECT = std::mem::zeroed();
+        if GetWindowRect(window, &mut area) != 0 && area.left != FAR {
+            SetWindowPos(
+                window,
+                std::ptr::null_mut(),
+                FAR,
+                FAR,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+            );
         }
     }
 }
@@ -816,10 +877,11 @@ exit $script:code
         }
     }
     #[test]
-    fn a_load_problem_is_closed_and_reported() {
-        // Exit 0: the notice got WM_CLOSE, as from its X button.
-        let script = r#"Add-Type -TypeDefinition @'
-using System; using System.Runtime.InteropServices;
+    fn a_load_problem_is_read_closed_and_reported() {
+        // The names are only painted, as in FL Studio: the windows have no such text.
+        // Exit 0: the notice got WM_CLOSE, as from its X button. Exit 5: hidden before that.
+        let script = r#"Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System; using System.Drawing; using System.Runtime.InteropServices;
 public static class OneceNotice {
   delegate IntPtr Proc(IntPtr h, uint m, IntPtr w, IntPtr l);
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -827,23 +889,44 @@ public static class OneceNotice {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern ushort RegisterClassW(ref WNDCLASS c);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowExW(uint ex, string c, string t, uint s, int x, int y, int w, int h, IntPtr p, IntPtr m, IntPtr i, IntPtr l);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr DefWindowProcW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr BeginPaint(IntPtr h, byte[] p);
+  [DllImport("user32.dll")] static extern bool EndPaint(IntPtr h, byte[] p);
   static Proc keep = Handle;
   public static bool Closed;
   static IntPtr Handle(IntPtr h, uint m, IntPtr w, IntPtr l) {
-    if (m == 0x10) Closed = true;
+    if (m == 0x10) { Closed = true; return IntPtr.Zero; }
+    if (m == 0x0F) {
+      byte[] paint = new byte[128];
+      using (Graphics g = Graphics.FromHdc(BeginPaint(h, paint)))
+      using (Font font = new Font("Tahoma", 11, GraphicsUnit.Pixel)) {
+        g.Clear(Color.White);
+        Action<int, int, string> text = (x, y, t) => g.DrawString(t, font, Brushes.Black, x, y);
+        text(6, 6, "Problems loading the project");
+        text(76, 45, "1 plugin(s) could not be opened");
+        text(76, 68, "1 sample(s) required by this project could not be located.");
+        text(76, 119, "Plugins"); text(336, 119, "Problem");
+        text(76, 135, "Grand Piano (VSTi)"); text(336, 135, "Missing"); text(496, 135, "Find it on Google");
+        text(76, 167, "Data");
+        text(76, 183, "Deep Kick.wav"); text(336, 183, "Missing sample"); text(496, 183, "Locate sample");
+        text(355, 267, "Ok"); text(440, 267, "Missing plugins help"); text(567, 267, "Missing samples info");
+      }
+      EndPaint(h, paint);
+      return IntPtr.Zero;
+    }
     return DefWindowProcW(h, m, w, l);
   }
-  public static void Show(IntPtr owner) {
+  public static IntPtr Show(IntPtr owner) {
     WNDCLASS c = new WNDCLASS(); c.proc = keep; c.name = "TMissingPluginsForm"; RegisterClassW(ref c);
-    CreateWindowExW(0x80, "TMissingPluginsForm", "Problems", 0x90000000, -4000, -4000, 400, 100, owner, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+    return CreateWindowExW(0x80, "TMissingPluginsForm", "Problems", 0x90000000, -4000, -4000, 691, 300, owner, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
   }
 }
 '@
-[OneceNotice]::Show($main.Handle)
+$notice = [OneceNotice]::Show($main.Handle)
 $started = [DateTime]::UtcNow
 while (([DateTime]::UtcNow - $started).TotalSeconds -lt 20) {
   [System.Windows.Forms.Application]::DoEvents()
   if ([OneceNotice]::Closed) { exit 0 }
+  if (-not $u::IsWindowVisible($notice)) { exit 5 }
   Start-Sleep -Milliseconds 20
 }
 exit 4
@@ -851,7 +934,19 @@ exit 4
         for compatibility in [true, false] {
             let ended = run_window_script(script, compatibility).unwrap();
             assert_eq!(ended.code, 0);
-            assert!(ended.incomplete);
+            let missing = ended.missing.expect("FL Studio said that something is missing");
+            if super::super::notice::can_read() {
+                let project = crate::flp_metadata::Names {
+                    plugins: vec!["Grand Piano".into()],
+                    samples: vec!["Z:\\gone\\Deep Kick.wav".into()],
+                };
+                let missing = missing.with_names(&project);
+                assert_eq!(missing.plugins, ["Grand Piano"]);
+                assert_eq!(missing.samples, ["Deep Kick.wav"]);
+                assert_eq!(missing.more, 0);
+            } else {
+                assert_eq!(missing, Missing::default());
+            }
         }
     }
     #[test]

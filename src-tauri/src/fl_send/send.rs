@@ -215,8 +215,12 @@ impl Sending<'_> {
                 job.beat = Some(Beat {
                     id: placed.beat,
                     reused: placed.reused && !asked,
-                })
+                });
+                job.stems_left = placed.reused && stems.is_some();
             })?;
+        }
+        if let (Some(stems), true) = (stems, self.job()?.stems_left) {
+            self.stems_of_reused(cloud, mp3, stems)?;
         }
         if let (Some(wav), false) = (wav, job.wav_done) {
             self.note(|job| job.message = "Adding the WAV".into())?;
@@ -224,8 +228,7 @@ impl Sending<'_> {
             self.step(|job| {
                 job.wav_done = true;
                 if !added {
-                    let kept = "This beat already had another WAV on 1CE, which was kept.";
-                    job.note = Some(kept.into());
+                    job.add_note("This beat already had another WAV on 1CE, which was kept.");
                 }
             })?;
         }
@@ -278,12 +281,35 @@ impl Sending<'_> {
                 id: placed.beat,
                 reused,
             });
+            job.stems_left = placed.reused && stems.is_some();
             job.pack = Some(Pack {
                 id: pack,
                 title: job.destination.label().into(),
                 created: job.destination.new_title.is_some(),
                 tracks: placed.tracks,
             });
+        })
+        .map(|_| ())
+    }
+
+    /// 1CE keeps a beat that it already had as it is: the stems go in a request of their own.
+    fn stems_of_reused(&self, cloud: &Cloud, mp3: u64, stems: u64) -> Result<(), Fail> {
+        let job = self.note(|job| job.message = "Adding the stems".into())?;
+        let sha = |kind| {
+            let part = job.parts.iter().find(|part| part.kind == kind);
+            part.and_then(|part| part.sha256.as_deref())
+        };
+        let (Some(beat), Some(audio), Some(zip)) =
+            (&job.beat, sha(PartKind::Mp3), sha(PartKind::Stems))
+        else {
+            return Err(Fail::Resend);
+        };
+        let kept = block_on(cloud.stems_of_reused(&beat.id, (mp3, audio), (stems, zip)))?;
+        self.step(|job| {
+            job.stems_left = false;
+            if let Some(kept) = kept {
+                job.add_note(kept);
+            }
         })
         .map(|_| ())
     }

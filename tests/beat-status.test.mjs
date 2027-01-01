@@ -25,6 +25,10 @@ test('an inconclusive key asks for a tonality before delivery', () => {
   assert.deepEqual(beatStatus(project, { state: 'done', keyAnalysis: { candidate: null }, audioExported: true }), { label: 'Needs key', tone: 'key' });
 });
 
+test('an export without a sound of the project is never shown as ready', () => {
+  assert.deepEqual(beatStatus(project, { state: 'incomplete', keyAnalysis: { candidate: null }, audioExported: true }), { label: 'Missing sounds', tone: 'key' });
+});
+
 test('a delivered beat is ready on disk and wins over a stale key note', () => {
   assert.deepEqual(beatStatus(project, { state: 'done', delivery: { finalName: 'a' }, keyAnalysis: { candidate: null } }), { label: 'Ready on disk', tone: 'disk' });
   assert.equal(beatStatus(project, { state: 'done', audioExported: true }).label, 'Delivery pending');
