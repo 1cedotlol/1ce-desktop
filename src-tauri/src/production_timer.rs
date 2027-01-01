@@ -1,4 +1,4 @@
-use crate::safe_file;
+use crate::{safe_file, work};
 use chrono::{Datelike, Local, NaiveDate, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -487,6 +487,22 @@ pub fn sync_tray(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// An app that ends at once leaves its icon in the tray, so an update hides it first.
+pub(crate) fn show_tray(app: &AppHandle, visible: bool) {
+    let state = app.state::<ProductionTimerState>();
+    let tray = state.tray.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some(tray) = tray.as_ref() {
+        let _ = tray.set_visible(visible);
+    }
+}
+
+/// The time is counting, so closing the app would lose some of it. A paused timer stays on disk.
+pub(crate) fn is_recording(app: &AppHandle) -> bool {
+    let state = app.state::<ProductionTimerState>();
+    let store = state.store.lock().unwrap_or_else(|error| error.into_inner());
+    store.active.as_ref().is_some_and(|active| active.running)
+}
+
 fn session_running(app: &AppHandle) -> bool {
     let state = app.state::<ProductionTimerState>();
     state.store.lock().is_ok_and(|store| {
@@ -572,6 +588,7 @@ pub fn set_production_timer_enabled(
 pub fn production_timer_start(
     state: State<'_, ProductionTimerState>,
 ) -> Result<TimerSnapshot, String> {
+    let _running = work::begin(work::Kind::Busy)?;
     let mut store = state.store.lock().map_err(|_| "Timer lock failed")?;
     if store.active.is_some() {
         return Err("Finish the current timer before starting another".into());
@@ -609,6 +626,7 @@ pub fn production_timer_pause(
 pub fn production_timer_resume(
     state: State<'_, ProductionTimerState>,
 ) -> Result<TimerSnapshot, String> {
+    let _running = work::begin(work::Kind::Busy)?;
     let mut store = state.store.lock().map_err(|_| "Timer lock failed")?;
     let active = store.active.as_mut().ok_or("No active timer")?;
     resume_at(active, now())?;

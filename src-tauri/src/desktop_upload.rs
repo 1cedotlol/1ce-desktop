@@ -2,6 +2,7 @@ use crate::{
     beat_upload::{self, Files, Uploaded},
     fl_send::cloud::SignIn,
     render::finalize::Receipt,
+    work,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use reqwest::{Client, Response, StatusCode, Url};
@@ -464,6 +465,7 @@ pub(crate) async fn upload_private_beat(
     stems_path: Option<String>,
 ) -> Result<Uploaded, String> {
     let mut session = state.0.try_lock().map_err(|_| BUSY)?;
+    let _running = work::begin(work::Kind::Upload)?;
     let value = session
         .as_ref()
         .filter(|value| value.account == account && value.expires > Instant::now())
@@ -576,6 +578,7 @@ pub(crate) async fn upload_signed_in_beat(
     stems_path: Option<String>,
 ) -> Result<Uploaded, String> {
     let _busy = state.0.try_lock().map_err(|_| BUSY)?;
+    let _running = work::begin(work::Kind::Upload)?;
     let files = move || Files::picked(&title, &audio_path, stems_path.as_deref());
     upload(app.clone(), app, files).await
 }
@@ -589,6 +592,7 @@ pub(crate) async fn upload_delivered_beat(
     delivery: Receipt,
 ) -> Result<Uploaded, String> {
     let _busy = state.0.try_lock().map_err(|_| BUSY)?;
+    let _running = work::begin(work::Kind::Upload)?;
     upload(app.clone(), app, move || Files::delivered(&title, &delivery)).await
 }
 

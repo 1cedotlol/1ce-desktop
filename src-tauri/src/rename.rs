@@ -440,7 +440,7 @@ pub(crate) fn execute_project_review(
     app: &tauri::AppHandle,
     plan: &Plan,
 ) -> Result<String, String> {
-    let _reservation = crate::audio_queue::reserve()?;
+    let _reservation = crate::audio_queue::reserve(crate::work::Kind::Files)?;
     let state = app.state::<RenameState>();
     let _guard = state.0.lock().map_err(|e| e.to_string())?;
     let dir = logs(app)?;
@@ -456,7 +456,7 @@ pub fn execute_smart_rename(
     state: tauri::State<RenameState>,
     id: String,
 ) -> Result<String, String> {
-    let _reservation = crate::audio_queue::reserve()?;
+    let _reservation = crate::audio_queue::reserve(crate::work::Kind::Files)?;
     let mut plans = state.0.lock().map_err(|e| e.to_string())?;
     let plan = plans
         .remove(&id)
@@ -483,7 +483,7 @@ pub fn recover_smart_rename(
     state: tauri::State<RenameState>,
     id: String,
 ) -> Result<String, String> {
-    let _reservation = crate::audio_queue::reserve()?;
+    let _reservation = crate::audio_queue::reserve(crate::work::Kind::Files)?;
     let _guard = state.0.lock().map_err(|e| e.to_string())?;
     let (log, plan) = pending(&logs(&app)?)?
         .into_iter()

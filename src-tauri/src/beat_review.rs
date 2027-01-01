@@ -2,6 +2,7 @@ use crate::{
     naming, rename,
     samply::{Samply, Track, Upload, MAX_AUDIO},
     scanner,
+    work::{self, Kind},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -574,11 +575,12 @@ pub async fn apply_beat_review(
                 .map(|path| path.to_string_lossy().into_owned());
         }
         Action::AudioRename(path) => {
-            let _reservation = crate::audio_queue::reserve()?;
+            let _reservation = crate::audio_queue::reserve(Kind::Files)?;
             rename::move_no_replace(&local.path, &path)?;
             outcome.new_path = Some(path.to_string_lossy().into_owned());
         }
         Action::SamplyRename { project, remote } => {
+            let _running = work::begin(Kind::Busy)?;
             Samply::connect()?.rename(&project, &remote, &title).await?
         }
         Action::SamplyUpload {
@@ -586,6 +588,7 @@ pub async fn apply_beat_review(
             folder,
             filename,
         } => {
+            let _running = work::begin(Kind::Samply)?;
             let api = Samply::connect()?;
             let current = api.catalog(&project).await?;
             if !current.contains_folder(folder.as_deref())

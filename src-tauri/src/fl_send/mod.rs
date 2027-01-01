@@ -16,6 +16,7 @@ use crate::{
         finalize::{self, AttemptAudio, Request, ReviewedKey},
         jobs::{self, ExportInput, ExportJob, ExportState},
     },
+    work,
 };
 use cloud::{studio_starting, Fail, SignIn};
 use job::{Destination, Job, Key, Kind, Project, Shared, State};

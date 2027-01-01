@@ -98,4 +98,4 @@ Cleanup failure does not invalidate already verified delivery. Keep the private 
 
 ## Release boundary
 
-License activation, signed installer and verified automatic updates are future work. Do not describe local file safeguards or use of Rust as piracy protection. No paid provider or billing has been enabled.
+License activation and a Windows-signed installer are future work. Updates from inside the app are verified with the project's own key ([Updates](updates.md)). Do not describe local file safeguards or use of Rust as piracy protection. No paid provider or billing has been enabled.

@@ -150,7 +150,7 @@ impl Drop for Operation {
 }
 impl ExportState {
     pub(super) fn reserve_operation(&self) -> Result<Operation, String> {
-        let reservation = crate::audio_queue::reserve()?;
+        let reservation = crate::audio_queue::reserve(crate::work::Kind::Export)?;
         self.running
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| "Wait for the current export/delivery to finish")?;
@@ -258,7 +258,7 @@ pub fn start_export(
             metadata.modified().map_err(|e| e.to_string())?,
         ));
     }
-    let reservation = crate::audio_queue::reserve()?;
+    let reservation = crate::audio_queue::reserve(crate::work::Kind::Export)?;
     if state
         .running
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)

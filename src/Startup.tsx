@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import './startup.css';
 
-type StudioStatus = { state: 'off' | 'starting' | 'ready' | 'failed'; url: string; error: string | null };
+type StudioStatus = { state: 'off' | 'starting' | 'ready' | 'failed' | 'updating'; url: string; error: string | null };
 
 // The main window opens here only while 1CE Desktop starts its local engine; everything
 // else lives in that engine's screen. When it cannot start, this screen says why.
@@ -55,6 +55,6 @@ export function Startup() {
         <p>{status?.error || 'Unknown error.'}</p>
         <button type="button" onClick={retry}>Try again</button>
       </div>
-      : <div className="boot-status" role="status"><span className="boot-bar"><i /></span>Starting…</div>}
+      : <div className="boot-status" role="status"><span className="boot-bar"><i /></span>{status?.state === 'updating' ? 'Installing the update…' : 'Starting…'}</div>}
   </main>;
 }

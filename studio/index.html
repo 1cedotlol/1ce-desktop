@@ -33,6 +33,9 @@ textarea{resize:vertical;width:100%;min-height:70px}
 .avn .avt{flex:1;min-width:240px;overflow-wrap:anywhere}
 .avn ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:2px 32px;margin:4px 0 0;padding:0 0 0 16px;color:var(--mu)}
 .avn .acts{margin:0}
+.expg.updl{max-width:360px;margin-top:8px}
+/* instalando: a faixa aparece por cima de tudo, também no editor */
+.app.upfim .avs{display:flex;position:relative;z-index:61}
 .ctabs{margin-bottom:14px}
 .ctabs .seg button{display:inline-flex;align-items:center;gap:7px;padding:6px 16px;font-size:13px}
 .tcount{font-size:10.5px;font-weight:800;line-height:1;background:var(--warn);color:#0a0a0b;border-radius:999px;padding:3px 6px}
@@ -954,6 +957,7 @@ fieldset.pepk,.pefs{margin:0;min-width:0}
  };
  Storage.prototype.removeItem=function(k){tira.call(this,k);if(this===LS&&vale(String(k)))marca()};
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&espera)manda()});
+ window.copiaTela=manda; // a atualização do app não espera os 3 s
  marca();
 })();
 
@@ -1143,6 +1147,11 @@ const inicioMes=t=>{const d=new Date(t);return new Date(d.getFullYear(),d.getMon
 const inicioSemana=t=>{const d=new Date(dia(t));return addDias(d.getTime(),-d.getDay())};
 function calMove(n){if(K.modo==='mes'){const d=new Date(K.ref);K.ref=new Date(d.getFullYear(),d.getMonth()+n,1).getTime()}else K.ref=addDias(K.ref,7*n);render()}
 function calHoje(){K.ref=K.modo==='mes'?inicioMes(Date.now()):inicioSemana(Date.now());render()}
+// o dia virou com o app aberto: "Today" anda, e quem estava no mês ou na semana de hoje continua neles
+let HOJE=hoje0();
+function calVira(){const h=hoje0(),a=HOJE;if(h===a||EX.ptr&&Date.now()-EX.ptr<4000)return;HOJE=h;
+ const ini=K.modo==='mes'?inicioMes:inicioSemana;if(K.ref===ini(a))K.ref=ini(h);
+ const c=view==='cal'&&$('.cal');if(c)c.outerHTML=vCal()}
 function calModo(m){K.modo=m;K.ref=m==='mes'?inicioMes(Date.now()):inicioSemana(Date.now());render()}
 function verSemana(d){K.modo='semana';K.ref=inicioSemana(d);render()}
 function gradeMes(){
@@ -2619,7 +2628,7 @@ function exTitulo(b){const d=exEnt(b);return d&&d.finalName||exManual(b)||(EX.sm
 function exPodeUm(b,forca){if(!exExportavel(b)||exEnt(b)||flNaFila(b))return false;const j=exJob(b);if(j&&EX_ATIVO.includes(j.state))return false;return !!forca||!(j&&j.audioExported&&j.output)}
 const exPendente=b=>{const j=exJob(b);return !!(j&&j.audioExported&&j.output&&!['key_queued','analyzing'].includes(j.state)&&!exEnt(b)&&!flNaFila(b))};
 const exMotorOk=()=>!!(EX.st&&EX.st.exportEngineReady);
-const exOcup=()=>EX.ocupado||EX.rodando||EX.audRod||EX.subindo||EX.upBusy;
+const exOcup=()=>EX.fecha||EX.ocupado||EX.rodando||EX.audRod||EX.subindo||EX.upBusy;
 const exRevKey=a=>{const c=a&&a.candidate;if(!c||a.status==='inconclusive'||!['major','minor'].includes(c.mode)||!/^[A-G](#|b)?$/.test(c.root))return null;return c.root+(c.mode==='minor'?'m':'maj')};
 function exStatus(b){const j=exJob(b),a=exAJ(b),pc=(l,v)=>v==null?l:`${l} · ${Math.round(v)}%`;
  if(exEnt(b))return {t:'disk',l:'Ready on disk'};
@@ -3082,7 +3091,7 @@ function rAjDesk(){if(view!=='conf'||!TAURI)return;const e=$('#ajdesk');if(!e)re
  if(EX.ptr&&Date.now()-EX.ptr<4000){EX.ajSujo=true;return}
  const h=ajDeskHTML();EX.ajSujo=false;if(e._h===h)return;
  const ae=document.activeElement,fid=ae&&e.contains(ae)&&ae.id?ae.id:null,car=fid&&ae.selectionStart!=null?[ae.selectionStart,ae.selectionEnd]:null;
- e.innerHTML=h;e._h=h;
+ e.innerHTML=h;e._h=h;upProg();
  if(fid){const n=document.getElementById(fid);if(n&&!n.disabled){n.focus({preventScroll:true});if(car&&n.setSelectionRange)try{n.setSelectionRange(car[0],car[1])}catch(x){}}}}
 // mesmas regras do app clássico: {name} obrigatório, nada de caracteres proibidos nem campo repetido
 async function ajTpl(){if(exOcup()||EX.ajOcup)return;const i=$('#ajtpl'),d=String(i?i.value:EX.tplD!=null?EX.tplD:EX.tpl).trim();
@@ -3132,42 +3141,81 @@ async function exCarrega(){if(!TAURI)return;
  await exConta();exPinta();rAjDesk()}
 // --- avisos do app: versão nova e dados recuperados ---
 // s: última resposta do motor; v: a versão nova à vista (fica enquanto ele procura de novo); ok: versão já baixada; n: avisos de dados; vis: já dispensados
-const AV={s:null,v:null,proc:false,baixa:false,ok:null,err:null,n:[],vis:new Set(),t:0};
+const AV={s:null,v:null,proc:false,baixa:false,ok:null,err:null,n:[],vis:new Set(),t:0,ev:0,pede:false,fim:false};
 const UP_OK='The installer is downloading in your browser. Open it when it finishes. Your sign-in, folders and settings stay.';
 function upPoe(s){if(!s||typeof s!=='object')return;AV.s=s;
- if(s.state!=='checking'){const v=s.state==='available'&&s.latest?s:null;if(!v||!AV.v||v.latest!==AV.v.latest)AV.err=null;AV.v=v}
- avRe();rAjDesk()}
-const upBaixou=()=>!!AV.v&&AV.ok===AV.v.latest;
-const upBtn=id=>`<button class="btn pri s" id="${id}" onclick="upBaixa()" aria-disabled="${AV.baixa}">${AV.baixa?'Opening…':'Download'}</button>`;
-function upAvisoHTML(){const v=AV.v;if(!v||lsG('studio-upd-later')===v.latest)return '';
- const m=(Array.isArray(v.changes)?v.changes:[]).slice(0,6);
- return `<div class="avn" role="status">${ic('exp',18)}<div class="avt"><b>1CE Desktop ${esc(v.latest)} is available</b>${upBaixou()?`<div class="mu">${UP_OK}</div>`:m.length?`<ul>${m.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}${AV.err?`<p class="hint bad" role="alert">${esc(AV.err)}</p>`:''}</div><div class="acts">${upBaixou()?'<button class="btn s" id="avok" onclick="upDepois()">Got it</button>':upBtn('avdl')+'<button class="btn s gh" id="avla" onclick="upDepois()">Later</button>'}</div></div>`}
+ if(s.state!=='checking'){const v=s.state==='available'&&s.latest?s:null;if(!v||!AV.v||v.latest!==AV.v.latest)AV.err=null;if(v&&AV.ok==='?')AV.ok=v.latest;AV.v=v}
+ upTrava();avRe();rAjDesk();upProg()}
+// '?': baixou pelo aviso de resultado, antes da primeira procura dizer qual é a versão
+const upBaixou=()=>!!AV.ok&&AV.ok===(AV.v?AV.v.latest:'?');
+const upBx=(id,cls='')=>`<button class="btn ${cls} s" id="${id}" onclick="upBaixa()" aria-disabled="${AV.baixa}">${AV.baixa?'Opening…':'Download'}</button>`;
+const upIn=(id,t)=>`<button class="btn pri s" id="${id}" onclick="upInstala()">${t}</button>`;
+const upBtn=id=>AV.v.canInstall===true?upIn(id,'Update'):upBx(id,'pri');
+// --- atualização dentro do app: o motor manda a fase (update.phase); a tela só mostra ---
+const upU=()=>AV.s&&AV.s.update||null,upFase=()=>{const u=upU();return u?u.phase||'?':null},upFim=()=>upFase()==='installing';
+const upRes=()=>{const r=!upU()&&AV.s&&AV.s.result;return r&&r.message?r:null};
+const UP_F={downloading:'Downloading…',verifying:'Checking the file…',installing:'Installing. 1CE Desktop will close and open again.'};
+function upTit(v){const p=upFase(),t=p==='blocked'?v+" can't be installed yet":p==='failed'?v+' was not installed':p?'Updating to '+v:v+' is available';return t[0].toUpperCase()+t.slice(1)}
+function upCorpo(){const u=upU(),p=upFase(),l=x=>`<div class="mu">${x}</div>`;
+ if(p==='blocked'){const b=(Array.isArray(u.blocks)?u.blocks:[]).filter(x=>x&&x.message);return b.length?b.map(x=>l(esc(x.message))).join(''):l('1CE Desktop is busy. Try again in a moment.')}
+ if(p==='failed')return l(esc(u.error&&u.error.message||'Something went wrong. Try again.'));
+ return p==='downloading'?l(UP_F[p]+' <span class="upn" aria-live="off"></span>')+'<div class="expg updl" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100"><i></i></div>':l(UP_F[p]||'Updating…')}
+const upBts=id=>{const p=upFase();return p==='downloading'?`<button class="btn s" id="${id}c" onclick="upManda('update_cancel')">Cancel</button>`:p==='failed'&&!upBaixou()?upIn(id,'Try again')+upBx(id+'d'):''};
+// o andamento muda sem redesenhar: o Cancel não some debaixo do clique e o leitor de tela não repete a faixa
+function upProg(){if(upFase()!=='downloading')return;const u=upU(),n=Number(u.done)||0,t=Number(u.total)||0,pc=t>0?Math.max(0,Math.min(100,Math.round(n/t*100))):null;
+ document.querySelectorAll('.upn').forEach(e=>{e.textContent=pc==null?exMB(n):exMB(n)+' of '+exMB(t)});
+ document.querySelectorAll('.updl').forEach(e=>{e.classList.toggle('run',pc==null);e.firstElementChild.style.width=pc==null?'':pc+'%';if(pc==null)e.removeAttribute('aria-valuenow');else e.setAttribute('aria-valuenow',pc)})}
+// instalando: o que está aberto é gravado, a cópia da janela vai na hora e nada mais pode ser editado
+function upTrava(){const f=upFim();if(f===AV.fim)return;AV.fim=EX.fecha=f;
+ if(f){const a=document.activeElement;if(a&&a.blur)a.blur(); // o campo aberto grava ao perder o foco
+  if(view==='editor'&&C)lsS('studio-rascunho',{...C,peaks:null});
+  if(window.copiaTela)window.copiaTela()}
+ else try{localStorage.removeItem('studio-rascunho')}catch(e){}
+ $('#app').classList.toggle('upfim',f);document.querySelectorAll('.rail,#main,#dock,#scrim,#drawer,#exmodal,#modal').forEach(e=>{e.inert=f})}
+addEventListener('keydown',e=>{if(upFim()){e.stopImmediatePropagation();e.preventDefault()}},true);
+// a resposta de um pedido pode chegar depois de um evento mais novo: nesse caso, lê de novo
+async function upManda(c){if(AV.pede)return;AV.pede=true;AV.err=null;
+ try{for(let i=0;i<3;i++){const g=AV.ev,s=await exInv(i?'update_status':c);if(g===AV.ev){upPoe(s);break}}}
+ catch(e){AV.err=exErr(e);avRe();rAjDesk()}finally{AV.pede=false}}
+// o rascunho do e-mail do Pitch só vive na memória (tem endereços de outras pessoas) e some quando o app fecha: avisa antes
+function upInstala(){if(AV.pede)return;const vai=()=>{AV.ok=null;lsS('studio-upd-later','');return upManda('update_install')};
+ if(!peTem())return vai();
+ confirma({titulo:'Update now?',ok:'Update anyway',html:'<p class="mu" style="margin-top:12px">You have an unsent Pitch e-mail. It will be lost if you update now.</p>',fn:vai})}
+function upVisto(){if(upBaixou())upDepois();return upManda('update_seen')}
+const upErr=()=>AV.err?`<p class="hint bad" role="alert">${esc(AV.err)}</p>`:'';
+function upResHTML(){const r=upRes();if(!r)return '';const f=r.state==='failed',ok=f&&upBaixou();
+ return `<div class="avn ${f?'warn':''}" role="${f?'alert':'status'}">${ic(f?'alert':'check',18)}<div class="avt">${esc(r.message)}${ok?`<div class="mu">${UP_OK}</div>`:''}${upErr()}</div><div class="acts">${f&&!ok?(AV.v&&AV.v.canInstall===true?upIn('avrt','Try again'):'')+upBx('avrd'):''}<button class="btn s ${f&&!ok?'gh':''}" id="avrg" onclick="upVisto()">Got it</button></div></div>`}
+function upAvisoHTML(){const v=AV.v,p=upFase(),r=upRes(),fixo=p&&p!=='blocked'&&p!=='failed';
+ // o aviso de que não deu certo já traz os mesmos botões
+ if(!fixo&&(!v&&!p||v&&lsG('studio-upd-later')===v.latest||r&&r.state==='failed'))return '';
+ const m=(v&&Array.isArray(v.changes)?v.changes:[]).slice(0,6),ok=upBaixou()&&!fixo,f=p==='failed'&&!ok;
+ return `<div class="avn ${f?'warn':''}" role="${f?'alert':'status'}">${ic(f||p==='blocked'?'alert':'exp',18)}<div class="avt"><b>${esc(upTit(v?'1CE Desktop '+v.latest:'the new version'))}</b>${ok?`<div class="mu">${UP_OK}</div>`:p?upCorpo():m.length?`<ul>${m.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}${upErr()}</div><div class="acts">${ok?'<button class="btn s" id="avok" onclick="upDepois()">Got it</button>':(p?upBts('avdl'):upBtn('avdl'))+(fixo||!v?'':'<button class="btn s gh" id="avla" onclick="upDepois()">Later</button>')}</div></div>`}
 function avDadosHTML(a){const p=a.state==='lost',id=esc(a.id);
  return `<div class="avn ${p?'warn':''}" role="${p?'alert':'status'}">${ic(p?'alert':'check',18)}<div class="avt">${esc(a.message)}</div><div class="acts">${p&&(a.what==='signin'||a.what==='folders')?`<button class="btn s" id="avc-${id}" onclick="avConf('${a.what}')">Open Settings</button>`:''}<button class="btn s ${p?'gh':''}" id="avg-${id}" data-id="${id}" onclick="avVisto(this.dataset.id)">Got it</button></div></div>`}
 // o que se perdeu vem primeiro; a faixa não muda de tamanho no meio de um clique
 function avRe(){const e=$('#avs');if(!e)return;clearTimeout(AV.t);
  if(EX.ptr&&Date.now()-EX.ptr<4000){AV.t=setTimeout(avRe,300);return}
- const n=AV.n.filter(a=>!AV.vis.has(a.id)),h=[...n.filter(a=>a.state==='lost'),...n.filter(a=>a.state!=='lost')].map(avDadosHTML).join('')+upAvisoHTML();if(e._h===h)return;
+ const n=AV.n.filter(a=>!AV.vis.has(a.id)),h=[...n.filter(a=>a.state==='lost'),...n.filter(a=>a.state!=='lost')].map(avDadosHTML).join('')+upResHTML()+upAvisoHTML();if(e._h===h)return;
  const ae=document.activeElement,fid=ae&&e.contains(ae)?ae.id:null;
- e.innerHTML=h;e._h=h;
+ e.innerHTML=h;e._h=h;upProg();
  if(fid){const b=document.getElementById(fid)||e.querySelector('button');if(b)b.focus({preventScroll:true})}}
 function upDepois(){if(AV.v)lsS('studio-upd-later',AV.v.latest);avRe()}
-async function upBaixa(){if(AV.baixa||!AV.v)return;const v=AV.v.latest;AV.baixa=true;AV.err=null;avRe();rAjDesk();
+async function upBaixa(){if(AV.baixa)return;const v=AV.v?AV.v.latest:'?';AV.baixa=true;AV.err=null;avRe();rAjDesk();
  try{await exInv('update_download');AV.ok=v}catch(e){AV.err=exErr(e)}finally{AV.baixa=false;avRe();rAjDesk()}}
-async function upProcura(){if(AV.proc)return;AV.proc=true;rAjDesk();let s=null;
+async function upProcura(){if(AV.proc||upU())return;AV.proc=true;rAjDesk();let s=null;
  try{s=await exInv('update_check')}catch(e){}
  AV.proc=false;upPoe(s||{...AV.s,state:'unavailable'})}
 // a linha da versão em Ajustes
-function upAjHTML(){const s=AV.s,v=AV.v,proc=AV.proc||!!s&&s.state==='checking',at=s&&s.current||EX.st&&EX.st.version;
- const t=proc?'Checking…':v?v.latest+' is available':!s||s.state==='current'&&s.checkedAt==null?'Not checked yet':s.state==='current'?'You have the latest version':'Could not check right now';
- return `<div class="prow arm" style="margin-top:16px"><i class="sd ${proc||!s?'off':v?'':s.state==='current'&&s.checkedAt!=null?'pub':'off'}"></i><span class="ptx" style="white-space:normal" role="status"><b>${at?'Version '+esc(at):'1CE Desktop'}</b><span class="mu"> · ${esc(t)}</span></span>${v?upBtn('ajupd'):''}<button class="btn s gh" id="ajupc" onclick="upProcura()" ${proc?'disabled':''}>Check now</button></div>
-   ${upBaixou()?`<p class="hint" role="status">${UP_OK}</p>`:AV.err?`<p class="hint bad" role="alert">${esc(AV.err)}</p>`:''}`}
+function upAjHTML(){const s=AV.s,v=AV.v,p=upFase(),proc=!p&&(AV.proc||!!s&&s.state==='checking'),at=s&&s.current||EX.st&&EX.st.version;
+ const t=proc?'Checking…':p||v?upTit(v?v.latest:'the new version'):!s||s.state==='current'&&s.checkedAt==null?'Not checked yet':s.state==='current'?'You have the latest version':'Could not check right now';
+ return `<div class="prow arm" style="margin-top:16px"><i class="sd ${proc||!s?'off':p||v?'':s.state==='current'&&s.checkedAt!=null?'pub':'off'}"></i><span class="ptx" style="white-space:normal" role="status"><b>${at?'Version '+esc(at):'1CE Desktop'}</b><span class="mu"> · ${esc(t)}</span></span>${p?upBts('ajupd'):v?upBtn('ajupd'):''}<button class="btn s gh" id="ajupc" onclick="upProcura()" ${proc||p?'disabled':''}>Check now</button></div>
+   ${upBaixou()?`<p class="hint" role="status">${UP_OK}</p>`:(p?`<div class="hint" role="status">${upCorpo()}</div>`:'')+upErr()}`}
 async function avLe(){try{const l=await exInv('data_notices');if(Array.isArray(l)){AV.n=l.filter(a=>a&&a.id&&a.message);avRe()}}catch(e){}}
 async function avVisto(id){AV.vis.add(id);avRe();
  try{await exInv('data_notices_seen',{ids:[id]})}catch(e){AV.vis.delete(id);avRe();toast('Could not dismiss it. Try again')}}
 function avConf(w){go('conf');const e=w==='folders'&&$('#ajcfg');if(e)e.scrollIntoView({block:'start'})}
 function avInicia(){if(!TAURI)return;
- exOuve('update-status',e=>upPoe(e&&e.payload));
+ exOuve('update-status',e=>{AV.ev++;upPoe(e&&e.payload)});
  exInv('update_status').then(s=>{if(!AV.s)upPoe(s)}).catch(()=>{});
  // o Studio pode avisar depois de a página abrir, e a janela pode nunca perder o foco
  avLe();addEventListener('focus',avLe);setInterval(avLe,5000)}
@@ -4573,9 +4621,13 @@ addEventListener('keydown',ev=>{if(view!=='editor'||!C)return;const tg=ev.target
 // a revisão do Exportar fecha com Esc antes do resto (a confirmação por cima dela fecha primeiro)
 addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#exmodal').classList.contains('on')&&!$('#modal').classList.contains('on')){e.stopPropagation();e.preventDefault();exRvFecha()}},true);
 addEventListener('keydown',e=>{if(e.key==='Escape'){if(PL.pop){PL.pop=null;dock()}else if($('#modal').classList.contains('on'))$('#modal').classList.remove('on');else fechar()}});
+// a atualização fechou o app com um post aberto no editor: ele volta aberto
+try{const r=lsG('studio-rascunho');if(r){localStorage.removeItem('studio-rascunho');C=migraC({...JSON.parse(r),peaks:null,tOut:0,selClip:null});view='editor'}}catch(e){C=null;view='cal'}
 if(TAURI&&location.hash==='#timer'){view='tim';try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
 addEventListener('hashchange',()=>{if(TAURI&&location.hash==='#timer'){try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}TM.sem=0;go('tim')}});
 render(true);dock();exInicia();avInicia();
+if(view==='editor'&&C&&C.beat)lerOnda(C.beat);
+setInterval(calVira,30000);addEventListener('focus',calVira);
 api('/api/config').then(c=>{if(!AJ.cfg)AJ.cfg=c}).catch(()=>{});
 // as capas dos posts vêm do beat ligado a eles, então redesenha quando os beats chegam
 fetch('/api/beats').then(r=>r.json()).then(j=>{poeBeats(j);if(view==='rev'&&!MU.d)rRev();else if(view==='beats'||view==='cal'||view==='stats')render();else if(view==='editor'&&C&&C.tool==='beat')rBList();else if(view==='conf')ajCfgRe()}).catch(()=>toast('Could not read the PC beats'));

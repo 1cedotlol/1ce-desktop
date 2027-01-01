@@ -36,21 +36,9 @@ One gap is outside this app: if the PC turns off after the server answers and be
 
 Each notice is a small file in `%APPDATA%\lol.onece.desktop\notices` with what was affected, `restored` or `lost`, and the time. It stays until the user clicks **Got it**, even if the app closes before that. The sentences are in `src-tauri/src/notices.rs`.
 
-## New version notice
+## Updates
 
-`src-tauri/src/update.rs` reads the public list of releases 10 seconds after opening, every 6 hours, and 30 minutes after a failure. Opening the app never waits for it. Without internet, nothing is shown outside Settings.
-
-- The address is in one place: the `SOURCE` constant. If the repository becomes private, change it there.
-- The request has no account, e-mail, installed version or identifier.
-- **Download** opens the installer in the browser. The app does not download or install by itself, and only opens installers below the `downloads` address of `SOURCE`.
-
-To announce a version, publish a release with:
-
-- tag `v<version>`, for example `v0.2.0-alpha.22`;
-- the installer `1CE.Desktop_<version>_x64-setup.exe` attached;
-- a text with one `- ` line per change. The notice shows the first six.
-
-Drafts, releases without an installer and versions that are not newer are ignored.
+An update only runs after a click, never in the middle of work, and ends with the new version or with the old one as it was. See [Updates](updates.md).
 
 ## Tests
 

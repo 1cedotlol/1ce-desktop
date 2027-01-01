@@ -11,7 +11,7 @@
     DeleteRegKey HKCU "Software\Classes\${CLASS}\shell\${VERB}"
 !macroend
 
-!macro NSIS_HOOK_POSTINSTALL
+!macro ONECE_ADD_VERBS
   !insertmacro ONECE_ADD_VERB "SystemFileAssociations\.flp" "OneCeDesktop.Export" "Export 1ce" "--explorer-export" "%1"
   !insertmacro ONECE_ADD_VERB "SystemFileAssociations\.flp" "OneCeDesktop.Upload" "Upload 1ce" "--explorer-upload" "%1"
   !insertmacro ONECE_ADD_VERB "Directory" "OneCeDesktop.Export" "Export 1ce" "--explorer-export" "%1\."
@@ -19,7 +19,7 @@
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
 
-!macro NSIS_HOOK_PREUNINSTALL
+!macro ONECE_REMOVE_VERBS
   Push $R0
   !insertmacro ONECE_REMOVE_VERB "SystemFileAssociations\.flp" "OneCeDesktop.Export" "--explorer-export" "%1"
   !insertmacro ONECE_REMOVE_VERB "SystemFileAssociations\.flp" "OneCeDesktop.Upload" "--explorer-upload" "%1"

@@ -1,20 +1,26 @@
-//! Tells the user about a newer version. It reads the public list of releases and, when the user
-//! asks, opens the installer in the browser. It never downloads or installs anything by itself.
-//! The request carries no account, e-mail, installed version or identifier of this PC.
-use crate::{desktop_upload::shell_open, job_store::now};
+//! Tells the user about a newer version and, with a click, installs it (docs/updates.md). It reads
+//! the public list of releases by itself, but never downloads or installs without the click.
+//! The requests carry no account, e-mail, installed version or identifier of this PC.
+mod close;
+mod flow;
+mod package;
+
+use crate::{desktop_upload::shell_open, job_store::now, work::Kind};
+use flow::{Package, Trouble};
 use reqwest::{header::ACCEPT, Client, Url};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::{
-    sync::{Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
+use tokio::sync::Notify;
 
 struct Source<'a> {
     /// The list of releases, in the format of the GitHub API.
     releases: &'a str,
-    /// Only installers below this address are opened.
+    /// Only files below this address are opened or installed.
     downloads: &'a str,
 }
 /// Where new versions are published. This is the only place in the app with the address.
@@ -23,6 +29,8 @@ const SOURCE: Source = Source {
     downloads: "https://github.com/1cedotlol/1ce-desktop/releases/download/",
 };
 const INSTALLER: &str = "_x64-setup.exe";
+/// Describes the installer to the updater, with its signature.
+const MANIFEST: &str = "latest.json";
 
 const AFTER_OPENING: Duration = Duration::from_secs(10);
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
@@ -56,6 +64,66 @@ struct Newer {
     changes: Vec<String>,
     published: Option<String>,
     installer: Url,
+    /// Without it, this version is only installed by hand.
+    manifest: Option<Url>,
+}
+
+/// A reason, with the sentence for the user.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct Say {
+    code: &'static str,
+    message: String,
+}
+impl<T: Into<String>> From<(&'static str, T)> for Say {
+    fn from((code, message): (&'static str, T)) -> Self {
+        let message = message.into();
+        Say { code, message }
+    }
+}
+
+/// How far the update is.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct Progress {
+    phase: &'static str,
+    done: u64,
+    total: Option<u64>,
+    blocks: Vec<Say>,
+    error: Option<Say>,
+}
+impl Progress {
+    fn at(phase: &'static str) -> Self {
+        Progress {
+            phase,
+            done: 0,
+            total: None,
+            blocks: Vec::new(),
+            error: None,
+        }
+    }
+    fn blocked(kinds: &[Kind]) -> Self {
+        Progress {
+            blocks: kinds.iter().map(|kind| kind.says().into()).collect(),
+            ..Progress::at("blocked")
+        }
+    }
+    fn failed(trouble: Trouble) -> Self {
+        Progress {
+            error: Some(trouble.says().into()),
+            ..Progress::at("failed")
+        }
+    }
+    /// Nothing is going on: the user may click again.
+    fn over(&self) -> bool {
+        matches!(self.phase, "blocked" | "failed")
+    }
+}
+
+/// How the last update ended, told after the app opens again.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct Outcome {
+    state: &'static str,
+    version: String,
+    message: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -67,6 +135,9 @@ pub(crate) struct Status {
     changes: Vec<String>,
     published: Option<String>,
     checked_at: Option<u64>,
+    can_install: bool,
+    update: Option<Progress>,
+    result: Option<Outcome>,
 }
 
 #[derive(Default)]
@@ -76,6 +147,20 @@ struct Known {
     newer: Option<Newer>,
     checked_at: Option<u64>,
     checks: u64,
+    update: Option<Progress>,
+    result: Option<Outcome>,
+    /// Each click gets its own number. What an older one still says does not count.
+    turn: u64,
+    /// Ends the download of this turn.
+    stop: Arc<Notify>,
+    /// Verified, but something was running. The next click does not download it again.
+    kept: Option<(Version, Arc<dyn Package>)>,
+}
+/// One click on Update.
+struct Click {
+    turn: u64,
+    newer: Newer,
+    stop: Arc<Notify>,
 }
 #[derive(Default)]
 pub(crate) struct Updates {
@@ -87,41 +172,133 @@ fn installed() -> Version {
     Version::parse(env!("CARGO_PKG_VERSION")).expect("the package version is valid")
 }
 
-impl Updates {
-    fn known(&self) -> MutexGuard<'_, Known> {
-        self.known.lock().unwrap_or_else(|error| error.into_inner())
-    }
-
+impl Known {
     fn status(&self) -> Status {
-        let known = self.known();
-        let newer = known.newer.as_ref().filter(|_| !known.checking);
+        let newer = self.newer.as_ref().filter(|_| !self.checking);
         Status {
             state: match () {
-                _ if known.checking => "checking",
+                _ if self.checking => "checking",
                 _ if newer.is_some() => "available",
-                _ if known.failed => "unavailable",
+                _ if self.failed => "unavailable",
                 _ => "current",
             },
             current: installed().to_string(),
             latest: newer.map(|newer| newer.version.to_string()),
             changes: newer.map_or(Vec::new(), |newer| newer.changes.clone()),
             published: newer.and_then(|newer| newer.published.clone()),
-            checked_at: known.checked_at,
+            checked_at: self.checked_at,
+            can_install: newer.is_some_and(|newer| newer.manifest.is_some()),
+            update: self.update.clone(),
+            result: self.result.clone(),
         }
     }
+}
 
-    /// One check at a time: who asks during a check gets the answer of that check.
+impl Updates {
+    fn known(&self) -> MutexGuard<'_, Known> {
+        self.known.lock().unwrap_or_else(|error| error.into_inner())
+    }
+    fn status(&self) -> Status {
+        self.known().status()
+    }
+    /// Tells the screen what changed, if anything. Still under the lock, so the screen hears of
+    /// the changes in the order in which they happened.
+    fn change<T>(&self, tell: impl Fn(&Status), edit: impl FnOnce(&mut Known) -> T) -> T {
+        let mut known = self.known();
+        let before = known.status();
+        let done = edit(&mut known);
+        let after = known.status();
+        if after != before {
+            tell(&after);
+        }
+        done
+    }
+
+    /// The click on Update. `None` when there is nothing to install or an update is going on.
+    fn click(&self, tell: impl Fn(&Status)) -> Option<Click> {
+        self.change(tell, |known| {
+            let newer = known.newer.clone().filter(|newer| newer.manifest.is_some())?;
+            if known.update.as_ref().is_some_and(|update| !update.over()) {
+                return None;
+            }
+            known.turn += 1;
+            known.stop = Arc::default();
+            known.result = None;
+            known.update = Some(Progress::at("downloading"));
+            Some(Click {
+                turn: known.turn,
+                newer,
+                stop: known.stop.clone(),
+            })
+        })
+    }
+    /// False when this turn is over: the user cancelled, or clicked again.
+    fn show(&self, turn: u64, progress: Progress, tell: impl Fn(&Status)) -> bool {
+        self.change(tell, |known| {
+            let mine = known.turn == turn;
+            if mine {
+                if progress.phase == "failed" {
+                    known.kept = None;
+                }
+                known.update = Some(progress);
+            }
+            mine
+        })
+    }
+    fn end(&self, turn: u64, tell: impl Fn(&Status)) {
+        self.change(tell, |known| {
+            if known.turn == turn {
+                known.update = None;
+            }
+        });
+    }
+    /// Too late once it is installing.
+    fn cancel(&self, tell: impl Fn(&Status)) {
+        self.change(tell, |known| {
+            if known.update.as_ref().is_some_and(|update| update.phase != "installing") {
+                known.turn += 1;
+                known.stop.notify_one();
+                known.update = None;
+                known.kept = None;
+            }
+        });
+    }
+    /// The periodic check must not stop forever because of a failure that nobody closed.
+    fn dismiss(&self, tell: impl Fn(&Status)) {
+        self.change(tell, |known| {
+            if known.update.as_ref().is_some_and(|update| update.phase == "failed") {
+                known.update = None;
+            }
+        });
+    }
+    /// False when this turn is over.
+    fn keep(&self, click: &Click, package: &Arc<dyn Package>) -> bool {
+        let mut known = self.known();
+        let mine = known.turn == click.turn;
+        if mine {
+            known.kept = Some((click.newer.version.clone(), package.clone()));
+        }
+        mine
+    }
+    fn take_kept(&self, version: &Version) -> Option<Arc<dyn Package>> {
+        let (kept, package) = self.known().kept.take()?;
+        (kept == *version).then_some(package)
+    }
+
+    /// One check at a time: who asks during a check gets the answer of that check. During an
+    /// update there is nothing to check.
     async fn check(&self, source: &Source<'_>, current: &Version, tell: impl Fn(&Status)) -> Status {
         let before = self.known().checks;
         let _one = self.one.lock().await;
-        if self.known().checks != before {
+        let begun = self.change(&tell, |known| {
+            known.checking = known.checks == before && known.update.is_none();
+            known.checking
+        });
+        if !begun {
             return self.status();
         }
-        self.known().checking = true;
-        tell(&self.status());
         let list = tokio::time::timeout(LIMIT, fetch(source.releases)).await;
-        {
-            let mut known = self.known();
+        self.change(tell, |known| {
             known.checking = false;
             known.checks += 1;
             known.checked_at = Some(now());
@@ -129,14 +306,15 @@ impl Updates {
             match list.ok().flatten() {
                 Some(list) => {
                     known.failed = false;
-                    known.newer = newest(list, current, source.downloads);
+                    // an update that began meanwhile is about the version found before
+                    if known.update.is_none() {
+                        known.newer = newest(list, current, source.downloads);
+                    }
                 }
                 None => known.failed = true,
             }
-        }
-        let status = self.status();
-        tell(&status);
-        status
+            known.status()
+        })
     }
 }
 
@@ -166,11 +344,15 @@ fn newest(list: Vec<Published>, current: &Version, downloads: &str) -> Option<Ne
             if version.cmp_precedence(current).is_le() || (early && current.pre.is_empty()) {
                 return None;
             }
-            let installer = release.assets.iter().find_map(|asset| {
-                let address = Url::parse(&asset.browser_download_url).ok()?;
-                let ours = address.as_str().starts_with(downloads);
-                (ours && asset.name.ends_with(INSTALLER)).then_some(address)
-            })?;
+            let file = |wanted: fn(&str) -> bool| {
+                release.assets.iter().find_map(|asset| {
+                    let address = Url::parse(&asset.browser_download_url).ok()?;
+                    let ours = address.as_str().starts_with(downloads);
+                    (ours && wanted(&asset.name)).then_some(address)
+                })
+            };
+            let installer = file(|name| name.ends_with(INSTALLER))?;
+            let manifest = file(|name| name == MANIFEST);
             Some(Newer {
                 version,
                 changes: changes(release.body.as_deref().unwrap_or_default()),
@@ -178,6 +360,7 @@ fn newest(list: Vec<Published>, current: &Version, downloads: &str) -> Option<Ne
                     .published_at
                     .filter(|at| chrono::DateTime::parse_from_rfc3339(at).is_ok()),
                 installer,
+                manifest,
             })
         })
         .max_by(|a, b| a.version.cmp_precedence(&b.version))
@@ -203,20 +386,28 @@ fn changes(text: &str) -> Vec<String> {
         .collect()
 }
 
-async fn check(app: &AppHandle) -> Status {
-    let tell = |status: &Status| {
+fn tell(app: &AppHandle) -> impl Fn(&Status) + Copy + '_ {
+    move |status| {
         let _ = app.emit("update-status", status);
-    };
+    }
+}
+async fn check(app: &AppHandle) -> Status {
     let updates = app.state::<Updates>();
-    updates.check(&SOURCE, &installed(), tell).await
+    updates.check(&SOURCE, &installed(), tell(app)).await
 }
 
 /// Checks in the background. Opening the app never waits for it.
 pub(crate) fn start(app: &AppHandle) {
+    let result = close::result(app);
+    app.state::<Updates>().known().result = result.clone();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(AFTER_OPENING).await;
+        if let Some(result) = result {
+            close::sweep(&app, &result.version);
+        }
         loop {
+            app.state::<Updates>().dismiss(tell(&app));
             check(&app).await;
             let failed = app.state::<Updates>().known().failed;
             tokio::time::sleep(if failed { AFTER_FAILURE } else { EVERY }).await;
@@ -234,11 +425,52 @@ pub(crate) async fn update_check(app: AppHandle) -> Status {
     check(&app).await
 }
 
+/// The click on Update. The screen hears of the rest in `update-status`.
+#[tauri::command]
+pub(crate) async fn update_install(app: AppHandle) -> Status {
+    let updates = app.state::<Updates>();
+    if let Some(click) = updates.click(tell(&app)) {
+        close::forget(&app);
+        let handle = app.clone();
+        // it waits for the disk, the Studio and the installer: not work for the async runtime
+        std::thread::spawn(move || {
+            let updates = handle.state::<Updates>();
+            let desktop = close::Desktop(handle.clone());
+            flow::go(&updates, &click, &desktop, &tell(&handle), flow::AGAIN);
+        });
+    }
+    updates.status()
+}
+
+#[tauri::command]
+pub(crate) async fn update_cancel(app: AppHandle) -> Status {
+    let updates = app.state::<Updates>();
+    updates.cancel(tell(&app));
+    updates.status()
+}
+
+/// The user read how the last update ended.
+#[tauri::command]
+pub(crate) async fn update_seen(app: AppHandle) -> Status {
+    close::forget(&app);
+    let updates = app.state::<Updates>();
+    updates.change(tell(&app), |known| known.result = None);
+    updates.status()
+}
+
 /// Opens the installer in the browser. The page cannot choose the address.
 #[tauri::command]
-pub(crate) async fn update_download(updates: State<'_, Updates>) -> Result<(), String> {
-    let installer = updates.known().newer.as_ref().map(|newer| newer.installer.clone());
-    let installer = installer.ok_or("There is no new version to download.")?;
+pub(crate) async fn update_download(app: AppHandle) -> Result<(), String> {
+    let updates = app.state::<Updates>();
+    let installer = || updates.known().newer.as_ref().map(|newer| newer.installer.clone());
+    if installer().is_none() {
+        // the app just opened, or an update failed and nothing was checked since then
+        check(&app).await;
+    }
+    let installer = installer().ok_or_else(|| match updates.known().failed {
+        true => "Could not find the new version right now. Try again later.",
+        false => "There is no new version to download.",
+    })?;
     let opened = shell_open(installer.as_str());
     opened
         .then_some(())
@@ -257,6 +489,11 @@ mod tests {
 
     const DOWNLOADS: &str = "https://github.com/1cedotlol/1ce-desktop/releases/download/";
 
+    impl Newer {
+        pub(super) fn sample(version: &str) -> Self {
+            pick(json!([release(version)]), "0.0.1-alpha.1").unwrap()
+        }
+    }
     fn release(version: &str) -> Value {
         let file = format!("1CE.Desktop_{version}_x64-setup.exe");
         json!({
@@ -266,7 +503,7 @@ mod tests {
             "published_at": "2027-01-05T14:00:00Z",
             "body": "What changed\r\n\r\n- Your **folders** survive a power cut.\r\n- `Exports` are faster.\r\n",
             "assets": [
-                { "name": "SHA256SUMS.txt", "browser_download_url": format!("{DOWNLOADS}v{version}/SHA256SUMS.txt") },
+                { "name": "latest.json", "browser_download_url": format!("{DOWNLOADS}v{version}/latest.json") },
                 { "name": file, "browser_download_url": format!("{DOWNLOADS}v{version}/{file}") }
             ]
         })
@@ -330,6 +567,11 @@ mod tests {
         assert_eq!(
             newer.installer.as_str(),
             "https://github.com/1cedotlol/1ce-desktop/releases/download/v0.2.0-alpha.23/1CE.Desktop_0.2.0-alpha.23_x64-setup.exe"
+        );
+
+        assert_eq!(
+            newer.manifest.unwrap().as_str(),
+            "https://github.com/1cedotlol/1ce-desktop/releases/download/v0.2.0-alpha.23/latest.json"
         );
 
         let long = format!("- {}\n* second\n-\n- \n{}", "é".repeat(300), "- more\n".repeat(20));
@@ -405,9 +647,57 @@ mod tests {
             ]
         );
         let sent = serde_json::to_value(status).unwrap();
-        for field in ["state", "current", "latest", "changes", "published", "checkedAt"] {
+        for field in ["state", "current", "latest", "changes", "published", "checkedAt", "canInstall", "update", "result"] {
             assert!(sent.get(field).is_some(), "{field}");
         }
+    }
+
+    #[test]
+    fn a_release_without_its_description_is_installed_by_hand() {
+        let with = |asset: Value| {
+            let mut one = release("0.2.0-alpha.23");
+            one["assets"][0] = asset;
+            pick(json!([one]), "0.2.0-alpha.22").unwrap()
+        };
+        let other = "https://example.com/latest.json";
+        for asset in [
+            json!({ "name": "SHA256SUMS.txt", "browser_download_url": format!("{DOWNLOADS}v1/SHA256SUMS.txt") }),
+            json!({ "name": MANIFEST, "browser_download_url": other }),
+        ] {
+            assert!(with(asset).manifest.is_none());
+        }
+    }
+
+    #[test]
+    fn a_check_does_not_touch_an_update() {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let updates = Arc::new(Updates::default());
+        updates.known().newer = Some(Newer::sample("99.0.0-alpha.1"));
+        let (count, clicked) = (asked.clone(), updates.clone());
+        let list = json!([release("99.0.0-alpha.2")]).to_string();
+        let origin = serve(move |_, _| {
+            if count.fetch_add(1, Ordering::SeqCst) == 0 {
+                // the click comes while the list is on its way
+                assert!(clicked.click(|_| {}).is_some());
+            }
+            answer(200, list.clone())
+        });
+        let source = Source {
+            releases: &origin,
+            downloads: DOWNLOADS,
+        };
+        let check = |tell: &dyn Fn(&Status)| run(updates.check(&source, &installed(), tell));
+        let latest = |status: Status| status.latest.unwrap();
+
+        assert_eq!(latest(check(&|_| {})), "99.0.0-alpha.1");
+        assert_eq!(latest(check(&|_| panic!("nothing changed"))), "99.0.0-alpha.1");
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+        let turn = updates.known().turn;
+
+        // a failure that nobody closed does not stop the checks forever
+        assert!(updates.show(turn, Progress::failed(Trouble::Offline), |_| {}));
+        updates.dismiss(|status| assert!(status.update.is_none()));
+        assert_eq!(latest(check(&|_| {})), "99.0.0-alpha.2");
     }
 
     #[test]

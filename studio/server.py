@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # roda com python -I, que não põe a pasta do script no caminho
 
 import biblioteca as bib
-import acervo, contas, gdrive, gdrive_conta, guarda, ig_conta, migracao, musica, nomes, pitch, pitch_email, sessao, stems
+import acervo, contas, encerra, gdrive, gdrive_conta, guarda, ig_conta, migracao, musica, nomes, pitch, pitch_email, sessao, stems
 import servicos as sv
 
 PORT = int(os.environ.get("STUDIO_PORT", "8795"))  # 8787 continua sendo a prévia do James
@@ -185,6 +185,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, pitch.contato_do_app(self.corpo().get("contato")), extra=sem_cache)
         if path == "/api/app/pitch-link":
             return self.send(200, pitch.link_do_app(self.corpo()), extra=sem_cache)
+        if path == "/api/app/encerrar":
+            return self.send(200, {"motivos": encerra.encerrar()}, extra=sem_cache)
         return self.send(404, {"erro": "not found"})
 
     def app_interno(self, path, q):
@@ -205,7 +207,16 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"token": sessao.token(antigo), "conta": conta, "api": sv.ONECE}, extra=sem_cache)
         if path == "/api/app/projetos":
             return self.send(200, {"projetos": bib.projetos_app(q.get("rescan") == "1")}, extra=sem_cache)
+        if path == "/api/app/trabalho":
+            return self.send(200, {"motivos": encerra.trabalho()}, extra=sem_cache)
         return self.send(404, {"erro": "not found"})
+
+    def gravando(self, path, fn):
+        """Os pedidos que gravam algo: o app só fecha o Studio para atualizar quando nenhum está em andamento."""
+        with encerra.pedido(path) as aceito:
+            if not aceito:
+                return self.send(503, {"erro": "1CE Desktop is about to update. Try again after it reopens."})
+            return fn()
 
     # ---------- GET ----------
     def do_GET(self):
@@ -213,6 +224,8 @@ class H(BaseHTTPRequestHandler):
             return
         u = urllib.parse.urlparse(self.path)
         q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+        if u.path == "/callback":  # o login da 1CE no navegador termina aqui
+            return self.gravando(u.path, lambda: self.protegido(lambda: self.get(u.path, q)))
         self.protegido(lambda: self.get(u.path, q))
 
     def get(self, path, q):
@@ -396,8 +409,8 @@ class H(BaseHTTPRequestHandler):
         if self.headers.get("Origin") not in ORIGENS:
             return self.send(403, {"erro": "origin not allowed"})
         if path == "/api/midia":
-            return self.midia()
-        self.protegido(lambda: self.post(path))
+            return self.gravando(path, self.midia)
+        self.gravando(path, lambda: self.protegido(lambda: self.post(path)))
 
     def post(self, path):
         if path == "/api/tela":

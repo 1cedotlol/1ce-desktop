@@ -19,6 +19,7 @@ use crate::{
         finalize::{self, AttemptAudio},
         private, ExportState,
     },
+    work,
 };
 use compare::Check;
 use files::Wavs;

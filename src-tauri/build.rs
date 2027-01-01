@@ -8,5 +8,10 @@ fn main() {
              processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
         );
     }
+    // The tests that build an app without a window only need that it opens without them.
+    if std::env::var("PROFILE").is_ok_and(|profile| profile == "debug") && cfg!(windows) {
+        println!("cargo:rustc-link-arg=/DELAYLOAD:comctl32.dll");
+        println!("cargo:rustc-link-arg=delayimp.lib");
+    }
     tauri_build::build()
 }
