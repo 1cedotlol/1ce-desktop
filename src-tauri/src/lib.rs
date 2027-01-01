@@ -10,15 +10,18 @@ mod flp_metadata;
 mod job_store;
 mod key;
 mod naming;
+mod notices;
 mod production_timer;
 mod rename;
 mod render;
 mod scanner;
+mod safe_file;
 mod samply;
 #[cfg(test)]
 mod stand_in;
 mod studio;
 mod task_overlay;
+mod update;
 mod whatsapp;
 
 use serde::Serialize;
@@ -86,6 +89,7 @@ pub fn run() {
         .manage(fl_send::FlSends::default())
         .manage(beat_wav::BeatWavs::default())
         .manage(whatsapp::WhatsApp::default())
+        .manage(update::Updates::default())
         .setup(|app| {
             explorer::submit(app.handle(), std::env::args().skip(1));
             let timer = production_timer::ProductionTimerState::load(app.handle())
@@ -100,6 +104,7 @@ pub fn run() {
             fl_send::start(app.handle());
             beat_wav::start(app.handle());
             whatsapp::start(app.handle());
+            update::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -216,7 +221,12 @@ pub fn run() {
             whatsapp::whatsapp_send_cancel,
             whatsapp::whatsapp_send_remove,
             connected_apps::connected_apps_settings,
-            connected_apps::save_connected_apps_settings
+            connected_apps::save_connected_apps_settings,
+            notices::data_notices,
+            notices::data_notices_seen,
+            update::update_status,
+            update::update_check,
+            update::update_download
         ])
         .build(tauri::generate_context!())
         .expect("failed to build 1CE Desktop")

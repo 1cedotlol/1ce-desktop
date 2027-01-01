@@ -15,7 +15,9 @@ The list lives only on this PC, in `dados/pitch.json`.
   `${ONECE_WEB}/shared/<token>`, never from a URL returned by the API.
 - Nothing is hard-deleted: contacts are archived (and restored when added
   again), unsent links are marked `discarded` and stay in the file.
-- A damaged `pitch.json` is never overwritten; every write fails with a message.
+- A damaged `pitch.json` is never deleted or reset in silence: the app restores it from its
+  copy (`pitch.json.bak`), keeps the damaged file as `pitch.json.damaged-<date>` and shows a
+  notice. See [data-safety.md](data-safety.md).
 
 ## Data (`v: 1`)
 

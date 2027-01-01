@@ -93,4 +93,9 @@ commands.allow = [
   "whatsapp_send_remove",
   "connected_apps_settings",
   "save_connected_apps_settings",
+  "data_notices",
+  "data_notices_seen",
+  "update_status",
+  "update_check",
+  "update_download",
 ]

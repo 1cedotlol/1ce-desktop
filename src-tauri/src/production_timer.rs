@@ -1,10 +1,11 @@
+use crate::safe_file;
 use chrono::{Datelike, Local, NaiveDate, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    fs,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard},
+    time::{Duration, Instant},
 };
 use tauri::{
     menu::MenuBuilder,
@@ -82,49 +83,91 @@ pub struct TimerSnapshot {
     loop_average_days: usize,
 }
 
-pub struct ProductionTimerState {
-    store: Arc<Mutex<TimerStore>>,
-    tray: Mutex<Option<TrayIcon>>,
+/// While it records, the time goes to the disk at this pace. Everything else is saved at once.
+const SAVE_EVERY: Duration = Duration::from_secs(5);
+
+/// The timer file and what is in it.
+struct Disk {
     path: PathBuf,
+    written: Mutex<Written>,
+}
+#[derive(Default)]
+struct Written {
+    /// The history was read and is in use. Before that, nothing may be written over it.
+    read: bool,
+    bytes: Vec<u8>,
+    at: Option<Instant>,
 }
 
-impl ProductionTimerState {
-    pub fn load(app: &AppHandle) -> Result<Self, String> {
-        let directory = app.path().app_data_dir().map_err(|e| e.to_string())?;
-        fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
-        let path = directory.join("production-timer.json");
-        let mut store = if path.exists() {
-            serde_json::from_slice(&fs::read(&path).map_err(|e| e.to_string())?)
-                .map_err(|e| format!("Production timer data is invalid: {e}"))?
-        } else {
-            TimerStore::default()
-        };
+impl Disk {
+    fn written(&self) -> MutexGuard<'_, Written> {
+        self.written.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    fn load(&self) -> Result<TimerStore, String> {
+        let saved = safe_file::load::<TimerStore>(&self.path, "timer")?;
+        let mut store = saved.unwrap_or_default();
         if let Some(active) = store.active.as_mut() {
             if active.running {
                 active.running = false;
                 active.interrupted = true;
             }
         }
-        let state = Self {
+        Ok(store)
+    }
+
+    fn save(&self, store: &TimerStore, wait: Duration) -> Result<(), String> {
+        let bytes = serde_json::to_vec_pretty(store).map_err(|e| e.to_string())?;
+        let mut written = self.written();
+        if !written.read {
+            return Err("Another program is using the timer history. Try again.".into());
+        }
+        if written.bytes != bytes {
+            safe_file::save_bytes(&self.path, &bytes, wait).map_err(|e| e.to_string())?;
+            written.bytes = bytes;
+            written.at = Some(Instant::now());
+        }
+        Ok(())
+    }
+
+    /// What the worker does every second. It does not wait for a file in use: it tries again.
+    fn tick(&self, store: &mut TimerStore) {
+        checkpoint(store);
+        let recording = store.active.as_ref().is_some_and(|active| active.running);
+        let recent = self.written().at.is_some_and(|at| at.elapsed() < SAVE_EVERY);
+        if !(recording && recent) {
+            let _ = self.save(store, Duration::ZERO);
+        }
+    }
+}
+
+pub struct ProductionTimerState {
+    store: Arc<Mutex<TimerStore>>,
+    tray: Mutex<Option<TrayIcon>>,
+    disk: Arc<Disk>,
+}
+
+impl ProductionTimerState {
+    pub fn load(app: &AppHandle) -> Result<Self, String> {
+        let directory = app.path().app_data_dir().map_err(|e| e.to_string())?;
+        let disk = Disk {
+            path: directory.join("production-timer.json"),
+            written: Mutex::default(),
+        };
+        // a history in use by another program does not stop the app: the worker reads it later
+        let store = disk.load();
+        disk.written().read = store.is_ok();
+        let store = store.unwrap_or_default();
+        let _ = disk.save(&store, safe_file::WAIT);
+        Ok(Self {
             store: Arc::new(Mutex::new(store)),
             tray: Mutex::new(None),
-            path,
-        };
-        {
-            let store = state.store.lock().map_err(|_| "Timer lock failed")?;
-            state.save_locked(&store)?;
-        }
-        Ok(state)
+            disk: Arc::new(disk),
+        })
     }
 
     fn save_locked(&self, store: &TimerStore) -> Result<(), String> {
-        let temporary = self.path.with_extension("json.tmp");
-        fs::write(
-            &temporary,
-            serde_json::to_vec_pretty(store).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
-        fs::rename(&temporary, &self.path).map_err(|e| e.to_string())
+        self.disk.save(store, safe_file::WAIT)
     }
 }
 
@@ -462,19 +505,26 @@ pub fn is_enabled(app: &AppHandle) -> bool {
 pub fn start_checkpoint_worker(app: &AppHandle) {
     let state = app.state::<ProductionTimerState>();
     let store = Arc::clone(&state.store);
-    let path = state.path.clone();
+    let disk = Arc::clone(&state.disk);
+    let app = app.clone();
     std::thread::spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_secs(1));
+        std::thread::sleep(Duration::from_secs(1));
+        let late = match disk.written().read {
+            true => None,
+            false => disk.load().ok(),
+        };
         let Ok(mut value) = store.lock() else {
             continue;
         };
-        checkpoint(&mut value);
-        let temporary = path.with_extension("json.tmp");
-        if let Ok(serialized) = serde_json::to_vec_pretty(&*value) {
-            if fs::write(&temporary, serialized).is_ok() {
-                let _ = fs::rename(&temporary, &path);
-            }
+        if let Some(late) = late {
+            *value = late;
+            disk.written().read = true;
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                let _ = sync_tray(&handle);
+            });
         }
+        disk.tick(&mut value);
     });
 }
 
@@ -491,9 +541,9 @@ pub fn checkpoint_now(app: &AppHandle) {
 pub fn production_timer_snapshot(
     state: State<'_, ProductionTimerState>,
 ) -> Result<TimerSnapshot, String> {
+    // the worker saves the running time
     let mut store = state.store.lock().map_err(|_| "Timer lock failed")?;
     checkpoint(&mut store);
-    state.save_locked(&store)?;
     Ok(snapshot(&store))
 }
 
@@ -837,6 +887,78 @@ mod tests {
         assert_eq!(value.beat_average_seconds, 900);
         assert_eq!(value.loop_average_days, 1);
         assert_eq!(value.loop_average_seconds, 1200);
+    }
+    fn disk(folder: &tempfile::TempDir) -> Disk {
+        Disk {
+            path: folder.path().join("production-timer.json"),
+            written: Mutex::default(),
+        }
+    }
+    fn recording() -> TimerStore {
+        let started = now() - 60;
+        TimerStore {
+            enabled: true,
+            active: Some(ActiveTimer {
+                id: "active".into(),
+                kind: Some("beat".into()),
+                local_date: local_date(),
+                started_at: started,
+                active_seconds: 60,
+                running: true,
+                last_checkpoint: now(),
+                interrupted: false,
+                pending_finish_at: None,
+            }),
+            sessions: vec![session("2026-11-09", "beat", 600)],
+            next_id: 2,
+        }
+    }
+    #[test]
+    fn a_damaged_history_comes_back_and_the_running_time_is_kept() {
+        let folder = tempfile::tempdir().unwrap();
+        let before = disk(&folder);
+        before.written().read = true;
+        before.save(&recording(), Duration::ZERO).unwrap();
+        // the power went out: the file has the right size and only zeros
+        let size = std::fs::read(&before.path).unwrap().len();
+        std::fs::write(&before.path, vec![0; size]).unwrap();
+        let store = disk(&folder).load().unwrap();
+        assert!(store.enabled);
+        assert_eq!(store.sessions.len(), 1);
+        let active = store.active.unwrap();
+        assert_eq!((active.active_seconds, active.running, active.interrupted), (60, false, true));
+        assert_eq!(crate::notices::list(&folder.path().join("notices")).len(), 1);
+    }
+    #[test]
+    fn an_unread_history_is_never_written_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let unread = disk(&folder);
+        std::fs::write(&unread.path, "the history that could not be read yet").unwrap();
+        assert!(unread.save(&TimerStore::default(), Duration::ZERO).is_err());
+        unread.tick(&mut TimerStore::default());
+        let kept = std::fs::read_to_string(&unread.path).unwrap();
+        assert_eq!(kept, "the history that could not be read yet");
+    }
+    #[test]
+    fn the_worker_writes_every_few_seconds_and_a_pause_at_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let disk = disk(&folder);
+        disk.written().read = true;
+        let saved = || safe_file::load::<TimerStore>(&disk.path, "timer").unwrap();
+        let seconds = |store: Option<TimerStore>| store.unwrap().active.unwrap().active_seconds;
+        let mut store = recording();
+        disk.tick(&mut store);
+        assert_eq!(seconds(saved()), 60);
+        store.active.as_mut().unwrap().active_seconds = 61;
+        disk.tick(&mut store);
+        assert_eq!(seconds(saved()), 60);
+        disk.written().at = Instant::now().checked_sub(SAVE_EVERY);
+        disk.tick(&mut store);
+        assert!(seconds(saved()) >= 61);
+        store.active.as_mut().unwrap().active_seconds = 70;
+        store.active.as_mut().unwrap().running = false;
+        disk.tick(&mut store);
+        assert_eq!(seconds(saved()), 70);
     }
     #[test]
     fn week_starts_on_monday() {

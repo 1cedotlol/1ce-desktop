@@ -23,12 +23,21 @@ input[type=checkbox]{accent-color:var(--ac)}
 textarea{resize:vertical;width:100%;min-height:70px}
 .cond{font-family:var(--cond);font-weight:700;text-transform:uppercase;letter-spacing:.01em}
 .chrome{background:var(--chrome);-webkit-background-clip:text;background-clip:text;color:transparent}
-.app{display:grid;grid-template-columns:84px 1fr;height:100vh}
+.app{display:grid;grid-template-columns:84px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:100vh}
+/* avisos do app (versão nova e dados recuperados): uma faixa que empurra a tela em vez de cobrir; no editor ela espera */
+.avs{grid-area:1/2;display:flex;flex-direction:column;gap:8px;padding:14px 26px 10px;max-height:40vh;overflow:auto}
+.avs:empty,.app.editing .avs{display:none}
+.avn{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;flex:none;border:1px solid var(--ln2);background:var(--p1);border-radius:14px;padding:10px 12px 10px 16px;font-size:13px;line-height:1.45}
+.avn>svg{flex:none;color:var(--ac)}
+.avn.warn{border-color:color-mix(in srgb,var(--warn) 45%,transparent)}.avn.warn>svg{color:var(--warn)}
+.avn .avt{flex:1;min-width:240px;overflow-wrap:anywhere}
+.avn ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:2px 32px;margin:4px 0 0;padding:0 0 0 16px;color:var(--mu)}
+.avn .acts{margin:0}
 .ctabs{margin-bottom:14px}
 .ctabs .seg button{display:inline-flex;align-items:center;gap:7px;padding:6px 16px;font-size:13px}
 .tcount{font-size:10.5px;font-weight:800;line-height:1;background:var(--warn);color:#0a0a0b;border-radius:999px;padding:3px 6px}
 .cpad{padding:22px 26px 120px}
-.rail{background:#070708;border-right:1px solid var(--ln);display:flex;flex-direction:column;align-items:center;padding:18px 0 14px;gap:4px}
+.rail{grid-area:1/1/-1;background:#070708;border-right:1px solid var(--ln);display:flex;flex-direction:column;align-items:center;padding:18px 0 14px;gap:4px}
 .rail img{width:42px}
 .rail .tag{font:700 12px/1 var(--cond);letter-spacing:.24em;margin:7px 0 20px;padding-left:.24em}
 .nav{width:76px;padding:10px 0 8px;border:0;background:none;border-radius:14px;color:#8a8590;display:flex;flex-direction:column;align-items:center;gap:6px;font:700 11.5px/1 var(--cond);letter-spacing:.08em;text-transform:uppercase;position:relative;transition:color .15s}
@@ -38,7 +47,7 @@ textarea{resize:vertical;width:100%;min-height:70px}
 .nav.on::before{content:"";position:absolute;left:-4px;top:10px;bottom:10px;width:3px;border-radius:3px;background:var(--ac);box-shadow:0 0 12px var(--ac)}
 .rail .sp{flex:1}
 .bars{width:46px;height:24px;opacity:.45;background:repeating-linear-gradient(90deg,#f5f3ff 0 2px,transparent 2px 3px,#f5f3ff 3px 4px,transparent 4px 7px,#f5f3ff 7px 10px,transparent 10px 11px,#f5f3ff 11px 12px,transparent 12px 15px);margin:6px 0 2px}
-.main{overflow:auto;position:relative}
+.main{grid-area:2/2;overflow:auto;position:relative}
 .pad{padding:30px 38px 120px}
 .wrap{max-width:1240px;margin:0 auto}
 h1{font:700 44px/.9 var(--cond);text-transform:uppercase;margin:0;letter-spacing:.005em}
@@ -102,7 +111,7 @@ body.has-dock .toast{bottom:104px}
 @media(prefers-reduced-motion:reduce){.mqi{animation:none}}
 
 /* calendário */
-.cal{display:flex;flex-direction:column;height:100vh;padding:22px 26px 24px}
+.cal{display:flex;flex-direction:column;height:100%;min-height:560px;padding:22px 26px 24px}
 body.has-dock .cal{padding-bottom:100px}
 .calbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:16px;flex-wrap:wrap}
 .calbar .l{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
@@ -892,6 +901,7 @@ fieldset.pepk,.pefs{margin:0;min-width:0}
   <div class="bars" title="preview"></div>
   <button class="nav" data-v="conf" onclick="go('conf')"><span id="ic-conf"></span>Settings</button>
  </nav>
+ <div class="avs" id="avs"></div>
  <main class="main" id="main"></main>
 </div>
 <div class="pdock" id="dock"></div>
@@ -902,6 +912,51 @@ fieldset.pepk,.pefs{margin:0;min-width:0}
 <div class="toast" id="toast"></div>
 
 <script>
+// ---------- cópia dos dados da janela ----------
+// Posts, modelos e ajustes de tela ficam no localStorage. No app, uma cópia vai para dados/tela.json (rota /api/tela).
+// Se a janela perder os dados dela (queda de luz, perfil refeito), eles voltam da cópia antes de o resto da página abrir.
+(()=>{
+ if(!window.__TAURI__)return;
+ const N='studio-copia-n',LS=localStorage,poe=Storage.prototype.setItem,tira=Storage.prototype.removeItem;
+ const onda=k=>k.startsWith('studio-onda-'),vale=k=>k.startsWith('studio-')&&!onda(k)&&k!==N; // as ondas são só cache
+ const chaves=()=>Array.from({length:LS.length},(_,i)=>LS.key(i));
+ const pede=(m,u)=>{const x=new XMLHttpRequest();x.open(m,u,false);x.setRequestHeader('Content-Type','application/json');x.send(m==='POST'?'{}':null);return x};
+ let n=0,ult='',espera=0;
+ try{
+  const x=pede('GET','/api/tela');
+  if(x.status!==200)return; // sem saber o que há na cópia, não grava por cima dela
+  const c=JSON.parse(x.responseText);
+  n=Number(LS.getItem(N))||0;
+  // sem posts, ou com um número menor que o da cópia: esta janela perdeu gravações
+  if(Object.keys(c.itens).length&&(LS.getItem('studio-v5')===null||c.n>n)){
+   Object.entries(c.itens).forEach(([k,v])=>LS.setItem(k,v));
+   LS.setItem(N,c.n);pede('POST','/api/tela/voltou');
+  }
+  n=Math.max(n,c.n);
+ }catch(e){return}
+ const manda=async()=>{
+  clearTimeout(espera);espera=0;
+  const itens={};chaves().filter(vale).sort().forEach(k=>itens[k]=LS.getItem(k));
+  const s=JSON.stringify(itens);if(s===ult)return;
+  try{
+   LS.setItem(N,++n);
+   const r=await fetch('/api/tela',{method:'POST',headers:{'Content-Type':'application/json'},body:`{"n":${n},"itens":${s}}`});
+   if(!r.ok)throw new Error(r.status);
+   ult=s;
+  }catch(e){marca(30000)}
+ };
+ const marca=(ms=3000)=>{if(!espera)espera=setTimeout(manda,ms)};
+ Storage.prototype.setItem=function(k,v){
+  k=String(k);
+  try{poe.call(this,k,v)}
+  catch(e){if(this!==LS||!vale(k))throw e;chaves().filter(onda).forEach(o=>tira.call(LS,o));poe.call(LS,k,v)} // sem espaço: o cache das ondas sai, o dado fica
+  if(this===LS&&vale(k))marca();
+ };
+ Storage.prototype.removeItem=function(k){tira.call(this,k);if(this===LS&&vale(String(k)))marca()};
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&espera)manda()});
+ marca();
+})();
+
 // ---------- utilidades ----------
 const I={
  cal:'<rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/>',
@@ -2808,7 +2863,7 @@ async function exEntrega(id){const b=exPor(id);if(!b||exOcup()||exPausa())return
  try{const plan=v.prev||await exInv('prepare_delivery',{request:{attempt:j.output,title:exManual(b)||b.namePreview||b.folderName,template:EX.tpl,key:{root:v.root,mode:v.mode,confirmed:true}}});
   v.prev=plan;v.ini=true;exPinta();
   const rc=await exInv('execute_delivery',{id:plan.id});
-  EX.ent[k]=rc;delete EX.dlv[k];EX.fech.delete(k);EX.msg=`${rc.finalName} entregue e conferido.`;exSalva();exBeatsRe()}
+  EX.ent[k]=rc;delete EX.dlv[k];EX.fech.delete(k);EX.msg=`${rc.finalName} delivered and verified.`;exSalva();exBeatsRe()}
  catch(e){v.err=exErr(e)}finally{v.work=false;EX.ocupado=false;exPinta();exPollE()}}
 // o status do export chega a cada segundo; recibos de entrega ficam salvos na fila
 async function exPollE(){if(!TAURI||EX.pE||EX.iniE)return;EX.pE=true;const ep=EX.epE;
@@ -3020,7 +3075,7 @@ function ajDeskHTML(){const c=EX.cfg,o=exOcup()||EX.ajOcup,t=EX.timer,rc=EX.recu
   ${rc&&rc.rc?`<div class="exdl" role="status"><b>Delivery verified: ${esc(rc.rc.finalName||'')}</b>${ls(rc.rc.destinations)}</div>`:''}
   <div class="acts" style="margin-top:8px"><button class="btn s" id="ajrec" onclick="ajRecupera()" ${o?'disabled':''}>${rc&&rc.work?'Processing…':'Resume interrupted delivery'}</button>${rc&&rc.work?`<button class="btn s gh" onclick="exCancela('export')">Cancel</button>`:''}</div>
   ${rc&&rc.err?`<p class="hint bad" role="alert">${esc(rc.err)}</p>`:''}
-  <div class="acts" style="margin-top:16px;align-items:center"><span class="mu2 sm">${EX.st&&EX.st.version?'Version '+esc(EX.st.version)+' · ':''}Alpha</span></div></div>`;
+  ${upAjHTML()}</div>`;
  return c1+c2}
 // redesenha só o bloco do Desktop em Ajustes, sem roubar clique nem o cursor do campo
 function rAjDesk(){if(view!=='conf'||!TAURI)return;const e=$('#ajdesk');if(!e)return;
@@ -3075,6 +3130,47 @@ async function exCarrega(){if(!TAURI)return;
  if(t.status==='fulfilled')EX.timer=t.value;
  await exAgenteSync();if(!EX.agente)await exAgenteLe();
  await exConta();exPinta();rAjDesk()}
+// --- avisos do app: versão nova e dados recuperados ---
+// s: última resposta do motor; v: a versão nova à vista (fica enquanto ele procura de novo); ok: versão já baixada; n: avisos de dados; vis: já dispensados
+const AV={s:null,v:null,proc:false,baixa:false,ok:null,err:null,n:[],vis:new Set(),t:0};
+const UP_OK='The installer is downloading in your browser. Open it when it finishes. Your sign-in, folders and settings stay.';
+function upPoe(s){if(!s||typeof s!=='object')return;AV.s=s;
+ if(s.state!=='checking'){const v=s.state==='available'&&s.latest?s:null;if(!v||!AV.v||v.latest!==AV.v.latest)AV.err=null;AV.v=v}
+ avRe();rAjDesk()}
+const upBaixou=()=>!!AV.v&&AV.ok===AV.v.latest;
+const upBtn=id=>`<button class="btn pri s" id="${id}" onclick="upBaixa()" aria-disabled="${AV.baixa}">${AV.baixa?'Opening…':'Download'}</button>`;
+function upAvisoHTML(){const v=AV.v;if(!v||lsG('studio-upd-later')===v.latest)return '';
+ const m=(Array.isArray(v.changes)?v.changes:[]).slice(0,6);
+ return `<div class="avn" role="status">${ic('exp',18)}<div class="avt"><b>1CE Desktop ${esc(v.latest)} is available</b>${upBaixou()?`<div class="mu">${UP_OK}</div>`:m.length?`<ul>${m.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}${AV.err?`<p class="hint bad" role="alert">${esc(AV.err)}</p>`:''}</div><div class="acts">${upBaixou()?'<button class="btn s" id="avok" onclick="upDepois()">Got it</button>':upBtn('avdl')+'<button class="btn s gh" id="avla" onclick="upDepois()">Later</button>'}</div></div>`}
+function avDadosHTML(a){const p=a.state==='lost',id=esc(a.id);
+ return `<div class="avn ${p?'warn':''}" role="${p?'alert':'status'}">${ic(p?'alert':'check',18)}<div class="avt">${esc(a.message)}</div><div class="acts">${p&&(a.what==='signin'||a.what==='folders')?`<button class="btn s" id="avc-${id}" onclick="avConf('${a.what}')">Open Settings</button>`:''}<button class="btn s ${p?'gh':''}" id="avg-${id}" data-id="${id}" onclick="avVisto(this.dataset.id)">Got it</button></div></div>`}
+// o que se perdeu vem primeiro; a faixa não muda de tamanho no meio de um clique
+function avRe(){const e=$('#avs');if(!e)return;clearTimeout(AV.t);
+ if(EX.ptr&&Date.now()-EX.ptr<4000){AV.t=setTimeout(avRe,300);return}
+ const n=AV.n.filter(a=>!AV.vis.has(a.id)),h=[...n.filter(a=>a.state==='lost'),...n.filter(a=>a.state!=='lost')].map(avDadosHTML).join('')+upAvisoHTML();if(e._h===h)return;
+ const ae=document.activeElement,fid=ae&&e.contains(ae)?ae.id:null;
+ e.innerHTML=h;e._h=h;
+ if(fid){const b=document.getElementById(fid)||e.querySelector('button');if(b)b.focus({preventScroll:true})}}
+function upDepois(){if(AV.v)lsS('studio-upd-later',AV.v.latest);avRe()}
+async function upBaixa(){if(AV.baixa||!AV.v)return;const v=AV.v.latest;AV.baixa=true;AV.err=null;avRe();rAjDesk();
+ try{await exInv('update_download');AV.ok=v}catch(e){AV.err=exErr(e)}finally{AV.baixa=false;avRe();rAjDesk()}}
+async function upProcura(){if(AV.proc)return;AV.proc=true;rAjDesk();let s=null;
+ try{s=await exInv('update_check')}catch(e){}
+ AV.proc=false;upPoe(s||{...AV.s,state:'unavailable'})}
+// a linha da versão em Ajustes
+function upAjHTML(){const s=AV.s,v=AV.v,proc=AV.proc||!!s&&s.state==='checking',at=s&&s.current||EX.st&&EX.st.version;
+ const t=proc?'Checking…':v?v.latest+' is available':!s||s.state==='current'&&s.checkedAt==null?'Not checked yet':s.state==='current'?'You have the latest version':'Could not check right now';
+ return `<div class="prow arm" style="margin-top:16px"><i class="sd ${proc||!s?'off':v?'':s.state==='current'&&s.checkedAt!=null?'pub':'off'}"></i><span class="ptx" style="white-space:normal" role="status"><b>${at?'Version '+esc(at):'1CE Desktop'}</b><span class="mu"> · ${esc(t)}</span></span>${v?upBtn('ajupd'):''}<button class="btn s gh" id="ajupc" onclick="upProcura()" ${proc?'disabled':''}>Check now</button></div>
+   ${upBaixou()?`<p class="hint" role="status">${UP_OK}</p>`:AV.err?`<p class="hint bad" role="alert">${esc(AV.err)}</p>`:''}`}
+async function avLe(){try{const l=await exInv('data_notices');if(Array.isArray(l)){AV.n=l.filter(a=>a&&a.id&&a.message);avRe()}}catch(e){}}
+async function avVisto(id){AV.vis.add(id);avRe();
+ try{await exInv('data_notices_seen',{ids:[id]})}catch(e){AV.vis.delete(id);avRe();toast('Could not dismiss it. Try again')}}
+function avConf(w){go('conf');const e=w==='folders'&&$('#ajcfg');if(e)e.scrollIntoView({block:'start'})}
+function avInicia(){if(!TAURI)return;
+ exOuve('update-status',e=>upPoe(e&&e.payload));
+ exInv('update_status').then(s=>{if(!AV.s)upPoe(s)}).catch(()=>{});
+ // o Studio pode avisar depois de a página abrir, e a janela pode nunca perder o foco
+ avLe();addEventListener('focus',avLe);setInterval(avLe,5000)}
 // --- fila compacta, Explorer e arrastar ---
 // a fila compacta só pede; as regras são as mesmas do app clássico (canRunQueueAction)
 function exPodeAcao(a,s,q){if(a==='cancel')return s.exporting||s.analyzing||s.uploading;
@@ -4479,7 +4575,7 @@ addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#exmodal').classList.cont
 addEventListener('keydown',e=>{if(e.key==='Escape'){if(PL.pop){PL.pop=null;dock()}else if($('#modal').classList.contains('on'))$('#modal').classList.remove('on');else fechar()}});
 if(TAURI&&location.hash==='#timer'){view='tim';try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
 addEventListener('hashchange',()=>{if(TAURI&&location.hash==='#timer'){try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}TM.sem=0;go('tim')}});
-render(true);dock();exInicia();
+render(true);dock();exInicia();avInicia();
 api('/api/config').then(c=>{if(!AJ.cfg)AJ.cfg=c}).catch(()=>{});
 // as capas dos posts vêm do beat ligado a eles, então redesenha quando os beats chegam
 fetch('/api/beats').then(r=>r.json()).then(j=>{poeBeats(j);if(view==='rev'&&!MU.d)rRev();else if(view==='beats'||view==='cal'||view==='stats')render();else if(view==='editor'&&C&&C.tool==='beat')rBList();else if(view==='conf')ajCfgRe()}).catch(()=>toast('Could not read the PC beats'));

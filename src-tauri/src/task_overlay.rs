@@ -1,3 +1,4 @@
+use crate::safe_file;
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf, sync::Mutex};
 use tauri::{
@@ -40,8 +41,9 @@ pub fn setup(app: &AppHandle) -> Result<(), String> {
     let directory = app.path().app_config_dir().map_err(|error| error.to_string())?;
     fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     let path = directory.join("task-overlay.json");
-    let anchor = fs::read(&path).ok().and_then(|bytes| serde_json::from_slice::<Anchor>(&bytes).ok())
+    let valid = |bytes: &[u8]| safe_file::json::<Anchor>(bytes)
         .filter(|anchor| anchor.fraction.is_finite() && (0.0..=1.0).contains(&anchor.fraction));
+    let anchor = safe_file::load_with(&path, "tasks", valid).unwrap_or_default();
     app.manage(TaskOverlayState {
         placement: Mutex::new(Placement { anchor, drag_origin: None, expanded: false, preview: false, suppress_preview: false, height: 330.0 }),
         path,
@@ -206,10 +208,7 @@ pub fn task_overlay_drag(app: AppHandle, phase: String, delta_x: f64) -> Result<
     if phase == "end" {
         let placement = state.placement.lock().map_err(|error| error.to_string())?;
         if let Some(anchor) = &placement.anchor {
-            let bytes = serde_json::to_vec(anchor).map_err(|error| error.to_string())?;
-            let temporary = state.path.with_extension("json.tmp");
-            fs::write(&temporary, bytes).map_err(|error| error.to_string())?;
-            fs::rename(&temporary, &state.path).map_err(|error| error.to_string())?;
+            safe_file::save(&state.path, anchor).map_err(|error| error.to_string())?;
         }
     }
     Ok(())

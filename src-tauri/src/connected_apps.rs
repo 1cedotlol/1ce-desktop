@@ -11,6 +11,7 @@ use crate::{
     desktop_upload::StudioAccess,
     fl_send::cloud::SignIn,
     render::{finalize::Receipt, jobs, ExportState},
+    safe_file,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use reqwest::{Client, Method, StatusCode};
@@ -114,36 +115,24 @@ fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|_| "The app data folder is unavailable.".to_string())
 }
 
-fn load_settings(app: &AppHandle) -> Settings {
-    data_dir(app)
-        .ok()
-        .and_then(|dir| std::fs::read(dir.join(SETTINGS_FILE)).ok())
-        .and_then(|bytes| serde_json::from_slice::<Settings>(&bytes).ok())
-        .unwrap_or_default()
-        .normalized()
+fn load_settings(app: &AppHandle) -> Result<Settings, String> {
+    let saved = safe_file::load::<Settings>(&data_dir(app)?.join(SETTINGS_FILE), "apps")?;
+    Ok(saved.unwrap_or_default().normalized())
 }
 
 fn write_settings(app: &AppHandle, settings: &Settings) -> Result<(), String> {
-    let dir = data_dir(app)?;
-    let fail = |_| "Could not save this setting.".to_string();
-    std::fs::create_dir_all(&dir).map_err(fail)?;
-    let mut temp = tempfile::NamedTempFile::new_in(&dir).map_err(fail)?;
-    serde_json::to_writer_pretty(temp.as_file_mut(), settings)
-        .map_err(|_| "Could not save this setting.".to_string())?;
-    temp.persist(dir.join(SETTINGS_FILE))
-        .map_err(|_| "Could not save this setting.".to_string())?;
-    Ok(())
+    safe_file::save(&data_dir(app)?.join(SETTINGS_FILE), settings)
+        .map_err(|_| "Could not save this setting.".into())
 }
 
 impl ConnectedApps {
-    fn settings(&self, app: &AppHandle) -> Settings {
-        match self.shared.lock() {
-            Ok(mut shared) => shared
-                .settings
-                .get_or_insert_with(|| load_settings(app))
-                .clone(),
-            Err(_) => Settings::default(),
+    /// An error means that the saved choices could not be read now, so nobody may assume them.
+    fn settings(&self, app: &AppHandle) -> Result<Settings, String> {
+        let mut shared = self.shared.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(settings) = &shared.settings {
+            return Ok(settings.clone());
         }
+        Ok(shared.settings.insert(load_settings(app)?).clone())
     }
 
     fn set_status(&self, state: &'static str, message: impl Into<String>) {
@@ -207,9 +196,8 @@ pub(crate) struct View {
 pub(crate) fn connected_apps_settings(
     app: AppHandle,
     state: tauri::State<ConnectedApps>,
-) -> View {
-    let settings = state.settings(&app);
-    state.view(&settings)
+) -> Result<View, String> {
+    Ok(state.view(&state.settings(&app)?))
 }
 
 /// Saves the switch and the Export tab choices that exports for connected apps use.
@@ -222,7 +210,7 @@ pub(crate) fn save_connected_apps_settings(
     stems: Option<bool>,
     template: Option<String>,
 ) -> Result<View, String> {
-    let old = state.settings(&app);
+    let old = state.settings(&app)?;
     let mut settings = old.clone();
     if let Some(value) = accepts_exports {
         settings.accepts_exports = value;
@@ -774,7 +762,8 @@ impl KeepAlive {
                     }
                     drop(guard);
                     // Turned off: the worker reports that itself; never say "on" over it.
-                    if !app.state::<ConnectedApps>().settings(&app).accepts_exports {
+                    let settings = app.state::<ConnectedApps>().settings(&app);
+                    if !settings.is_ok_and(|settings| settings.accepts_exports) {
                         continue;
                     }
                     let token = token.lock().map(|t| t.clone()).unwrap_or_default();
@@ -847,40 +836,23 @@ fn due(last: Option<Instant>, every: Duration) -> bool {
 
 fn salt(app: &AppHandle) -> Result<Vec<u8>, String> {
     let path = data_dir(app)?.join(SALT_FILE);
-    let parse = |text: &str| -> Option<Vec<u8>> {
-        let text = text.trim();
+    let parse = |text: &[u8]| -> Option<Vec<u8>> {
+        let text = std::str::from_utf8(text).ok()?.trim();
         (text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit())).then(|| {
             (0..32)
                 .map(|i| u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).unwrap_or(0))
                 .collect()
         })
     };
-    if let Some(salt) = std::fs::read_to_string(&path).ok().as_deref().and_then(parse) {
+    if let Some(salt) = safe_file::load_with(&path, "apps", parse)? {
         return Ok(salt);
     }
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|_| "Could not create the project keys.".to_string())?;
     let text: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    std::fs::create_dir_all(path.parent().ok_or("Invalid app data folder.")?)
+    safe_file::save_bytes(&path, text.as_bytes(), safe_file::WAIT)
         .map_err(|_| "Could not save the project keys.".to_string())?;
-    use std::io::Write;
-    match std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)
-    {
-        Ok(mut file) => {
-            file.write_all(text.as_bytes())
-                .map_err(|_| "Could not save the project keys.".to_string())?;
-            Ok(bytes.to_vec())
-        }
-        // Another start wrote it first, or an unreadable file sits there.
-        Err(_) => std::fs::read_to_string(&path)
-            .ok()
-            .as_deref()
-            .and_then(parse)
-            .ok_or_else(|| "Could not read the project keys.".to_string()),
-    }
+    Ok(bytes.to_vec())
 }
 
 /// Starts the worker that keeps this PC visible to connected apps and runs their exports.
@@ -943,7 +915,8 @@ impl Agent {
     }
 
     fn accepts(&self) -> bool {
-        self.state().settings(&self.app).accepts_exports
+        let settings = self.state().settings(&self.app);
+        settings.is_ok_and(|settings| settings.accepts_exports)
     }
 
     fn studio(&self, route: &str, old: Option<&str>, timeout: Duration) -> Result<Value, Fail> {
@@ -1146,7 +1119,10 @@ impl Agent {
 
     /// One round: report this PC to 1CE and take the next export. Returns how long to wait.
     fn tick(&mut self) -> Duration {
-        let settings = self.state().settings(&self.app);
+        let settings = match self.state().settings(&self.app) {
+            Ok(settings) => settings,
+            Err(error) => return self.fail(Fail::Studio(error)),
+        };
         if crate::studio::local_token(&self.app).is_none() {
             return self.fail(Fail::Starting);
         }

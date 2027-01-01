@@ -23,6 +23,8 @@ CODIGO = re.compile(r"^[A-Za-z0-9_-]{20,200}$")
 _pend = {}  # state -> (verifier, expira)
 _pend_lock = threading.Lock()
 _lock = threading.Lock()  # uma renovação por vez: o token de renovação só vale uma vez
+# só estas respostas dizem que a sessão acabou; um 403 de proxy, antivírus ou rede de hotel não encerra o login
+FIM = {"desktop_session_expired", "desktop_session_revoked", "invalid_desktop_exchange"}
 ULTIMO = {"st": None, "msg": None, "quando": 0}  # o último login, para a tela acompanhar
 CANCELADO = "Sign-in was cancelled."
 
@@ -184,7 +186,7 @@ def token(antigo=None):
                 contas.trocar("onece", json.dumps(par))  # grava o par novo antes de seguir
                 return par["a"]
             raise sv.ErroServico("1CE answered in an unexpected format while renewing your sign-in.", 502)
-        if st in (400, 401, 403):
+        if j.get("code") in FIM:
             _derrubar(d)
             raise sv.ErroServico(sv.EXPIROU, 401, j.get("code"))
         if st == 0:
@@ -209,7 +211,7 @@ def sair():
         d = _ler()
         if d:
             _post("/auth/desktop/revoke", bearer=d["r"], timeout=10)  # melhor esforço; sai mesmo sem internet
-        contas.remover("onece")
+        contas.esquecer("onece")
     sv.onece_esquecer()
     ULTIMO.update(st=None, msg=None, quando=0)
 

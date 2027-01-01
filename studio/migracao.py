@@ -5,6 +5,7 @@ import os, threading, time
 from urllib.parse import unquote, urlsplit
 
 import biblioteca as bib
+import guarda
 import servicos as sv
 
 FEITOS = os.path.join(bib.DADOS, "migracao.json")
@@ -17,7 +18,7 @@ JOB = {"ativo": False, "parar": False, "total": 0, "feitos": 0, "falhas": 0, "at
 
 
 def feitos():
-    return bib.ler_json(FEITOS, {})
+    return guarda.ler(FEITOS, {})
 
 
 def _chave_feito(fonte, fid):
@@ -286,7 +287,7 @@ def _rodar(fila):
                 with _lock:
                     d = feitos()
                     d[_chave_feito(i["fonte"], i["fid"])] = reg
-                    bib.gravar_json(FEITOS, d)
+                    guarda.gravar(FEITOS, d)
                 it(st="ok", beat=beat["id"], ja_existia=reg["ja_existia"], musica=reg.get("musica"), aviso=reg.get("aviso"))
                 JOB["feitos"] += 1
             except sv.ErroServico as e:
