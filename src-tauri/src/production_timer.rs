@@ -846,8 +846,7 @@ pub fn production_timer_open_history(app: AppHandle) -> Result<(), String> {
         // The Studio is still starting (or failed): it opens on the Timer tab once ready.
         return crate::studio::open_view(&app, "timer");
     }
-    main.show().map_err(|e| e.to_string())?;
-    main.set_focus().map_err(|e| e.to_string())?;
+    crate::show_main_window(&app);
     main.emit("open-production-history", ())
         .map_err(|e| e.to_string())
 }

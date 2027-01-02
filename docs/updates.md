@@ -6,6 +6,8 @@ The app tells the user about a newer version. **Update** downloads it, verifies 
 
 `src-tauri/src/update/mod.rs` reads the public list of releases 10 seconds after opening, every 6 hours, and 30 minutes after a failure. Opening the app never waits for it. Without internet, nothing is shown outside Settings.
 
+Closing the main window leaves the app running, so opening it again also checks, if the last check was 15 minutes ago or more and no update is going on. That time follows the clock of the PC, so it also counts the hours in which the PC slept. Going from one window to another, or back from the taskbar, does not check; **Check now** always does. Everything that shows the main window has to call `show_main_window` (`lib.rs`), which notices that it was closed.
+
 - The address is in one place: the `SOURCE` constant. The release script reads it from there too.
 - The list includes pre-releases, which `releases/latest` of GitHub leaves out.
 - The requests have no account, e-mail, installed version or identifier.

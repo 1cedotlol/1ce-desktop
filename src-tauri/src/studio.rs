@@ -342,8 +342,7 @@ pub fn open_view(app: &AppHandle, view: &str) -> Result<(), String> {
     let main = app
         .get_webview_window("main")
         .ok_or("Main window unavailable")?;
-    let _ = main.show();
-    let _ = main.set_focus();
+    crate::show_main_window(app);
     if let Ok(mut inner) = app.state::<StudioState>().0.lock() {
         inner.pending = Some(view.to_string());
     }
