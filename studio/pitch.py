@@ -20,6 +20,7 @@ ETAPAS = ("new", "sent", "replied", "interested", "placed", "passed")
 TIPOS = ("artist", "producer")
 KINDS = ("beat", "pack")
 ACOES = ("enviado", "desfazer", "descartar")
+ACOES_LOOP = ("mandado", "desfazer")
 IG_RE = re.compile(r"^[a-z0-9._]{1,30}$")
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
@@ -40,6 +41,8 @@ ROTA_LINK = "/api/public/share/{kind}/{item}"
 # aberturas, plays e downloads por link (até 100 tokens por pedido, 120 pedidos por minuto)
 ROTA_ABERTURAS = "/api/sharing/links/opens"
 LOTE_ABERTURAS, MAX_ABERTURAS = 100, 300  # só os links mais recentes: no máximo 3 pedidos por leitura
+# os beats de um pack, para saber se um loop já foi mandado dentro dele
+ROTA_PACK = "/api/library/files/pack-tracks/"
 TOKEN_URL_RE = re.compile(r"/shared/([A-Za-z0-9_-]{43})$")
 # as conversas do Instagram passam pela 1CE (contrato T191) e nunca são guardadas aqui
 ROTA_IG = "/api/instagram/inbox/"
@@ -72,13 +75,156 @@ def _gravar(d):
 def publico(d=None):
     d = d or _ler()
     envios = sorted((e for e in d["envios"] if e.get("status") != "discarded"), key=lambda e: e.get("criado") or 0, reverse=True)
-    return {"contatos": d["contatos"], "envios": envios, "modelos": d["modelos"], "meta": d["meta"],
+    return {"contatos": _com_mandado(d), "envios": envios, "modelos": d["modelos"], "meta": d["meta"],
             "etapas": list(ETAPAS), "tipos": list(TIPOS)}
 
 
 def estado():
     with _lock:
+        d = _ler()
+        r = publico(d)
+    _ver_packs(d)  # em segundo plano: a lista abre com o que já se sabe dos packs
+    return r
+
+
+# ---------- o que já foi mandado para o dono do loop (T246) ----------
+# Um loop conta como mandado quando o beat foi mandado sozinho, dentro de um pack ou quando a pessoa marcou à mão.
+# O conteúdo de cada pack vem da 1CE e fica neste PC: sem internet ou sem resposta, vale o último que se leu.
+ARQ_PACKS = os.path.join(bib.DADOS, "pitch-packs.json")
+VALE_PACK = 300  # antes disto não lê o mesmo pack de novo
+PAUSA_PACKS = 60  # depois de um erro da 1CE
+ESPERA_PACKS = 2  # o máximo que uma mudança feita na tela espera por um pack que ainda não foi lido
+_packs_lock = threading.Lock()  # quem tem este nunca pega o _lock
+_packs = {"v": None, "t": {}, "fila": [], "th": None, "depois": 0}
+
+
+def _conteudo_packs():
+    """{pack: [beats]}: o último conteúdo conhecido. Chamar com _packs_lock."""
+    if _packs["v"] is None:
+        d = bib.ler_json(ARQ_PACKS, None)
+        d = d.get("packs") if isinstance(d, dict) else None
+        _packs["v"] = {k: [str(b) for b in v] for k, v in d.items() if UUID_RE.match(k) and isinstance(v, list)} \
+            if isinstance(d, dict) else {}
+    return _packs["v"]
+
+
+def _mandados(d):
+    """(contato, beat) já mandados sozinhos e os packs já mandados a cada contato."""
+    beats, packs = set(), {}
+    for e in d["envios"]:
+        if e.get("status") == "sent" and e.get("item"):
+            cid, item = e.get("contato"), str(e["item"]).lower()
+            if e.get("kind") == "pack":
+                packs.setdefault(cid, set()).add(item)
+            else:
+                beats.add((cid, item))
+    return beats, packs
+
+
+def _com_mandado(d):
+    """Os contatos como a tela vê, com "mandado" e "mandado_por" em cada loop. São cópias: nada disto é gravado."""
+    beats, packs = _mandados(d)
+    with _packs_lock:
+        dentro = {cid: {b for p in ps for b in _conteudo_packs().get(p, ())} for cid, ps in packs.items()}
+    out = []
+    for c in d["contatos"]:
+        loops = []
+        for x in c.get("loops") or []:
+            item = str(x.get("item") or "").lower()
+            por = "beat" if (c["id"], item) in beats else "pack" if item in dentro.get(c["id"], ()) \
+                else "marcado" if x.get("marcado") else None
+            loops.append({**{k: v for k, v in x.items() if k != "marcado"}, "mandado": por is not None, "mandado_por": por})
+        out.append({**c, "loops": loops})
+    return out
+
+
+def _ver_packs(d):
+    """Lê na 1CE, em segundo plano, os packs já mandados a quem ainda tem loop pendente.
+    Devolve a leitura em andamento, ou None quando não há nada para ler agora."""
+    packs, agora = _mandados(d)[1], time.time()
+    pendentes = {p for c in _com_mandado(d) if c["id"] in packs and not c.get("arquivado")
+                 and any(not x["mandado"] for x in c["loops"]) for p in packs[c["id"]] if UUID_RE.match(p)}
+    with _packs_lock:
+        if agora < _packs["depois"]:
+            return None
+        faltam = [p for p in pendentes if agora - _packs["t"].get(p, 0) > VALE_PACK]
+        _packs["fila"] += [p for p in faltam if p not in _packs["fila"]]
+        if not faltam:
+            return None
+        if _packs["th"] is None:
+            _packs["th"] = threading.Thread(target=_ler_packs, daemon=True)
+            _packs["th"].start()
+        return _packs["th"]
+
+
+def _ler_packs():
+    while True:
+        with _packs_lock:
+            if not _packs["fila"]:
+                _packs["th"] = None
+                return
+            p = _packs["fila"][0]
+        beats, parar = None, False
+        try:
+            r = sv.onece(ROTA_PACK + p, timeout=15)
+            if isinstance(r, dict) and isinstance(r.get("beats"), list):
+                beats = [i for i in (str(b.get("id") or "").lower() for b in r["beats"] if isinstance(b, dict)) if UUID_RE.match(i)]
+        except sv.ErroServico as e:
+            parar = e.code != 404  # um pack apagado ou de outra conta não impede os outros
+        except Exception:
+            parar = True
+        with _packs_lock:
+            v = _conteudo_packs()
+            _packs["t"][p] = time.time()
+            if beats is not None and v.get(p) != beats:
+                v[p] = beats
+                try:
+                    bib.gravar_json(ARQ_PACKS, {"v": 1, "packs": v})
+                except OSError:
+                    pass  # vale na memória; grava na próxima mudança
+            _packs["fila"] = [] if parar else [x for x in _packs["fila"] if x != p]
+            if parar:
+                _packs["t"].pop(p, None)
+                _packs["depois"] = time.time() + PAUSA_PACKS
+
+
+def _com_packs(d):
+    """A resposta a uma mudança feita na tela: espera um pouco por um pack que ainda não foi lido. Chamar sem o _lock."""
+    th = _ver_packs(d)
+    if th:
+        th.join(ESPERA_PACKS)
+    with _lock:
         return publico()
+
+
+def aquecer():
+    """Ao ligar o Studio: lê os packs antes de a pessoa abrir o Pitch."""
+    try:
+        with _lock:
+            d = _ler()
+        _ver_packs(d)
+    except Exception:
+        pass  # o Pitch tenta de novo (e mostra o erro, se for o caso) quando abrir
+
+
+def marcar_loop(body):
+    """mandado: a pessoa diz que o dono do loop já recebeu este beat por outro caminho. desfazer: tira essa marca.
+    Só a marca muda: não cria link, não abre o Instagram e não muda a etapa nem o histórico de envios."""
+    acao, item = body.get("acao"), str(body.get("item") or "").lower()
+    if acao not in ACOES_LOOP:
+        raise ValueError("Invalid request.")
+    with _lock:
+        d = _ler()
+        c = _contato(d, body.get("contato"), ativo=True)
+        x = next((x for x in c.get("loops") or [] if str(x.get("item") or "").lower() == item), None)
+        if not x:
+            raise sv.ErroServico(f"This beat is not in the list of @{c['ig']} anymore.", 404)
+        if acao == "mandado":
+            x["marcado"] = int(time.time())
+        else:
+            x.pop("marcado", None)
+        _gravar(d)
+        return publico(d)
 
 
 # ---------- validação ----------
@@ -132,9 +278,11 @@ def _envio(d, eid):
     return e
 
 
-def _loops(v):
+def _loops(v, antes=()):
+    """A lista nova de loops. A marca "já mandei" vem só do que estava salvo (antes), nunca do pedido."""
     if not isinstance(v, list):
         raise ValueError("Invalid request.")
+    marcas = {str(x.get("item") or "").lower(): x["marcado"] for x in antes if x.get("marcado")}
     out, vistos = [], set()
     for x in v:
         if not isinstance(x, dict):
@@ -144,7 +292,8 @@ def _loops(v):
             raise ValueError("Choose the beats from your 1CE library.")
         if item not in vistos:
             vistos.add(item)
-            out.append({"item": item, "titulo": _linha(x.get("titulo"), 200, "Title") or "Untitled"})
+            out.append({"item": item, "titulo": _linha(x.get("titulo"), 200, "Title") or "Untitled",
+                        **({"marcado": marcas[item]} if item in marcas else {})})
     if len(out) > MAX_LOOPS:
         raise ValueError(f"Up to {MAX_LOOPS} beats per producer.")
     return out
@@ -187,10 +336,11 @@ def salvar_contato(body):
         if "nota" in body:
             c["nota"] = _bloco(body.get("nota"), 1000, "Note")
         if "loops" in body:
-            c["loops"] = _loops(body["loops"])
+            c["loops"] = _loops(body["loops"], c.get("loops") or ())
         c["atualizado"] = agora
         _gravar(d)
-        return {"contato": c, **publico(d)}
+    r = _com_packs(d) if "loops" in body else publico(d)
+    return {"contato": next((x for x in r["contatos"] if x["id"] == c["id"]), None), **r}
 
 
 def arquivar(body):
@@ -363,7 +513,7 @@ def marcar(body):
                 raise ValueError("Only a link you have not sent can be discarded.")
             e["status"] = "discarded"
         _gravar(d)
-        return publico(d)
+    return _com_packs(d) if acao == "enviado" and e.get("kind") == "pack" else publico(d)
 
 
 # ---------- biblioteca da 1CE ----------
@@ -699,6 +849,11 @@ def _varrer():
 def _importar():
     try:
         _varrer()
+        with _lock:
+            d = _ler()
+        th = _ver_packs(d)
+        if th:
+            th.join(30)  # a tela recarrega a lista quando esta leitura acaba: os packs já entram nela
         _imp.update(st="ok", erro=None, codigo=None)
     except sv.ErroServico as e:
         _imp.update(st="erro", erro=str(e), codigo=e.codigo)
@@ -839,3 +994,5 @@ def foto(p):
 def esquecer():
     _itens["v"] = None
     _abert["v"] = None
+    with _packs_lock:  # outra conta ou outra chave: tenta ler de novo; o que já se sabe dos packs continua
+        _packs.update(t={}, depois=0)
