@@ -641,6 +641,8 @@ def traktrain_beats(token=None):
 
 
 def traktrain_testar(token):
+    # o cartão oficial diz "prefix trk_live_": https://traktrain.com/.well-known/mcp/server-card.json
+    # assim uma chave colada de outro serviço não sai deste PC
     if not token.startswith("trk_"):
         raise ValueError("This is not a Traktrain API key (they start with trk_). Copy it from Studio Settings → API & MCP on Traktrain.")
     try:
