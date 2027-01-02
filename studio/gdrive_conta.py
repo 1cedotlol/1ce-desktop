@@ -20,7 +20,7 @@ MIME_EXT = {"audio/mpeg": ".mp3", "audio/mp3": ".mp3", "audio/wav": ".wav", "aud
             "audio/opus": ".opus"}
 SERVICO = "Google Drive"
 _lock = threading.Lock()
-_cache = {"st": None, "st_t": 0, "arq": None, "arq_t": 0}
+_cache = {"st": None, "st_t": 0, "arq": None, "arq_t": 0, "g": 0}
 FLUXO = {"id": None, "url": None, "ate": 0}  # janela do Google aberta agora (o id e o link não vão para a tela)
 
 # resultado de uma janela do Google que não deu certo (status "error" no polling)
@@ -37,8 +37,9 @@ MSG_FLUXO = {
 
 
 def esquecer_cache():
+    """Sem esperar uma leitura em andamento: o que ela trouxer depois disto não fica guardado."""
     with _lock:
-        _cache.update(st=None, st_t=0, arq=None, arq_t=0)
+        _cache.update(st=None, st_t=0, arq=None, arq_t=0, g=_cache["g"] + 1)
 
 
 def _api(path, body=None, method=None, timeout=60):
@@ -69,12 +70,14 @@ def status(fresco=False):
     with _lock:
         if not fresco and _cache["st"] and time.time() - _cache["st_t"] < 30:
             return _cache["st"]
+        g = _cache["g"]
     r = _api("/status", timeout=20)
     acc = r.get("account") if isinstance(r.get("account"), dict) else None
     st = {"conectado": bool(r.get("connected")), "conta": str(acc.get("email") or "")[:200] if acc else None,
           "arquivos": int(r.get("filesCount") or 0), "quando": r.get("updatedAt")}
     with _lock:
-        _cache.update(st=st, st_t=time.time())
+        if g == _cache["g"]:
+            _cache.update(st=st, st_t=time.time())
     return st
 
 
@@ -94,9 +97,11 @@ def arquivos(fresco=False):
     with _lock:
         if not fresco and _cache["arq"] is not None and time.time() - _cache["arq_t"] < 60:
             return _cache["arq"]
+        g = _cache["g"]
     lista = [a for a in (_arquivo(f) for f in _api("/files").get("files") or []) if a]
     with _lock:
-        _cache.update(arq=lista, arq_t=time.time())
+        if g == _cache["g"]:
+            _cache.update(arq=lista, arq_t=time.time())
     return lista
 
 

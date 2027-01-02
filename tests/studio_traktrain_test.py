@@ -343,8 +343,8 @@ class Comparacao(Base):
             open(os.path.join(PASTAS, n, "p.flp"), "wb").close()
         if samply:
             contas.salvar("samply", "falsa", {})
-            sv.samply_catalogo = lambda: [{"pid": "p", "fid": f"f{i}", "projeto": "P", "nome": n + ".wav", "titulo": n,
-                                           "caminho": "", "criado": 0} for i, n in enumerate(samply)]
+            sv.samply_catalogo = lambda **_: [{"pid": "p", "fid": f"f{i}", "projeto": "P", "nome": n + ".wav", "titulo": n,
+                                               "caminho": "", "criado": 0} for i, n in enumerate(samply)]
         F.faixas = [x if isinstance(x, dict) else faixa(i, x) for i, x in enumerate(tt)]
         sv.traktrain_esquecer()
         bib.beats(force=True)

@@ -204,15 +204,18 @@ def samply_faixas(pid, nome_projeto="", fresco=False):
     return out
 
 
-def samply_catalogo():
-    """Todas as faixas de todos os projetos (para achar a referência de um beat do PC)."""
+def samply_catalogo(fresco=False, antes=None, falhas=None):
+    """Todas as faixas de todos os projetos (para achar a referência de um beat do PC).
+    Um projeto que não abriu entra com as faixas que tinha em `antes` (pid -> faixas) e com o erro em `falhas`."""
     from concurrent.futures import ThreadPoolExecutor
 
     def um(p):
         try:
-            return samply_faixas(p["id"], p["nome"])
-        except ErroServico:
-            return []
+            return samply_faixas(p["id"], p["nome"], fresco)
+        except ErroServico as e:
+            if falhas is not None:
+                falhas[p["id"]] = e
+            return (antes or {}).get(p["id"], [])
     with ThreadPoolExecutor(4) as ex:
         return [f for lote in ex.map(um, samply_projetos()) for f in lote]
 
@@ -670,23 +673,26 @@ def onece_testar(token):
     return {"beats": len(it.get("beats") or [])}
 
 
-_itens = {"t": 0, "v": None}
+_itens = {"t": 0, "v": None, "g": 0}
 # A 1CE já sabe o que é "som com voz"? Só depois do deploy da fase 1. Antes disso, um trackType 'song'
 # seria ignorado e o arquivo viraria beat, então o app só envia músicas quando tem certeza.
 _suporte = {"v": None}
 
 
 def onece_beats(fresco=False):
-    if fresco or not _itens["v"] or time.time() - _itens["t"] > 60:
-        _itens["v"] = onece("/api/library/files/items").get("beats") or []
-        _itens["t"] = time.time()
-        if _itens["v"]:
-            _suporte["v"] = "track_type" in _itens["v"][0]
-    return _itens["v"]
+    v, g = _itens["v"], _itens["g"]
+    if fresco or not v or time.time() - _itens["t"] > 60:
+        v = onece("/api/library/files/items").get("beats") or []
+        if g == _itens["g"]:
+            _itens.update(v=v, t=time.time())
+        if v:
+            _suporte["v"] = "track_type" in v[0]
+    return v
 
 
 def onece_esquecer():
-    _itens["v"] = None
+    """Sem esperar uma leitura em andamento: o que ela trouxer depois disto não fica guardado."""
+    _itens.update(v=None, g=_itens["g"] + 1)
 
 
 def onece_suporta_musica(fresco=False):

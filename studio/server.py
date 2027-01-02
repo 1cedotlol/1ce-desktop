@@ -271,7 +271,8 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/musicas":
             return self.send(200, musica.fila())
         if path == "/api/acervo":
-            return self.send(200, acervo.lista())
+            # salvo=1: a última lista guardada no disco, na hora e sem rede; sem ele, lê tudo de novo
+            return self.send(200, acervo.salva() if q.get("salvo") == "1" else acervo.lista())
         if path == "/api/acervo/ouvir":
             rng = self.headers.get("Range")
             rng = rng if rng and re.fullmatch(r"bytes=\d*-\d*", rng) else None
@@ -429,6 +430,7 @@ class H(BaseHTTPRequestHandler):
                 if m.group(2):
                     gdrive_conta.desconectar()
                 gdrive.salvar([] if m.group(2) else body["pastas"])
+                acervo.esquecer("drive" if m.group(2) else None)
                 return self.send(200, _contas())
             if m.group(2):
                 if svc == "onece" and sessao.ativa():
@@ -457,9 +459,11 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, gdrive_conta.cancelar())
         if path == "/api/gdrive/esquecer":
             gdrive_conta.esquecer(body.get("id"))
+            acervo.esquecer("drive", str(body.get("id")))
             return self.send(200, {"ok": True})
         if path == "/api/gdrive/desconectar":
             gdrive_conta.desconectar()
+            acervo.esquecer("drive")
             return self.send(200, _contas())
         if path == "/api/drive/baixar":
             gdrive.abrir_download()

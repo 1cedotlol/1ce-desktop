@@ -11,6 +11,7 @@ ARQ = os.path.join(DADOS, "contas.json")
 SERVICOS = {"samply": "Samply", "onece": "1CE", "traktrain": "Traktrain"}
 _ENTROPIA = b"1ce-studio/contas/v1"
 _lock = threading.Lock()
+AO_MUDAR = []  # funções avisadas quando uma conta entra, sai ou troca (a lista salva da aba Beats, em acervo.py)
 
 
 class _Blob(ctypes.Structure):
@@ -71,6 +72,12 @@ def salvar(servico, chave, info):
         d = _tudo()
         d[servico] = {"blob": blob, "info": info, "quando": int(time.time())}
         guarda.gravar_numerado(ARQ, d)
+    _avisar(servico)
+
+
+def _avisar(servico):
+    for f in AO_MUDAR:
+        f(servico)
 
 
 def info(servico):
@@ -105,8 +112,10 @@ def atualizar_info(servico, info):
 def remover(servico):
     with _lock:
         d = _tudo()
-        if d.pop(servico, None) is not None:
-            guarda.gravar_numerado(ARQ, d)
+        if d.pop(servico, None) is None:
+            return
+        guarda.gravar_numerado(ARQ, d)
+    _avisar(servico)
 
 
 def esquecer(servico):

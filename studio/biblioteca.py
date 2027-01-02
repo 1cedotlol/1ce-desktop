@@ -529,15 +529,18 @@ def decisoes():
 
 CACHE = {"beats": {}, "cru": {}, "t": 0}
 LOCK = threading.Lock()
+VARRE = threading.Lock()  # uma leitura das pastas por vez; enquanto ela roda, quem só quer os beats usa a anterior
 
 
 def beats(force=False):
+    if force or not CACHE["cru"]:
+        with VARRE:
+            if force or not CACHE["cru"]:
+                cru = scan()
+                with LOCK:
+                    CACHE.update(cru=cru, t=time.time(), beats={})
+                    _TAGS["v"] = None
     with LOCK:
-        if force or not CACHE["cru"]:
-            CACHE["cru"] = scan()
-            CACHE["t"] = time.time()
-            _TAGS["v"] = None
-            CACHE["beats"] = {}
         if not CACHE["beats"] and CACHE["cru"]:
             dec = decisoes()
             CACHE["beats"] = {bid: _aplicar(c, dec) for bid, c in CACHE["cru"].items()}
