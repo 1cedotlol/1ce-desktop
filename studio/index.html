@@ -1751,17 +1751,19 @@ function ttNota(){const t=(ACV.fontes||{}).traktrain;if(!t)return '';
  return `<span class="hint ${t.erro?'bad':'warn'}">${t.erro?'Traktrain: '+esc(t.erro):'Traktrain: the list did not load completely.'} No beat is marked as missing until the full list loads. ${acvDnv()}</span>`}
 // Stems: o motor diz se o beat já tem, se consegue exportar ou o que falta. O voto 'no' da Review vale para os stems que já existem.
 const ST_F=[['any','Any stems'],['ok','Stems ready'],['falta','Missing sounds']];
-const ST_PQ={sem_projeto:'No FL Studio project found on this PC for this beat.',varios_flp:'This beat has more than one FL Studio project, so the app cannot tell which one to check.',ilegivel:'The app could not read the FL Studio project.',sem_lista_plugins:'The app has no list of the plugins installed on this PC, so it cannot check the project.',verificando:'Still checking the project.'};
+const ST_PQ={sem_projeto:'No FL Studio project found on this PC for this beat.',varios_flp:'This beat has more than one FL Studio project, so the app cannot tell which one to check.',ilegivel:'The app could not read the FL Studio project.',sem_lista_plugins:'The app has no list of the plugins installed on this PC, so it cannot check the project.',verificando:'Still checking the project.',duvida:'The app is not sure that FL Studio will find every sound.'};
 const stDe=it=>it.stems_st||{};
 const stRuim=x=>x.voto==='no'&&(!x.st||x.st==='tem');
 const stPassa=(it,k)=>{const x=stDe(it);return k==='any'||(k==='falta'?x.st==='falta':!it.musica&&!stRuim(x)&&['tem','confirmado','provavel'].includes(x.st))};
+// dúvida: o motor leu o projeto, mas não garante estes nomes. As listas podem vir vazias e, quando longas, só os 5 primeiros cabem no aviso
+const stDuv=x=>[['Plugins',x.plugins],['Samples',x.samples]].filter(([,l])=>l&&l.length).map(([t,l])=>` ${t} to check: ${l.slice(0,5).join(', ')}${l.length>5?` and ${l.length-5} more`:''}.`).join('');
 function stCel(it){const x=stDe(it),n=(x.plugins||[]).length+(x.samples||[]).length,t=(c,tx,d)=>`<span class="stc ${c}"${d?` title="${esc(d)}"`:''}>${tx}</span>`;
  if(stRuim(x))return t('bad','Stems marked wrong','You marked these stems as wrong in Review.');
  if(x.st==='tem')return t('ok','Has stems',(x.onde||[]).map(k=>k==='pc'?'On this PC':'In '+(LOCN[k]||k)).join(' · '));
  if(x.st==='confirmado')return t('pode','Can export');
  if(x.st==='provavel')return t('deve','Should export','Every sound was found. Only a real export proves it.');
  if(x.st==='falta')return n?`<button class="stc" aria-expanded="${BV.abre.has('st:'+it.id)}" title="Show what is missing" onclick="bvMus('st:'+this.closest('.trk').dataset.it)">Missing ${n} ${BV.abre.has('st:'+it.id)?'▴':'▾'}</button>`:t('','Missing sounds');
- const pq=ST_PQ[x.motivo]||'Not checked yet.';return `<span class="mu2" role="img" title="${pq}" aria-label="${pq}">—</span>`}
+ const pq=esc((ST_PQ[x.motivo]||'Not checked yet.')+(x.motivo==='duvida'?stDuv(x):''));return `<span class="mu2" role="img" title="${pq}" aria-label="${pq}">—</span>`}
 function stFalta(it){const x=stDe(it);if(x.st!=='falta'||!BV.abre.has('st:'+it.id))return '';
  const p=(t,l)=>l&&l.length?`<p><b>${t}:</b> <span class="mu">${l.map(esc).join(', ')}</span></p>`:'',h=p('Missing plugins',x.plugins)+p('Missing samples',x.samples);return h&&`<div class="trst">${h}</div>`}
 const acvDnv=()=>ACV.carr?'':'<button class="lnk" onclick="carregaAcervo()">Try again</button>';

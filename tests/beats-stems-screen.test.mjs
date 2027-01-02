@@ -71,6 +71,22 @@ test('the counts of each filter follow the other one', () => {
   assert.deepEqual(s.counts(), { All: 3, 'This PC': 2, '1CE': 1, Traktrain: 0, 'Not on Traktrain': 2, 'Any stems': 5, 'Stems ready': 2, 'Missing sounds': 1 });
 });
 
+test('a doubt has its own text with the names, and the beat stays out of both stems filters', () => {
+  const doubt = (extra) => screen([beat('x', { st: null, motivo: 'duvida', ...extra }), beat('y', { st: 'tem' })]);
+  const why = (s) => s.row('x').match(/role="img" title="([^"]*)" aria-label="([^"]*)">—</);
+  const text = 'The app is not sure that FL Studio will find every sound.';
+  const both = why(doubt({ plugins: ['Purity'], samples: ['Track 1_16.wav'] }));
+  assert.equal(both[1], `${text} Plugins to check: Purity. Samples to check: Track 1_16.wav.`);
+  assert.equal(both[2], both[1]);
+  assert.equal(why(doubt({}))[1], text, 'no names');
+  assert.equal(why(doubt({ plugins: undefined, samples: null }))[1], text, 'no lists');
+  assert.equal(why(doubt({ samples: ['a "b" <c>.wav'] }))[1], `${text} Samples to check: a &quot;b&quot; &lt;c&gt;.wav.`);
+  assert.equal(why(doubt({ samples: ['1', '2', '3', '4', '5', '6', '7'] }))[1], `${text} Samples to check: 1, 2, 3, 4, 5 and 2 more.`);
+  const s = doubt({ plugins: ['Purity'] });
+  assert.doesNotMatch(s.vBeats(), /Still checking|Not checked yet/);
+  for (const k of ['ok', 'falta']) { s.BV.st = k; assert.ok(!s.ids().includes('x'), k); }
+});
+
 test('the old vote does not hide that the project can export again', () => {
   const s = screen([beat('x', { st: 'confirmado', voto: 'no' })]);
   assert.match(s.row('x'), />Can export</);
