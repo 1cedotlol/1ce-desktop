@@ -273,6 +273,8 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/acervo":
             # salvo=1: a última lista guardada no disco, na hora e sem rede; sem ele, lê tudo de novo
             return self.send(200, acervo.salva() if q.get("salvo") == "1" else acervo.lista())
+        if path == "/api/acervo/stems":
+            return self.send(200, acervo.checagem())  # só da memória: a tela pergunta enquanto os projetos são conferidos
         if path == "/api/acervo/ouvir":
             rng = self.headers.get("Range")
             rng = rng if rng and re.fullmatch(r"bytes=\d*-\d*", rng) else None

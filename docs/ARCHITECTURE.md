@@ -48,7 +48,7 @@ A source move can invalidate external absolute sample references. Reopening real
 
 ## Missing sounds
 
-FL Studio keeps rendering without a plugin or a sample that it cannot load, and only a notice ("Problems loading the project") says so. The names there are painted: no window text, log or file has them. `notice.rs` takes a picture of that window, and the text recognition of Windows reads it on this PC. Nothing leaves the PC and no picture is saved. Small letters can be read wrong, so each name is matched with the plugins and samples that the FLP lists (`flp_metadata.rs`); a name that nobody could read is counted, never invented. `process-result.json` keeps `incomplete` and `missing {plugins, samples, more}`.
+FL Studio keeps rendering without a plugin or a sample that it cannot load, and only a notice ("Problems loading the project") says so. The names there are painted: no window text, log or file has them. `notice.rs` takes a picture of that window, and the text recognition of Windows reads it on this PC. Nothing leaves the PC and no picture is saved. Small letters can be read wrong, so each name is matched with the plugins and samples that the FLP lists (`flp_metadata.rs`); a name that nobody could read is counted, never invented. `process-result.json` keeps `incomplete` and `missing {plugins, samples, more}`. The result also stays in `export-results.jsonl` for the Beats tab ([Which beats can export stems](data-safety.md#which-beats-can-export-stems)).
 
 Such a render has valid audio, but nothing goes on by itself:
 

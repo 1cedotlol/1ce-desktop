@@ -30,6 +30,7 @@ import biblioteca as bib  # noqa: E402
 import servicos as sv  # noqa: E402
 
 CHAVE = "trk_live_" + "x" * 24
+acervo.projetos.comeca = lambda *a: None  # a checagem dos projetos (T248) olha o FL Studio deste PC: tem teste próprio
 STATUS = {"type": "string", "enum": ["published", "draft", "private", "unlisted"]}
 
 

@@ -4,13 +4,15 @@
 # Um mesmo beat em vários lugares vira uma linha só, com um selo por lugar. Tudo aqui só lê.
 # Com o Traktrain conectado, cada beat também diz se está lá ("tem", "possivel" ou "falta").
 # A última lista pronta fica em dados/acervo.json (T247): a aba abre com ela enquanto os lugares são lidos de novo.
+# Cada beat diz em stems_st se já tem stems ou se conseguiria exportar (T248). Os projetos são conferidos em segundo
+# plano (projetos.py): a lista não espera, e quem ainda não tem resposta vai com o motivo "verificando".
 import difflib, hashlib, json, os, re, sys, threading, time, unicodedata
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 import biblioteca as bib
-import contas, gdrive, gdrive_conta, guarda, sessao
+import contas, gdrive, gdrive_conta, guarda, projetos, sessao, stems
 import servicos as sv
 
 AUDIO_TIPO = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".flac": "audio/flac", ".m4a": "audio/mp4",
@@ -199,15 +201,19 @@ def _linha_pc(b):
     p = bib.publico(b)
     return {"id": b["id"], "nome": b["nome"], "pasta": b["pasta"], "lugar": b.get("lugar") or b["origem"],
             "nuvem": b.get("nuvem"), "data": b["data"], "renders": b.get("renders") or [], "bpm": p["bpm"], "tom": p["tom"],
-            "collab": p["collab"], "audio": bool(p["audio"]), "stems": p["stems"], "musicas": p["musicas"]}
+            "collab": p["collab"], "audio": bool(p["audio"]), "stems": p["stems"], "musicas": p["musicas"],
+            "st": projetos.sai(motivo="varios_flp" if b["flps"] > 1 else "verificando")}
 
 
 def _le_pc(antes):
-    v = [_linha_pc(b) for b in bib.beats(force=True).values()]
+    bs = bib.beats(force=True)
+    v = [_linha_pc(b) for b in bs.values()]
+    # quem já tem stems não precisa da resposta
+    projetos.comeca({b["id"]: bs[b["id"]]["flp"] for b in v if _espera(b["st"]) and not b["stems"]}, _completa)
     if not gdrive.pastas() or bib.raizes_drive():
         return {"v": v, "pastas": len(bib.raizes())}
-    # o app do Google Drive ainda não abriu: os beats de lá continuam na lista, sem áudio para tocar
-    v += [{**b, "audio": False, "fora": True} for b in (antes or {}).get("v", []) if b["nuvem"] == "drive"]
+    # o app do Google Drive ainda não abriu: os beats de lá continuam na lista, sem áudio para tocar nem projeto para ler
+    v += [{**b, "audio": False, "fora": True, "st": projetos.sai(motivo="ilegivel")} for b in (antes or {}).get("v", []) if b["nuvem"] == "drive"]
     return {"v": v, "pastas": len(bib.raizes()), "erro": DRIVE_FORA}
 
 
@@ -351,11 +357,68 @@ def esquecer(fonte=None, item=None):
 contas.AO_MUDAR.append(esquecer)
 
 
+# ---------- stems: a checagem dos projetos ----------
+ORDEM = ["confirmado", "provavel", "verificando", "duvida", "varios_flp", "ilegivel", "sem_lista_plugins", "falta"]
+_vista = ([], {})  # as linhas da última lista devolvida e a resposta que cada projeto deste PC tinha nela
+
+
+def _espera(x):
+    return x["motivo"] == "verificando"
+
+
+def _stems_st(it, st, com=(), votos=None):
+    """st: {id do beat neste PC: resposta de projetos.py}; com: os ids que têm stems; votos: os da Review > Stems."""
+    ids = [l["id"] for l in it["locais"] if l.get("caminho")]
+    meus = [i for i in ids if i in com]
+    onde = ["pc"] * bool(meus) + ["onece"] * any(l["tipo"] == "onece" and l["stems"] for l in it["locais"])
+    if onde:
+        v = {(votos.get(i) or {}).get("v") for i in meus}
+        return {**projetos.sai("tem"), "onde": onde, "voto": "ok" if "ok" in v else "no" if v == {"no"} else None}
+    # várias cópias do mesmo beat: vale a melhor; "falta" só quando falta em todas
+    x = min((st[i] for i in ids), key=lambda x: ORDEM.index(x["st"] or x["motivo"]), default=projetos.sai(motivo="sem_projeto"))
+    return {**x, "onde": [], "voto": None}
+
+
+def _poe_st(cru):
+    """As respostas que já saíram entram nas linhas. Diz se entrou alguma."""
+    feitos = projetos.estados()
+    novas = [b for b in cru["pc"]["v"] if _espera(b["st"]) and b["id"] in feitos]
+    for b in novas:
+        b["st"] = feitos[b["id"]]
+    return bool(novas)
+
+
+def _completa():
+    """A checagem acabou: as respostas entram também na lista salva."""
+    with _arq:
+        d = _guardada()
+        if d and _poe_st(d["cru"]):
+            try:
+                _gravar(d["cru"], {**_monta(d["cru"]), "lido": d["lido"]}, d["donos"])
+            except OSError as e:
+                print(f"lista salva de beats não atualizada: {e}", file=sys.stderr, flush=True)
+
+
+def checagem():
+    """As respostas de agora para a última lista devolvida e quantos beats ainda esperam. Só da memória."""
+    beats, st = _vista
+    st = {**st, **projetos.estados()}
+    todas = {it["id"]: _stems_st(it, st) if _espera(it["stems_st"]) else it["stems_st"] for it in beats}
+    prontas = {i: x for i, x in todas.items() if not _espera(x)}
+    return {"stems": prontas, "verificando": len(todas) - len(prontas)}
+
+
+def _mostra(r, cru):
+    global _vista
+    _vista = r["beats"], {b["id"]: b["st"] for b in cru["pc"]["v"]}
+    return r
+
+
 def salva():
     """A última lista pronta guardada no disco, na hora: não chama a rede nem lê as pastas."""
     with _arq:
         d = _guardada()
-    return {k: d[k] for k in ("beats", "fontes", "lido")} if d else {"beats": None}
+    return _mostra({k: d[k] for k in ("beats", "fontes", "lido")}, d["cru"]) if d else {"beats": None}
 
 
 def lista():
@@ -370,9 +433,12 @@ def lista():
                 g, donos = _g, _donos()
                 antes = (_guardada() or {}).get("cru") or {}
             cru = _le_tudo(antes)
+            _poe_st(cru)
             r = {**_monta(cru), "lido": lido}
             with _arq:
                 if g == _g and donos == _donos():
+                    if projetos.terminou() and _poe_st(cru):  # acabou enquanto a lista era montada
+                        r = {**_monta(cru), "lido": lido}
                     _ultima.update(ini=ini, g=g, r=r)
                     try:
                         _gravar(cru, r, donos)
@@ -380,7 +446,7 @@ def lista():
                         print(f"lista de beats não guardada: {e}", file=sys.stderr, flush=True)
                     break
             # uma conta saiu ou trocou no meio: lê de novo, já com as contas de agora
-        return r
+        return _mostra(r, cru)
 
 
 # ---------- junção ----------
@@ -568,5 +634,8 @@ def _monta(cru):
             linhas_soltas[k] = _solta(m, data, ouvir, loc)
             itens.append(linhas_soltas[k])
 
+    st, com, votos = {b["id"]: b["st"] for b in pc}, {b["id"] for b in pc if b["stems"]}, guarda.ler(stems.VOTOS, {})
+    for it in itens:
+        it["stems_st"] = _stems_st(it, st, com, votos)
     itens.sort(key=lambda i: i.get("data") or "", reverse=True)
     return {"beats": itens, "fontes": fontes}

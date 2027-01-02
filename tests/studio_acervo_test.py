@@ -86,6 +86,7 @@ def traktrain(token):
 
 sv.onece, sv.samply, sv._tt_ler = onece, samply, traktrain
 sessao._post = lambda *a, **k: (200, {})
+acervo.projetos.comeca = lambda *a: None  # a checagem dos projetos (T248) olha o FL Studio deste PC: tem teste próprio
 CAIU = sv.ErroServico("No connection. Check the internet.", 502)
 
 
