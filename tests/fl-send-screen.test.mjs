@@ -46,7 +46,7 @@ test('a project saved while the app is open shows up when "Send to 1CE" opens', 
   const s = screen();
   const nodes = { '#modal': { classList: { add() {}, remove() {}, contains: () => true } }, '#fldlg': {}, '#fllp': {} };
   Object.assign(s, {
-    ACV: { itens: [] }, MU: {}, BEATS: [], $: (q) => nodes[q] ?? null, ptImgs() {}, nrm: (v) => String(v ?? '').toLowerCase(),
+    pedeAcervo() {}, MU: {}, BEATS: [], $: (q) => nodes[q] ?? null, ptImgs() {}, nrm: (v) => String(v ?? '').toLowerCase(),
     esc: String, ic: () => '', fdata: String, carrHTML: (v) => v,
     api: async (url) => { urls.push(url); return { beats: url.includes('rescan=1') ? [old, fresh] : [old] }; },
   });
