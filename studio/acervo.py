@@ -3,12 +3,16 @@
 # O Google Drive entra por pastas (Google Drive para computador) e/ou por arquivos escolhidos pela conta 1CE.
 # Um mesmo beat em vários lugares vira uma linha só, com um selo por lugar. Tudo aqui só lê.
 # Com o Traktrain conectado, cada beat também diz se está lá ("tem", "possivel" ou "falta").
-import difflib, os, re, time, unicodedata
+# A última lista pronta fica em dados/acervo.json (T247): a aba abre com ela enquanto os lugares são lidos de novo.
+# Cada beat diz em stems_st se já tem stems ou se conseguiria exportar (T248). Os projetos são conferidos em segundo
+# plano (projetos.py): a lista não espera, e quem ainda não tem resposta vai com o motivo "verificando".
+import difflib, hashlib, json, os, re, sys, threading, time, unicodedata
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 import biblioteca as bib
-import contas, gdrive, gdrive_conta, sessao
+import contas, gdrive, gdrive_conta, guarda, projetos, sessao, stems
 import servicos as sv
 
 AUDIO_TIPO = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".flac": "audio/flac", ".m4a": "audio/mp4",
@@ -180,7 +184,274 @@ def _poe_traktrain(faixas, itens, brutos, acha, junta, musicas, dec):
     return musicas_la, fora
 
 
+# ---------- leitura de cada lugar ----------
+# Só o que a lista usa sai daqui (e vai para o arquivo): nada de chave, token ou link assinado.
+CAMPOS = {"onece": ("id", "title", "audio_name", "audio_file_id", "stems_file_id", "track_type", "base_beat_id",
+                    "artist_name", "created_at"),
+          "samply": ("pid", "fid", "projeto", "nome", "titulo", "caminho", "criado"),
+          "drive": ("id", "nome", "mod"), "traktrain": ("id", "titulo", "status", "bpm", "tom")}
+DRIVE_FORA = "Your Google Drive folders are not reachable. Is Google Drive for desktop running and signed in?"
+
+
+def _so(fonte, itens):
+    return [{k: x.get(k) for k in CAMPOS[fonte]} for x in itens]
+
+
+def _linha_pc(b):
+    p = bib.publico(b)
+    return {"id": b["id"], "nome": b["nome"], "pasta": b["pasta"], "lugar": b.get("lugar") or b["origem"],
+            "nuvem": b.get("nuvem"), "data": b["data"], "renders": b.get("renders") or [], "bpm": p["bpm"], "tom": p["tom"],
+            "collab": p["collab"], "audio": bool(p["audio"]), "stems": p["stems"], "musicas": p["musicas"],
+            "st": projetos.sai(motivo="varios_flp" if b["flps"] > 1 else "verificando")}
+
+
+def _le_pc(antes):
+    bs = bib.beats(force=True)
+    v = [_linha_pc(b) for b in bs.values()]
+    # quem já tem stems não precisa da resposta
+    projetos.comeca({b["id"]: bs[b["id"]]["flp"] for b in v if _espera(b["st"]) and not b["stems"]}, _completa)
+    if not gdrive.pastas() or bib.raizes_drive():
+        return {"v": v, "pastas": len(bib.raizes())}
+    # o app do Google Drive ainda não abriu: os beats de lá continuam na lista, sem áudio para tocar nem projeto para ler
+    v += [{**b, "audio": False, "fora": True, "st": projetos.sai(motivo="ilegivel")} for b in (antes or {}).get("v", []) if b["nuvem"] == "drive"]
+    return {"v": v, "pastas": len(bib.raizes()), "erro": DRIVE_FORA}
+
+
+def _le_drive(antes):
+    if not sessao.ativa() or not gdrive_conta.status(fresco=True)["conectado"]:
+        return None
+    return {"v": _so("drive", [a for a in gdrive_conta.arquivos(fresco=True) if a["audio"]])}
+
+
+def _le_onece(antes):
+    return {"v": _so("onece", sv.onece_beats(fresco=True))} if contas.ler("onece") else None
+
+
+def _le_samply(antes):
+    if not contas.ler("samply"):
+        return None
+    tinha, falhas = {}, {}
+    for f in (antes or {}).get("v", []):
+        tinha.setdefault(f["pid"], []).append(f)
+    r = {"v": _so("samply", sv.samply_catalogo(fresco=True, antes=tinha, falhas=falhas))}
+    if falhas:
+        n = len(falhas)
+        r["erro"] = f"{n} project{'s' if n > 1 else ''} did not load. {next(iter(falhas.values()))}"
+    return r
+
+
+def _le_traktrain(antes):
+    if not contas.ler("traktrain"):
+        return None
+    r = sv.traktrain_beats()  # com os 10 minutos de descanso de sempre: a conta de lá tem um limite por mês
+    return {"v": _so("traktrain", r["beats"]), "aviso": r["aviso"]}
+
+
+LEITURAS = {"pc": _le_pc, "drive": _le_drive, "onece": _le_onece, "samply": _le_samply, "traktrain": _le_traktrain}
+
+
+def _le(fonte, antes):
+    """A leitura de agora ou None (não conectado). Falhou: a última boa deste lugar, com o erro junto."""
+    if fonte == "pc":
+        return _le_pc(antes)
+    try:
+        return LEITURAS[fonte](antes)
+    except sv.ErroServico as e:
+        erro, codigo = str(e), e.codigo
+    except Exception as e:  # uma resposta estranha de um lugar não derruba a lista dos outros
+        print(f"leitura de {fonte}: {type(e).__name__}", file=sys.stderr, flush=True)
+        erro, codigo = "The answer could not be read. Try again in a minute.", None
+    return {"v": [], **(antes or {}), "erro": erro, "codigo": codigo}
+
+
+def _erro_de(r):
+    return {"erro": r["erro"]} if r.get("erro") else {}
+
+
+def _le_tudo(antes):
+    """Os lugares ao mesmo tempo. Dentro de cada um vale o limite dele (4 projetos do Samply por vez, as pausas do Traktrain)."""
+    with ThreadPoolExecutor(len(LEITURAS)) as ex:
+        feitas = {f: ex.submit(_le, f, antes.get(f)) for f in LEITURAS}
+        lidas = {f: x.result() for f, x in feitas.items()}
+    return {f: r for f, r in lidas.items() if r}
+
+
+# ---------- a lista salva ----------
+ARQ = os.path.join(bib.DADOS, "acervo.json")
+VERSAO = 1  # sobe quando o formato do arquivo muda: o antigo é ignorado e a próxima leitura refaz
+_uma = threading.Lock()  # uma leitura de verdade por vez
+_arq = threading.RLock()  # o arquivo e o número abaixo
+_g = 0  # sobe quando uma conta ou pasta sai ou troca: a leitura que estava no meio não é guardada
+_ultima = {"ini": 0, "g": -1, "r": None}
+
+
+def _donos():
+    """De quem é a lista: a conta 1CE (sem o e-mail à mostra) e a ligação atual de cada serviço."""
+    r = contas.resumo()
+    o = r["onece"]
+    email = str(o.get("email") or "").strip().lower()
+    return {"onece": hashlib.sha256(email.encode()).hexdigest()[:16] if email else o["desde"],
+            "samply": r["samply"]["desde"], "traktrain": r["traktrain"]["desde"]}
+
+
+def _guardada():
+    """O arquivo, só com o que ainda está conectado. None: não há, está danificado ou é de outra conta 1CE."""
+    try:
+        return _confere(bib.ler_json(ARQ, None))
+    except (KeyError, TypeError, ValueError, AttributeError):  # abriu, mas não tem a forma esperada
+        return None
+
+
+def _confere(d):
+    tipos = {"v": int, "lido": int, "donos": dict, "cru": dict, "beats": list, "fontes": dict}
+    if not isinstance(d, dict) or not all(isinstance(d.get(k), t) for k, t in tipos.items()) or d["v"] != VERSAO:
+        return None
+    cru, donos = d["cru"], _donos()
+    if d["donos"].get("onece") != donos["onece"] or not isinstance(cru.get("pc"), dict):
+        return None
+    saiu = [f for f in ("samply", "traktrain") if f in cru and d["donos"].get(f) != donos[f]]
+    for f in saiu:
+        del cru[f]
+    pastas = gdrive.pastas()
+    fica = [b for b in cru["pc"]["v"] if b["nuvem"] != "drive" or any(bib._dentro_de(b["pasta"], p) for p in pastas)]
+    if saiu or len(fica) != len(cru["pc"]["v"]):
+        cru["pc"]["v"] = fica
+        d.update(_monta(cru), donos=donos)
+    return d
+
+
+def _gravar(cru, r, donos):
+    # direto, sem indentar: é um cache e pode ter milhares de beats
+    d = {"v": VERSAO, "donos": donos, **r, "cru": cru}
+    guarda.escrever(ARQ, json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+
+def _apagar():
+    for p in [ARQ, *guarda._sobras(ARQ)]:
+        try:
+            guarda._insistir(lambda: os.remove(p))
+        except FileNotFoundError:
+            pass
+
+
+def esquecer(fonte=None, item=None):
+    """Um serviço saiu (ou só um arquivo dele): os itens dele saem da lista salva antes da resposta ao usuário.
+    Com a conta 1CE, sai a lista inteira. Sem `fonte`: só confere as pastas do Google Drive que ainda valem."""
+    global _g
+    with _arq:
+        _g += 1
+        try:
+            d = None if fonte == "onece" else _guardada()
+            if not d:
+                return _apagar()
+            cru = d["cru"]
+            if item and fonte in cru:
+                cru[fonte]["v"] = [x for x in cru[fonte]["v"] if x["id"] != item]
+            else:
+                cru.pop(fonte, None)
+            _gravar(cru, {**_monta(cru), "lido": d["lido"]}, _donos())
+        except OSError as e:  # arquivo preso por outro programa: _guardada() não aceita o que é de outra conta
+            print(f"lista salva de beats não atualizada: {e}", file=sys.stderr, flush=True)
+
+
+contas.AO_MUDAR.append(esquecer)
+
+
+# ---------- stems: a checagem dos projetos ----------
+ORDEM = ["confirmado", "provavel", "verificando", "duvida", "varios_flp", "ilegivel", "sem_lista_plugins", "falta"]
+_vista = ([], {})  # as linhas da última lista devolvida e a resposta que cada projeto deste PC tinha nela
+
+
+def _espera(x):
+    return x["motivo"] == "verificando"
+
+
+def _stems_st(it, st, com=(), votos=None):
+    """st: {id do beat neste PC: resposta de projetos.py}; com: os ids que têm stems; votos: os da Review > Stems."""
+    ids = [l["id"] for l in it["locais"] if l.get("caminho")]
+    meus = [i for i in ids if i in com]
+    onde = ["pc"] * bool(meus) + ["onece"] * any(l["tipo"] == "onece" and l["stems"] for l in it["locais"])
+    if onde:
+        v = {(votos.get(i) or {}).get("v") for i in meus}
+        return {**projetos.sai("tem"), "onde": onde, "voto": "ok" if "ok" in v else "no" if v == {"no"} else None}
+    # várias cópias do mesmo beat: vale a melhor; "falta" só quando falta em todas
+    x = min((st[i] for i in ids), key=lambda x: ORDEM.index(x["st"] or x["motivo"]), default=projetos.sai(motivo="sem_projeto"))
+    return {**x, "onde": [], "voto": None}
+
+
+def _poe_st(cru):
+    """As respostas que já saíram entram nas linhas. Diz se entrou alguma."""
+    feitos = projetos.estados()
+    novas = [b for b in cru["pc"]["v"] if _espera(b["st"]) and b["id"] in feitos]
+    for b in novas:
+        b["st"] = feitos[b["id"]]
+    return bool(novas)
+
+
+def _completa():
+    """A checagem acabou: as respostas entram também na lista salva."""
+    with _arq:
+        d = _guardada()
+        if d and _poe_st(d["cru"]):
+            try:
+                _gravar(d["cru"], {**_monta(d["cru"]), "lido": d["lido"]}, d["donos"])
+            except OSError as e:
+                print(f"lista salva de beats não atualizada: {e}", file=sys.stderr, flush=True)
+
+
+def checagem():
+    """As respostas de agora para a última lista devolvida e quantos beats ainda esperam. Só da memória."""
+    beats, st = _vista
+    st = {**st, **projetos.estados()}
+    todas = {it["id"]: _stems_st(it, st) if _espera(it["stems_st"]) else it["stems_st"] for it in beats}
+    prontas = {i: x for i, x in todas.items() if not _espera(x)}
+    return {"stems": prontas, "verificando": len(todas) - len(prontas)}
+
+
+def _mostra(r, cru):
+    global _vista
+    _vista = r["beats"], {b["id"]: b["st"] for b in cru["pc"]["v"]}
+    return r
+
+
+def salva():
+    """A última lista pronta guardada no disco, na hora: não chama a rede nem lê as pastas."""
+    with _arq:
+        d = _guardada()
+    return _mostra({k: d[k] for k in ("beats", "fontes", "lido")}, d["cru"]) if d else {"beats": None}
+
+
 def lista():
+    """Lê tudo de verdade, guarda e devolve {beats, fontes, lido}. `lido`: quando esta leitura começou (epoch, segundos)."""
+    chegou = time.monotonic()
+    with _uma:
+        if _ultima["ini"] > chegou and _ultima["g"] == _g:
+            return _ultima["r"]  # a leitura que acabou agora começou depois deste pedido: serve para ele também
+        for _ in range(3):
+            ini, lido = time.monotonic(), int(time.time())
+            with _arq:
+                g, donos = _g, _donos()
+                antes = (_guardada() or {}).get("cru") or {}
+            cru = _le_tudo(antes)
+            _poe_st(cru)
+            r = {**_monta(cru), "lido": lido}
+            with _arq:
+                if g == _g and donos == _donos():
+                    if projetos.terminou() and _poe_st(cru):  # acabou enquanto a lista era montada
+                        r = {**_monta(cru), "lido": lido}
+                    _ultima.update(ini=ini, g=g, r=r)
+                    try:
+                        _gravar(cru, r, donos)
+                    except OSError as e:
+                        print(f"lista de beats não guardada: {e}", file=sys.stderr, flush=True)
+                    break
+            # uma conta saiu ou trocou no meio: lê de novo, já com as contas de agora
+        return _mostra(r, cru)
+
+
+# ---------- junção ----------
+def _monta(cru):
+    """Junta as leituras, sempre na mesma ordem: este PC, Google Drive, 1CE, Samply e Traktrain. Não lê nada da rede."""
     itens, por_chave, por_local, por_onece = [], {}, {}, {}
     brutos = {}  # id da linha -> todos os nomes do beat, como estão em cada lugar
     fontes = {}
@@ -224,132 +495,127 @@ def lista():
             por_musica.setdefault(k, it)
 
     # 1. este PC (pastas de Ajustes e a pasta Projects do export) e as pastas do Google Drive para computador
-    pc = list(bib.beats().values())
-    pc.sort(key=lambda b: b["data"], reverse=True)
+    pc = sorted(cru["pc"]["v"], key=lambda b: b["data"], reverse=True)
     for b in pc:
-        p = bib.publico(b)
-        loc = {"tipo": b.get("nuvem") or "pc", "lugar": b.get("lugar") or b["origem"], "caminho": b["pasta"], "id": b["id"]}
-        chaves = [bib.norm(b["nome"]), *[bib.norm(r) for r in b.get("renders") or []]]
+        loc = {"tipo": b["nuvem"] or "pc", "lugar": b["lugar"], "caminho": b["pasta"], "id": b["id"]}
+        chaves = [bib.norm(b["nome"]), *[bib.norm(r) for r in b["renders"]]]
         it = acha(chaves[:1])
         if it and it["local"]:
             it["locais"].append(loc)
         else:
-            it = {**_novo(b["id"], b["nome"], b["data"]), "bpm": p["bpm"], "tom": p["tom"], "collab": p["collab"],
-                  "local": b["id"], "audio": bool(p["audio"]), "stems": p["stems"], "locais": [loc]}
+            it = {**_novo(b["id"], b["nome"], b["data"]), "bpm": b["bpm"], "tom": b["tom"], "collab": b["collab"],
+                  "local": b["id"], "audio": b["audio"], "stems": b["stems"], "locais": [loc]}
             itens.append(it)
-        junta(chaves, it, [b["nome"], *(b.get("renders") or [])])
+        junta(chaves, it, [b["nome"], *b["renders"]])
         por_local[b["id"]] = it
-        for m in p.get("musicas") or []:
-            poe_musica(it, bib.sem_ext(m["nome"]), m.get("artista"), "PC", f"/audio?id={b['id']}&r={quote(m['nome'])}")
-    na_nuvem = sum(1 for b in pc if b.get("nuvem") == "drive")
-    fontes["pc"] = {"n": len(pc) - na_nuvem, "pastas": len(bib.raizes())}
+        for m in b["musicas"]:
+            poe_musica(it, bib.sem_ext(m["nome"]), m.get("artista"), "PC",
+                       None if b.get("fora") else f"/audio?id={b['id']}&r={quote(m['nome'])}")
+    na_nuvem = sum(1 for b in pc if b["nuvem"] == "drive")
+    fontes["pc"] = {"n": len(pc) - na_nuvem, "pastas": cru["pc"]["pastas"]}
     if gdrive.pastas():
-        fontes["drive"] = {"n": na_nuvem, "pastas": len(gdrive.pastas())} if bib.raizes_drive() else \
-            {"erro": "Your Google Drive folders are not reachable. Is Google Drive for desktop running and signed in?"}
+        fontes["drive"] = {"n": na_nuvem, "pastas": len(gdrive.pastas()), **_erro_de(cru["pc"])}
 
     # 1b. arquivos do Google Drive escolhidos pela conta 1CE (sem o app do Drive); ZIPs não viram beat
-    if sessao.ativa():
-        try:
-            if gdrive_conta.status()["conectado"]:
-                arqs = [a for a in gdrive_conta.arquivos() if a["audio"]]
-                for a in arqs:
-                    titulo = bib.sem_ext(a["nome"])
-                    chaves = [bib.norm(titulo)]
-                    ouvir = f"/api/acervo/ouvir?gd={quote(a['id'])}&n={quote(a['nome'])}"
-                    loc = {"tipo": "drive", "gd": a["id"], "nome": a["nome"]}
-                    r = musica_de("gd:" + a["id"])
-                    if r:
-                        soltas.append(({"id": "g-" + a["id"], "nome": titulo, "artista": r.get("artista")}, r.get("base"),
-                                       _data(a["mod"]), ouvir, loc, "Google Drive"))
-                        continue
-                    it = acha(chaves)
-                    if it and not any(l.get("gd") for l in it["locais"]):
-                        it["locais"].append(loc)
-                        if not (it.get("local") and it.get("audio")):
-                            it.setdefault("ouvir_remoto", ouvir)
-                    elif not it:
-                        it = {**_novo("g-" + a["id"], titulo, _data(a["mod"]), ouvir), "audio": True, "stems": False,
-                              "locais": [loc]}
-                        itens.append(it)
-                    junta(chaves, it, [titulo])
-                fd = fontes.get("drive") or {"n": 0}
-                fontes["drive"] = {**fd, "n": (fd.get("n") or 0) + len(arqs), "arquivos": len(arqs)}
-        except sv.ErroServico as e:
-            fontes["drive"] = {**(fontes.get("drive") or {}), "erro": f"Files picked through 1CE: {e}"}
+    if cru.get("drive"):
+        arqs = cru["drive"]["v"]
+        for a in arqs:
+            titulo = bib.sem_ext(a["nome"])
+            chaves = [bib.norm(titulo)]
+            ouvir = f"/api/acervo/ouvir?gd={quote(a['id'])}&n={quote(a['nome'])}"
+            loc = {"tipo": "drive", "gd": a["id"], "nome": a["nome"]}
+            r = musica_de("gd:" + a["id"])
+            if r:
+                soltas.append(({"id": "g-" + a["id"], "nome": titulo, "artista": r.get("artista")}, r.get("base"),
+                               _data(a["mod"]), ouvir, loc, "Google Drive"))
+                continue
+            it = acha(chaves)
+            if it and not any(l.get("gd") for l in it["locais"]):
+                it["locais"].append(loc)
+                if not (it.get("local") and it.get("audio")):
+                    it.setdefault("ouvir_remoto", ouvir)
+            elif not it:
+                it = {**_novo("g-" + a["id"], titulo, _data(a["mod"]), ouvir), "audio": True, "stems": False, "locais": [loc]}
+                itens.append(it)
+            junta(chaves, it, [titulo])
+        fd = fontes.get("drive") or {"n": 0}
+        fontes["drive"] = {**fd, "n": fd["n"] + len(arqs), "arquivos": len(arqs)}
+        if cru["drive"].get("erro"):
+            fontes["drive"]["erro"] = f"Files picked through 1CE: {cru['drive']['erro']}"
 
     # 2. biblioteca da conta 1CE
-    if contas.ler("onece"):
-        try:
-            beats = sv.onece_beats()
-            for x in beats:
-                titulo = (x.get("title") or "").strip() or bib.sem_ext(x.get("audio_name") or "") or "(untitled)"
-                chaves = [bib.norm(titulo), bib.norm(x.get("audio_name") or "")]
-                ouvir = f"/api/acervo/ouvir?o={int(x['audio_file_id'])}&n={quote(x.get('audio_name') or '')}" \
-                    if x.get("audio_file_id") else None
-                loc = {"tipo": "onece", "id": x["id"], "stems": bool(x.get("stems_file_id")), "titulo": titulo}
-                r = musica_de("1ce:" + str(x["id"]))
-                if sv.tipo_1ce(x) == "song" or r:
-                    base = ("1ce:" + str(x["base_beat_id"])) if x.get("base_beat_id") else (r or {}).get("base")
-                    soltas.append(({"id": "o-" + str(x["id"]), "nome": titulo,
-                                    "artista": x.get("artist_name") or (r or {}).get("artista")},
-                                   base, _data(x.get("created_at")), ouvir, loc, "1CE"))
-                    continue
-                it = acha(chaves)
-                if it and not any(l["tipo"] == "onece" for l in it["locais"]):
-                    it["locais"].append(loc)
-                    it.setdefault("ouvir_remoto", ouvir)
-                elif not it:
-                    it = {**_novo("o-" + str(x["id"]), titulo, _data(x.get("created_at")), ouvir), "audio": bool(ouvir),
-                          "stems": bool(x.get("stems_file_id")), "locais": [loc]}
-                    itens.append(it)
-                junta(chaves, it, [titulo, x.get("audio_name")])
-                por_onece.setdefault(str(x["id"]), it)
-            fontes["onece"] = {"n": len(beats)}
-        except sv.ErroServico as e:
-            fontes["onece"] = {"erro": str(e)}
+    if cru.get("onece"):
+        beats = cru["onece"]["v"]
+        for x in beats:
+            titulo = (x.get("title") or "").strip() or bib.sem_ext(x.get("audio_name") or "") or "(untitled)"
+            chaves = [bib.norm(titulo), bib.norm(x.get("audio_name") or "")]
+            ouvir = f"/api/acervo/ouvir?o={int(x['audio_file_id'])}&n={quote(x.get('audio_name') or '')}" \
+                if x.get("audio_file_id") else None
+            loc = {"tipo": "onece", "id": x["id"], "stems": bool(x.get("stems_file_id")), "titulo": titulo}
+            r = musica_de("1ce:" + str(x["id"]))
+            if sv.tipo_1ce(x) == "song" or r:
+                base = ("1ce:" + str(x["base_beat_id"])) if x.get("base_beat_id") else (r or {}).get("base")
+                soltas.append(({"id": "o-" + str(x["id"]), "nome": titulo,
+                                "artista": x.get("artist_name") or (r or {}).get("artista")},
+                               base, _data(x.get("created_at")), ouvir, loc, "1CE"))
+                continue
+            it = acha(chaves)
+            if it and not any(l["tipo"] == "onece" for l in it["locais"]):
+                it["locais"].append(loc)
+                it.setdefault("ouvir_remoto", ouvir)
+            elif not it:
+                it = {**_novo("o-" + str(x["id"]), titulo, _data(x.get("created_at")), ouvir), "audio": bool(ouvir),
+                      "stems": bool(x.get("stems_file_id")), "locais": [loc]}
+                itens.append(it)
+            junta(chaves, it, [titulo, x.get("audio_name")])
+            por_onece.setdefault(str(x["id"]), it)
+        fontes["onece"] = {"n": len(beats), **_erro_de(cru["onece"])}
     else:
         fontes["onece"] = {"conectado": False}
 
     # 3. provedores com chave (hoje: Samply)
-    if contas.ler("samply"):
-        try:
-            import nomes
-            ligados = {fid: e.get("local") for fid, e in nomes.estado().items() if e.get("local")}
-            faixas = [f for f in sv.samply_catalogo() if "stem" not in (f.get("caminho") or "").lower()]
-            for f in faixas:
-                chaves = [bib.norm(f["titulo"])]
-                loc = {"tipo": "samply", "projeto": f["projeto"], "pid": f["pid"], "fid": f["fid"]}
-                ouvir = f"/api/acervo/ouvir?pid={quote(f['pid'])}&fid={quote(f['fid'])}&n={quote(f['nome'])}"
-                r = musica_de("samply:" + f["fid"])
-                if r:
-                    soltas.append(({"id": "s-" + f["fid"], "nome": f["titulo"], "artista": r.get("artista")}, r.get("base"),
-                                   _data(f.get("criado")), ouvir, loc, "Samply"))
-                    continue
-                it = por_local.get(ligados.get(f["fid"])) or acha(chaves)
-                if it and not any(l["tipo"] == "samply" for l in it["locais"]):
-                    it["locais"].append(loc)
-                    it.setdefault("ouvir_remoto", ouvir)
-                elif not it:
-                    it = {**_novo("s-" + f["fid"], f["titulo"], _data(f.get("criado")), ouvir), "audio": True,
-                          "stems": False, "locais": [loc]}
-                    itens.append(it)
-                junta(chaves, it, [f["titulo"]])
-            fontes["samply"] = {"n": len(faixas)}
-        except sv.ErroServico as e:
-            fontes["samply"] = {"erro": str(e)}
+    if cru.get("samply"):
+        import nomes
+        ligados = {fid: e.get("local") for fid, e in nomes.estado().items() if e.get("local")}
+        faixas = [f for f in cru["samply"]["v"] if "stem" not in (f.get("caminho") or "").lower()]
+        for f in faixas:
+            chaves = [bib.norm(f["titulo"])]
+            loc = {"tipo": "samply", "projeto": f["projeto"], "pid": f["pid"], "fid": f["fid"]}
+            ouvir = f"/api/acervo/ouvir?pid={quote(f['pid'])}&fid={quote(f['fid'])}&n={quote(f['nome'])}"
+            r = musica_de("samply:" + f["fid"])
+            if r:
+                soltas.append(({"id": "s-" + f["fid"], "nome": f["titulo"], "artista": r.get("artista")}, r.get("base"),
+                               _data(f.get("criado")), ouvir, loc, "Samply"))
+                continue
+            it = por_local.get(ligados.get(f["fid"])) or acha(chaves)
+            if it and not any(l["tipo"] == "samply" for l in it["locais"]):
+                it["locais"].append(loc)
+                it.setdefault("ouvir_remoto", ouvir)
+            elif not it:
+                it = {**_novo("s-" + f["fid"], f["titulo"], _data(f.get("criado")), ouvir), "audio": True,
+                      "stems": False, "locais": [loc]}
+                itens.append(it)
+            junta(chaves, it, [f["titulo"]])
+        fontes["samply"] = {"n": len(faixas), **_erro_de(cru["samply"])}
 
-    # 4. Traktrain: só a lista de nomes, e só quando ela vem inteira. Com erro, nenhum beat recebe resultado
-    if contas.ler("traktrain"):
-        try:
-            r = sv.traktrain_beats()
+    # 4. Traktrain: só a lista de nomes. "falta" e "possivel" só saem quando a lista de agora veio inteira; com erro,
+    # os que já estavam lá na última lista boa continuam com o selo e os outros ficam sem resultado
+    if cru.get("traktrain"):
+        t = cru["traktrain"]
+        erro = t.get("erro")
+        if t["v"] or not erro:
             musicas = {bib.norm(m["nome"]) for m, *_ in soltas} | set(por_musica)
-            musicas_la, fora = _poe_traktrain(r["beats"], itens, brutos, acha, junta, musicas, dec)
+            musicas_la, fora = _poe_traktrain(t["v"], itens, brutos, acha, junta, musicas, dec)
             for f, loc in musicas_la:
                 soltas.append(({"id": "t-" + f["id"], "nome": f["titulo"]}, None, "", None, loc, "Traktrain"))
-            fontes["traktrain"] = {"n": len(r["beats"]), "completo": True, "erro": None, "aviso": r["aviso"], "fora": fora,
-                                   "status": dict(Counter(f["status"] for f in r["beats"] if f["status"]))}
-        except sv.ErroServico as e:
-            fontes["traktrain"] = {"n": 0, "completo": False, "erro": str(e), "codigo": e.codigo}
+        if erro:
+            for it in itens:
+                if (it.get("traktrain") or {}).get("st") != "tem":
+                    it.pop("traktrain", None)
+            fontes["traktrain"] = {"n": len(t["v"]), "completo": False, "erro": erro, "codigo": t.get("codigo")}
+        else:
+            fontes["traktrain"] = {"n": len(t["v"]), "completo": True, "erro": None, "aviso": t["aviso"], "fora": fora,
+                                   "status": dict(Counter(f["status"] for f in t["v"] if f["status"]))}
 
     # músicas com voz: embaixo do beat em que foram feitas (ou onde a mesma música já está); sem ele, numa linha própria
     linhas_soltas = {}
@@ -368,5 +634,8 @@ def lista():
             linhas_soltas[k] = _solta(m, data, ouvir, loc)
             itens.append(linhas_soltas[k])
 
+    st, com, votos = {b["id"]: b["st"] for b in pc}, {b["id"] for b in pc if b["stems"]}, guarda.ler(stems.VOTOS, {})
+    for it in itens:
+        it["stems_st"] = _stems_st(it, st, com, votos)
     itens.sort(key=lambda i: i.get("data") or "", reverse=True)
     return {"beats": itens, "fontes": fontes}

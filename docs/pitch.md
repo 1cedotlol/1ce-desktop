@@ -40,6 +40,31 @@ A draft for the same contact and item reuses its link; a new send after
 `loops` lists the user's beats that use that producer's loop; the
 "Loop owners to send" panel suggests those not sent yet.
 
+## Loops already sent (T246)
+
+Every answer with the contacts says, for each loop, `mandado` (true or false) and
+`mandado_por`, in this order:
+
+- `beat`: a send of that beat to that contact is marked as sent.
+- `pack`: a pack marked as sent to that contact has the beat in it.
+- `marcado`: the user marked it by hand.
+- `null`: not sent.
+
+These two fields are never saved. `POST /api/pitch/loop`
+`{contato, item, acao: "mandado"|"desfazer"}` writes or removes only the mark made
+by hand (`marcado`, the time, inside the loop in `pitch.json`) and returns the same
+as `GET /api/pitch`. It creates no link, opens nothing and changes no stage. It
+refuses an archived contact (400) and a beat that is not in the contact's loops
+(404). Saving the contact keeps the mark and ignores any mark sent by the page.
+
+What is inside a pack comes from `GET /api/library/files/pack-tracks/<pack>`, only
+for packs sent to active contacts that still have a loop not sent. It is read in the
+background when the Studio starts, when Pitch opens and when an Inbox read ends, at
+most once every 5 minutes per pack, and kept in `dados/pitch-packs.json` (ids only).
+When 1CE does not answer, the last known content stays in use and nothing is shown.
+Only a change made by the user (marking a pack as sent, editing the loops) waits for
+a pack that was never read, for 2 seconds at most.
+
 ## 1CE
 
 - `GET /api/library/files/items` lists beats and packs (cached 60 s).

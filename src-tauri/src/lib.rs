@@ -60,11 +60,17 @@ fn preview_audio_name(title: String, detected_key: Option<String>, template: Str
     naming::preview_audio_title(&title, detected_key.as_deref(), &template)
 }
 
+/// The only way to show the main window: closing it leaves the app running, so who opens it again
+/// may have missed a new version.
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        let closed = !window.is_visible().unwrap_or(true);
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+        if closed {
+            update::opened(app);
+        }
     }
 }
 

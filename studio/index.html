@@ -84,6 +84,7 @@ h3{margin:0;font:700 19px/1.1 var(--cond);text-transform:uppercase;letter-spacin
 .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);background:#141416;border:1px solid #a78bfa44;padding:10px 18px;border-radius:999px;opacity:0;transition:.25s;z-index:99;pointer-events:none;font-weight:600;display:flex;align-items:center;gap:9px;box-shadow:0 14px 40px #000a}
 .toast::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ac);box-shadow:0 0 9px var(--ac)}
 body.has-dock .toast{bottom:104px}
+.toast.on button{pointer-events:auto;font-weight:700;font-size:13px}
 .toast.on{opacity:1;transform:translateX(-50%)}
 .sd{width:6px;height:6px;border-radius:50%;flex:none;background:var(--ac);box-shadow:0 0 7px var(--ac)}
 .sd.pub{background:var(--ok);box-shadow:0 0 7px #86efac88}
@@ -351,7 +352,7 @@ body.has-dock .cal{padding-bottom:100px}
 .tlist{background:#0e0e10;border:1px solid var(--ln);border-radius:18px;padding:6px 10px 10px}
 .tact{display:flex;gap:6px;justify-content:flex-end;align-items:center}
 .otl.arr,.otl.arr *{cursor:grabbing!important}
-.trh,.trk{display:grid;grid-template-columns:30px 46px minmax(0,1fr) 74px 56px 176px 82px 76px 236px;align-items:center;gap:12px;padding:7px 10px}
+.trh,.trk{display:grid;grid-template-columns:30px 46px minmax(0,1fr) 74px 56px 176px 104px 82px 76px 236px;align-items:center;gap:12px;padding:7px 10px}
 .trh{font:700 12px/1 var(--cond);letter-spacing:.14em;text-transform:uppercase;color:var(--mu2);padding-top:12px;padding-bottom:12px;border-bottom:1px solid var(--ln)}
 .trk{border-radius:12px;border-bottom:1px solid #ffffff07}
 .trk:hover{background:#ffffff07}
@@ -366,7 +367,16 @@ body.has-dock .cal{padding-bottom:100px}
 .trk.on .nm b{color:var(--ac2)}
 .trk .nm small{color:var(--mu);font-size:11px}
 .trk .nm small.ttp{display:block;overflow-wrap:anywhere}
-@media(max-width:1100px){.trh,.trk{grid-template-columns:30px 46px minmax(0,1fr) 74px 56px 130px 112px}.trh>:nth-child(7),.trh>:nth-child(8),.trk>:nth-child(7),.trk>:nth-child(8){display:none}.trk .tact{flex-wrap:wrap}}
+/* falta espaço: primeiro sai Posted, depois Date, depois o número da linha; Stems fica sempre */
+@media(max-width:1400px){.trh,.trk{grid-template-columns:30px 46px minmax(0,1fr) 74px 56px 160px 104px 82px 236px}.trh>:nth-child(9),.trk>:nth-child(9){display:none}}
+@media(max-width:1100px){.trh,.trk{grid-template-columns:30px 46px minmax(0,1fr) 74px 56px 130px 96px 112px}.trh>:nth-child(8),.trk>:nth-child(8){display:none}.trk .tact{flex-wrap:wrap}}
+@media(max-width:1000px){.trh,.trk{grid-template-columns:46px minmax(0,1fr) 68px 50px 112px 92px 108px;column-gap:8px}.trh>:first-child,.trk>:first-child{display:none}}
+.stc{display:inline-block;font-size:12px;font-weight:600;line-height:1.3;cursor:default}
+.stc.ok{color:var(--ok)}.stc.pode{color:var(--ac2)}.stc.deve{color:#d6d2dc}.stc.bad{color:#ff8a8f}
+button.stc{display:block;border:0;background:none;padding:4px 0;text-align:left;color:var(--warn);cursor:pointer}
+button.stc:hover{text-decoration:underline}
+.trst{margin:0 10px 0 22px;padding:10px 14px;border-left:2px solid #fbbf2455;background:#ffffff04;font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
+.trst p{margin:0}.trst b{font-weight:600}
 .locs{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
 .loc{font-style:normal;display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid #ffffff24;border-radius:999px;padding:3px 8px;font:700 10.5px/1.2 var(--cond);letter-spacing:.08em;text-transform:uppercase;color:#d6d2dc;cursor:default}
 .loc.on{border-color:#a78bfa66;color:var(--ac2);background:#a78bfa14}
@@ -376,7 +386,13 @@ body.has-dock .cal{padding-bottom:100px}
 .trk.sub .ix{display:flex;justify-content:center;color:var(--ac2)}
 .trk .nm small.msong{color:var(--ac2)}
 .mtog{display:flex;width:max-content;align-items:center;gap:4px;font-size:11px;margin-top:2px;padding:0}
-.bnote{display:flex;gap:14px;flex-wrap:wrap;margin:-4px 0 12px;font-size:12.5px}
+.bsub{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;margin:-2px 0 12px}
+.bsub .seg small{font-size:11px;opacity:.6;font-weight:700}
+.bnote{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;flex:1 1 300px;font-size:12.5px;min-height:24px}
+.bnote .hint{margin:0}
+.acvst{display:inline-flex;align-items:center;gap:6px}.acvst .spin{width:12px;height:12px}
+.acvst button{display:grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:50%;background:none;color:inherit}
+.acvst button:hover{color:var(--tx);background:#8883}
 .dplay{position:relative;width:46px;height:46px;border:0;padding:0;background:none;border-radius:50%}
 .dplay .rdisc{width:46px;height:46px;box-shadow:0 4px 14px #0008;border:1px solid #ffffff14}
 .dplay i{position:absolute;inset:0;display:grid;place-items:center;color:#fff;border-radius:50%;background:#0a0a0b8c;opacity:0;transition:opacity .15s;font-style:normal}
@@ -1045,7 +1061,9 @@ const nf=n=>n>=1e4?(n/1e3).toFixed(1)+'K':Math.round(n).toLocaleString('en-US');
 const sum=a=>a.reduce((s,x)=>s+x,0);
 function mul(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function hs(s){let h=2166136261;for(const c of String(s))h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0}
-function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),2600)}
+function toast(t,rot,fn){const e=$('#toast');e.textContent=t;
+ if(fn){const b=document.createElement('button');b.className='lnk';b.textContent=rot;b.onclick=()=>{e.classList.remove('on');fn()};e.append(b)}
+ e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),fn?7000:2600)}
 const iniciais=t=>String(t||'?').replace(/[^\p{L}\p{N} ]/gu,'').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'?';
 // capas: os mesmos modelos de CD da 1CE (sem texto), escolhidos de forma fixa por beat
 const CDS=[0,1,3,16,17,20,22,24,26,6,7,2];
@@ -1099,7 +1117,7 @@ function render(top){
  m.scrollTop=top?0:st;
  // o mixer de stems só toca com a aba Stems aberta
  if(view!=='rev'||RV.aba!=='stems')mxPara();
- if(view==='rev')rvDepois();else if(view==='conf')ajDepois();else if(view==='exp')exDepois();else if(view==='tim')tmDepois();else if(view==='pitch')ptDepois();
+ if(view==='rev')rvDepois();else if(view==='conf')ajDepois();else if(view==='exp')exDepois();else if(view==='tim')tmDepois();else if(view==='pitch')ptDepois();else if(view==='beats')acvEntra();
  // o editor esconde o player; se outro beat estiver tocando, pausa para não ficar som sem controle
  if(view==='editor'){if(!A.paused&&!(C&&C.beat&&PL.id===C.beat.id))A.pause();rEd()}
  drawer();prog();
@@ -1683,20 +1701,45 @@ function confirmar(){const q=C.q,now=Date.now();
 
 // ---------- beats ----------
 // Só beats reais: as pastas deste PC (Ajustes + pasta Projects do export), a biblioteca 1CE e os armazenamentos conectados.
-const BV={q:'',lim:60,f:'all',abre:new Set()};
+const BV={q:'',lim:60,f:'all',st:'any',abre:new Set()};
 const MQ='1CE DESKTOP ✦ BEATS ✦ '.repeat(8);
-const ACV={itens:null,fontes:{},carr:false,erro:null,g:0};
+// A última lista fica na tela enquanto outra é lida. velho = algo mudou depois da última leitura; lido = hora em que o motor leu;
+// em = hora da última tentativa. A lista guardada no PC (salvo=1) só serve na primeira abertura, nunca depois de sair ou trocar de conta.
+const ACV={itens:null,fontes:{},carr:false,erro:null,g:0,lido:0,em:0,velho:false,salvo:true,sig:''};
+const ACV_REC=5*60e3;
 const REMOTOS=new Map();
 const LOCN={pc:'This PC',onece:'1CE',samply:'Samply',drive:'Google Drive',dropbox:'Dropbox',onedrive:'OneDrive',traktrain:'Traktrain',semtt:'Not on Traktrain'}
 // id que o player usa: o áudio do PC quando existe; senão o da 1CE ou do provedor (passa pelo Studio)
 const tocId=it=>it.local&&it.audio?it.local:'r:'+it.id;
 const podeTocar=it=>!!((it.local&&it.audio)||it.ouvir||it.ouvir_remoto);
-function carregaAcervo(){if(ACV.carr)return;ACV.carr=true;ACV.erro=null;const g=++ACV.g;
- api('/api/acervo').then(j=>{if(g!==ACV.g)return;ACV.itens=j.beats||[];ACV.fontes=j.fontes||{};REMOTOS.clear();
-  ACV.itens.forEach(it=>{(it.musicas||[]).forEach((m,k)=>{if(m.ouvir){const id=muSubId(it,k);REMOTOS.set(id,{id,nome:m.nome,data:it.data,collab:m.artista?[m.artista]:[],audio:true,ouvir:m.ouvir,remoto:true})}});
-   if(!podeTocar(it)||(it.local&&it.audio))return;const id=tocId(it);
-   REMOTOS.set(id,{id,nome:it.nome,bpm:it.bpm,tom:it.tom,data:it.data,collab:it.collab||[],audio:true,ouvir:it.ouvir||it.ouvir_remoto,remoto:true})})})
- .catch(e=>{if(g===ACV.g)ACV.erro=e.message}).finally(()=>{if(g!==ACV.g)return;ACV.carr=false;rBeats()})}
+// devolve false quando veio a mesma lista: aí não há o que redesenhar
+function poeAcervo(j){ACV.lido=j.lido||0;const sig=JSON.stringify([j.beats,j.fontes]);if(ACV.itens&&sig===ACV.sig)return false;
+ ACV.sig=sig;ACV.itens=j.beats||[];ACV.fontes=j.fontes||{};
+ // o que está tocando e a fila continuam valendo mesmo se saíram da lista
+ const fica=new Set([PL.id,...PL.fila]);[...REMOTOS.keys()].forEach(k=>{if(!fica.has(k))REMOTOS.delete(k)});
+ ACV.itens.forEach(it=>{(it.musicas||[]).forEach((m,k)=>{if(m.ouvir){const id=muSubId(it,k);REMOTOS.set(id,{id,nome:m.nome,data:it.data,collab:m.artista?[m.artista]:[],audio:true,ouvir:m.ouvir,remoto:true})}});
+  if(!podeTocar(it)||(it.local&&it.audio))return;const id=tocId(it);
+  REMOTOS.set(id,{id,nome:it.nome,bpm:it.bpm,tom:it.tom,data:it.data,collab:it.collab||[],audio:true,ouvir:it.ouvir||it.ouvir_remoto,remoto:true})});
+ return true}
+async function carregaAcervo(){if(ACV.carr)return;const g=++ACV.g,vale=()=>g===ACV.g;
+ Object.assign(ACV,{carr:true,erro:null,velho:false});STV.err=0;acvNotas();
+ if(ACV.salvo){ACV.salvo=false;try{const j=await api('/api/acervo?salvo=1');if(vale()&&j.beats&&poeAcervo(j)){rBeats(true);stEspera()}}catch(e){}
+  if(!vale())return}
+ let mudou=!ACV.itens;
+ try{const j=await api('/api/acervo');if(!vale())return;mudou=poeAcervo(j)||mudou}
+ catch(e){if(!vale())return;ACV.erro=e.message||'No answer from the app';ACV.velho=true}
+ ACV.carr=false;ACV.em=Date.now();if(mudou)rBeats(true);else acvNotas();stEspera();
+ // algo mudou no meio desta leitura: lê mais uma vez
+ if(ACV.velho&&!ACV.erro&&view==='beats')carregaAcervo()}
+// ao abrir a aba: lista recente não é lida de novo; depois de um erro, espera um minuto
+function acvEntra(){stEspera();if(ACV.carr)return;const t=Date.now()-ACV.em;
+ if(ACV.erro?t>60e3:!ACV.itens||ACV.velho||t>ACV_REC)carregaAcervo()}
+// algo mudou nos beats: a lista continua e é atualizada já, ou quando a aba abrir
+function pedeAcervo(){ACV.velho=true;if(view==='beats')carregaAcervo()}
+// saiu, trocou de conta ou desconectou um serviço: nada da lista antiga fica, e a leitura que estava no meio não vale
+function acvLimpa(){Object.assign(ACV,{itens:null,fontes:{},carr:false,erro:null,g:ACV.g+1,lido:0,em:0,velho:false,salvo:false,sig:''});
+ PL.fila=PL.fila.filter(x=>x===PL.id||!REMOTOS.has(x));[...REMOTOS.keys()].forEach(k=>{if(k!==PL.id)REMOTOS.delete(k)});
+ if(BV.f!=='pc')BV.f='all';if(view==='beats'){rBeats();carregaAcervo()}}
 function baseBeats(){return ACV.itens||BEATS.map(b=>({id:b.id,nome:b.nome,bpm:b.bpm,tom:b.tom,data:b.data,collab:b.collab,local:b.id,audio:!!b.audio,stems:b.stems,locais:[{tipo:b.nuvem||'pc',lugar:b.lugar||b.origem||'',caminho:b.pasta}]}))}
 // Traktrain: quem compara é o motor. A tela só lê o resultado, e só quando a lista de lá veio inteira e sem erro;
 // fora disso o chip 'Not on Traktrain' não aparece e nenhum beat conta como faltando.
@@ -1705,42 +1748,92 @@ const ttSt=it=>ttOk()&&!it.musica&&it.traktrain?it.traktrain.st:null;
 const temLoc=(it,k)=>k==='semtt'?ttSt(it)==='falta':it.locais.some(l=>l.tipo===k);
 function ttNota(){const t=(ACV.fontes||{}).traktrain;if(!t)return '';
  if(ttOk())return (t.aviso?`<span class="hint warn">${esc(t.aviso)}</span>`:'')+(t.fora>0?`<span class="hint">${t.fora} ${t.fora===1?'beat was':'beats were'} not compared (the name suggests vocals or has no title).</span>`:'');
- return `<span class="hint ${t.erro?'bad':'warn'}">${t.erro?'Traktrain: '+esc(t.erro):'Traktrain: the list did not load completely.'} No beat is marked as missing until the full list loads. ${ACV.carr?'':'<button class="lnk" onclick="carregaAcervo();rBeats()">Try again</button>'}</span>`}
+ return `<span class="hint ${t.erro?'bad':'warn'}">${t.erro?'Traktrain: '+esc(t.erro):'Traktrain: the list did not load completely.'} No beat is marked as missing until the full list loads. ${acvDnv()}</span>`}
+// Stems: o motor diz se o beat já tem, se consegue exportar ou o que falta. O voto 'no' da Review vale para os stems que já existem.
+const ST_F=[['any','Any stems'],['ok','Stems ready'],['falta','Missing sounds']];
+const ST_PQ={sem_projeto:'No FL Studio project found on this PC for this beat.',varios_flp:'This beat has more than one FL Studio project, so the app cannot tell which one to check.',ilegivel:'The app could not read the FL Studio project.',sem_lista_plugins:'The app has no list of the plugins installed on this PC, so it cannot check the project.',verificando:'Still checking the project.',duvida:'The app is not sure that FL Studio will find every sound.'};
+const stDe=it=>it.stems_st||{};
+const stRuim=x=>x.voto==='no'&&(!x.st||x.st==='tem');
+const stPassa=(it,k)=>{const x=stDe(it);return k==='any'||(k==='falta'?x.st==='falta':!it.musica&&!stRuim(x)&&['tem','confirmado','provavel'].includes(x.st))};
+// dúvida: o motor leu o projeto, mas não garante estes nomes. As listas podem vir vazias e, quando longas, só os 5 primeiros cabem no aviso
+const stDuv=x=>[['Plugins',x.plugins],['Samples',x.samples]].filter(([,l])=>l&&l.length).map(([t,l])=>` ${t} to check: ${l.slice(0,5).join(', ')}${l.length>5?` and ${l.length-5} more`:''}.`).join('');
+function stCel(it){const x=stDe(it),n=(x.plugins||[]).length+(x.samples||[]).length,t=(c,tx,d)=>`<span class="stc ${c}"${d?` title="${esc(d)}"`:''}>${tx}</span>`;
+ if(stRuim(x))return t('bad','Stems marked wrong','You marked these stems as wrong in Review.');
+ if(x.st==='tem')return t('ok','Has stems',(x.onde||[]).map(k=>k==='pc'?'On this PC':'In '+(LOCN[k]||k)).join(' · '));
+ if(x.st==='confirmado')return t('pode','Can export');
+ if(x.st==='provavel')return t('deve','Should export','Every sound was found. Only a real export proves it.');
+ if(x.st==='falta')return n?`<button class="stc" aria-expanded="${BV.abre.has('st:'+it.id)}" title="Show what is missing" onclick="bvMus('st:'+this.closest('.trk').dataset.it)">Missing ${n} ${BV.abre.has('st:'+it.id)?'▴':'▾'}</button>`:t('','Missing sounds');
+ const pq=esc((ST_PQ[x.motivo]||'Not checked yet.')+(x.motivo==='duvida'?stDuv(x):''));return `<span class="mu2" role="img" title="${pq}" aria-label="${pq}">—</span>`}
+function stFalta(it){const x=stDe(it);if(x.st!=='falta'||!BV.abre.has('st:'+it.id))return '';
+ const p=(t,l)=>l&&l.length?`<p><b>${t}:</b> <span class="mu">${l.map(esc).join(', ')}</span></p>`:'',h=p('Missing plugins',x.plugins)+p('Missing samples',x.samples);return h&&`<div class="trst">${h}</div>`}
+const acvDnv=()=>ACV.carr?'':'<button class="lnk" onclick="carregaAcervo()">Try again</button>';
+const acvHora=()=>{const t=ACV.lido*1000;return (dia(t)===dia(Date.now())?'':ptD(ACV.lido)+', ')+fh(t)};
+function stVendo(){const n=(ACV.itens||[]).filter(it=>stDe(it).motivo==='verificando').length;return n?`<span class="mu">Still checking stems in ${n} ${n===1?'project':'projects'}.</span>`:''}
+// Enquanto o motor confere projetos, a aba aberta e visível pergunta só pelos stems: a cada 3 s, uma vez por vez, e para após 3 falhas seguidas
+const STV={t:0,on:false,err:0};
+const stVale=()=>(ACV.itens||[]).some(it=>stDe(it).motivo==='verificando')&&view==='beats'&&!document.hidden;
+function stEspera(){if(!STV.t&&!STV.on&&STV.err<3&&stVale())STV.t=setTimeout(stPergunta,3000)}
+async function stPergunta(){STV.t=0;if(!stVale())return;const L=ACV.itens;STV.on=true;
+ // resposta pedida para outra lista não vale: a nova já trouxe o estado dela
+ try{const j=await api('/api/acervo/stems');if(L===ACV.itens){if(!j.stems)throw new Error('No stems');STV.err=0;stPoe(j)}}catch(e){if(L===ACV.itens)STV.err++}
+ STV.on=false;stEspera()}
+function stPoe(j){const ids=()=>listaBeats().map(it=>it.id).join(),a=ids(),mud=[];
+ ACV.itens.forEach(it=>{let x=j.stems[it.id]||it.stems_st;
+  // a checagem acabou e este beat não veio na resposta: deixa de constar como em andamento
+  if(j.verificando===0&&x&&x.motivo==='verificando')x={...x,motivo:null};
+  if(JSON.stringify(x)!==JSON.stringify(it.stems_st)){it.stems_st=x;mud.push(it)}});
+ if(!mud.length)return;ACV.sig=JSON.stringify([ACV.itens,ACV.fontes]);
+ if(ids()!==a)rBeats(true);else stPinta(mud)}
+// só as células, as contagens e o aviso: nada mais na página é refeito
+function stPinta(mud){if(view!=='beats')return;const m=new Map(mud.map(it=>[it.id,it]));
+ document.querySelectorAll('#tlist .trk[data-it]').forEach(r=>{const it=m.get(r.dataset.it);if(!it)return;const c=r.querySelector('.stcel'),f=c.contains(document.activeElement);
+  r.querySelector('.locs').innerHTML=selos(it);c.innerHTML=stCel(it);if(f){const b=c.querySelector('button');if(b)b.focus({preventScroll:true})}
+  const d=r.nextElementSibling;if(d&&d.classList.contains('trst'))d.remove();r.insertAdjacentHTML('afterend',stFalta(it))});
+ const t=document.createElement('div');t.innerHTML=bvFiltros().join('');const n=t.querySelectorAll('small');
+ document.querySelectorAll('.xbar .chip small,.bsub .seg small').forEach((e,i)=>{if(n[i])e.textContent=n[i].textContent});acvNotas()}
+function acvNotasHTML(){const F=ACV.fontes||{},h=ACV.itens&&ACV.lido?acvHora():'';
+ return [ACV.carr?`<span class="mu acvst" role="status"><span class="spin"></span>${ACV.itens?'Updating…':'Checking 1CE and your connected storage…'}</span>`
+  :ACV.erro?`<span class="hint bad" role="alert">Could not update your beats: ${esc(ACV.erro.replace(/\.$/,''))}.${h?` Showing the list from ${h}.`:''} ${acvDnv()}</span>`
+  :ACV.itens?`<span class="mu acvst">Updated${h?' '+h:''}<button title="Update now" aria-label="Update your beats now" onclick="carregaAcervo()">${ic('refresh',13)}</button></span>`:'',stVendo(),
+  ...Object.entries(F).filter(([k,v])=>v&&v.erro&&k!=='traktrain').map(([k,v])=>`<span class="hint bad">${esc(LOCN[k]||k)}: ${esc(v.erro)} ${acvDnv()}</span>`),ttNota(),
+  F.onece&&F.onece.conectado===false?`<span class="mu">1CE account not connected. <a href="#" onclick="go('conf');return false">Connect in Settings</a></span>`:''].filter(Boolean).join('')}
+// só a linha de avisos: a lista, a busca e a rolagem ficam como estão
+function acvNotas(){const e=view==='beats'&&$('#bnote');if(e)e.innerHTML=acvNotasHTML()}
 const ttPar=it=>ttSt(it)==='possivel'?`<small class="ttp">Possible match on Traktrain: ${(it.traktrain.nomes||[]).map(n=>`“${esc(n)}”`).join(', ')}</small>`:'';
 function listaBeats(){const q=BV.q.trim().toLowerCase();
- return baseBeats().filter(it=>(BV.f==='all'||temLoc(it,BV.f))&&(!q||it.nome.toLowerCase().includes(q)||String(it.bpm||'').startsWith(q)))}
+ return baseBeats().filter(it=>(BV.f==='all'||temLoc(it,BV.f))&&stPassa(it,BV.st)&&(!q||it.nome.toLowerCase().includes(q)||String(it.bpm||'').startsWith(q)))}
 const TTST={publicado:'Published',rascunho:'Draft',privado:'Private',nao_listado:'Unlisted'};
 function selos(it){const tt=it.locais.filter(l=>l.tipo==='traktrain'),sts=[...new Set(tt.map(l=>TTST[l.status]).filter(Boolean))].join(', ');
  return it.locais.filter(l=>l.tipo!=='traktrain'||l===tt[0]).map(l=>{
   if(l.tipo==='traktrain')return `<i class="loc sv" title="Traktrain${sts?' · '+sts:''}">Traktrain</i>`;
  if(l.tipo==='pc')return `<i class="loc" title="${esc(l.caminho||'On this PC')}">PC · ${esc(l.lugar||'')}</i>`;
- if(l.tipo==='onece')return `<i class="loc on" title="In your 1CE library${l.stems?' · with stems':''}">1CE${l.stems?' · stems':''}</i>`;
+ if(l.tipo==='onece')return `<i class="loc on" title="In your 1CE library${l.stems?' · with stems':''}">1CE${l.stems&&stDe(it).st!=='tem'?' · stems':''}</i>`;
  const n=LOCN[l.tipo]||l.tipo;return `<i class="loc sv" title="${esc(n)}${l.projeto?' · '+esc(l.projeto):''}${l.caminho?' · '+esc(l.caminho):''}">${esc(n)}${l.tipo==='drive'&&l.lugar&&!l.gd?' · '+esc(l.lugar):''}</i>`}).join('')}
-function vBeats(){if(BV.f==='semtt'&&ACV.itens&&!ttOk())BV.f='all';if(!ACV.itens&&!ACV.carr&&!ACV.erro)setTimeout(carregaAcervo);
- const base=baseBeats(),l=listaBeats(),F=ACV.fontes||{},n=k=>base.filter(it=>temLoc(it,k)).length;
- const ks=['pc',...(F.onece&&F.onece.conectado!==false?['onece']:[]),...Object.keys(F).filter(k=>!['pc','onece'].includes(k)),...(ttOk()?['semtt']:[])];
- const chips=[['all','All',base.length],...ks.map(k=>[k,LOCN[k]||k,n(k)])].map(([k,t,c])=>`<button class="chip ${BV.f===k?'on':''}" onclick="BV.f='${k}';BV.lim=60;rBeats()">${esc(t)} <small>${c}</small></button>`).join('');
- const notas=[ACV.carr?`<span class="mu"><span class="spin" style="display:inline-block;vertical-align:-3px;margin-right:6px"></span>Checking 1CE and your connected storage…</span>`:'',
-  ACV.erro?`<span class="hint bad">${esc(ACV.erro)}</span>`:'',
-  ...Object.entries(F).filter(([k,v])=>v&&v.erro&&k!=='traktrain').map(([k,v])=>`<span class="hint bad">${esc(LOCN[k]||k)}: ${esc(v.erro)}</span>`),ttNota(),
-  F.onece&&F.onece.conectado===false?`<span class="mu">1CE account not connected. <a href="#" onclick="go('conf');return false">Connect in Settings</a></span>`:''].filter(Boolean).join('');
+const bvKs=()=>{const F=ACV.fontes||{};return ['pc',...(F.onece&&F.onece.conectado!==false?['onece']:[]),...Object.keys(F).filter(k=>!['pc','onece'].includes(k)),...(ttOk()?['semtt']:[])]};
+// [chips de origem, filtro de stems]; as contagens de um já consideram a escolha do outro
+function bvFiltros(){const base=baseBeats(),bSt=base.filter(it=>stPassa(it,BV.st)),bF=base.filter(it=>BV.f==='all'||temLoc(it,BV.f)),n=k=>bSt.filter(it=>temLoc(it,k)).length;
+ return [[['all','All',bSt.length],...bvKs().map(k=>[k,LOCN[k]||k,n(k)])].map(([k,t,c])=>`<button class="chip ${BV.f===k?'on':''}" onclick="BV.f='${k}';BV.lim=60;rBeats()">${esc(t)} <small>${c}</small></button>`).join(''),
+  base.some(it=>it.stems_st)?`<div class="seg" role="group" aria-label="Filter by stems">${ST_F.map(([k,t])=>`<button class="${BV.st===k?'on':''}" aria-pressed="${BV.st===k}" onclick="BV.st='${k}';BV.lim=60;rBeats()">${t} <small>${bF.filter(it=>stPassa(it,k)).length}</small></button>`).join('')}</div>`:'']}
+function vBeats(){const ks=bvKs(),base=baseBeats();
+ if(ACV.itens&&!ks.includes(BV.f))BV.f='all';if(!base.some(it=>it.stems_st))BV.st='any';
+ const l=listaBeats(),[chips,seg]=bvFiltros();
  const np=ks.filter(k=>k!=='semtt').length,comAu=base.filter(podeTocar).length,nb=base.filter(it=>!it.musica).length,ns=base.reduce((s,it)=>s+(it.musica?1:0)+(it.musicas||[]).length,0);
  return `<div class="pad"><div class="wrap"><div class="thd"><div><span class="badge">your beats · read only</span><h1 class="big chrome">Beats</h1><p class="mu">${nb} beats${ns?` · ${ns} ${ns===1?'song':'songs'} with vocals`:''} · ${comAu} with audio · ${np} ${np===1?'place':'places'}</p></div>
   <button class="btn s" onclick="ajProvModal()">${ic('plus',14)} Add storage</button></div>
   <div class="mq" aria-hidden="true"><div class="mqi"><span>${MQ}</span><span>${MQ}</span></div></div>
   <div class="tbar xbar"><div class="chips">${chips}</div><input class="srch" placeholder="Search beat or BPM" aria-label="Search beats" value="${esc(BV.q)}" oninput="BV.q=this.value;BV.lim=60;rBeats()" id="bq"></div>
-  ${notas?`<div class="bnote">${notas}</div>`:''}
+  <div class="bsub">${seg}<div class="bnote" id="bnote">${acvNotasHTML()}</div></div>
   <div class="tlist" id="tlist">${tabBeats(l,base)}</div></div></div>`}
 function postadoEm(b){const ps=S.posts.filter(p=>p.beat&&p.beat!=='—'&&b.nome.toLowerCase().includes(p.beat.toLowerCase()));const rs=[...new Set(ps.flatMap(p=>p.alvos.filter(a=>a.status!=='atencao').map(a=>a.rede)))];return rs.length?rs.map(r=>ni(r,14)).join(' '):'<span class="mu2">—</span>'}
-function tabBeats(l,base){if(!base.length)return ACV.carr||!ACV.itens?carrHTML('Loading your beats…'):`<p class="empty">No beats found yet. Add a beats folder in Settings or connect your 1CE account.</p>`;
+function tabBeats(l,base){if(!base.length)return ACV.erro&&!ACV.itens?'<p class="empty">Could not read your beats.</p>':ACV.carr||!ACV.itens?carrHTML('Loading your beats…'):`<p class="empty">No beats found yet. Add a beats folder in Settings or connect your 1CE account.</p>`;
  if(!l.length)return '<p class="empty">Nothing found.</p>';
- return `<div class="trh"><span>#</span><span></span><span>Name</span><span>BPM</span><span>Key</span><span>Where</span><span>Date</span><span>Posted</span><span></span></div>
+ return `<div class="trh"><span>#</span><span></span><span>Name</span><span>BPM</span><span>Key</span><span>Where</span><span>Stems</span><span>Date</span><span>Posted</span><span></span></div>
  ${l.slice(0,BV.lim).map((it,i)=>{const id=tocId(it),au=podeTocar(it),on=PL.id===id,pl=on&&!A.paused,co=(it.collab||[]).join(' · '),lc=it.local&&it.audio,ms=it.musicas||[],ab=ms.length&&BV.abre.has(it.id);
   const sub=it.musica?`<small class="msong">Song with vocals${it.artista?' · '+esc(it.artista):''}</small>`:co?`<small>${esc(co)}</small>`:'';
   const tog=ms.length?`<button class="lnk mtog" aria-expanded="${!!ab}" onclick="bvMus(this.closest('.trk').dataset.it)">${ic('mic',11)} ${ms.length} ${ms.length===1?'song':'songs'} ${ab?'▴':'▾'}</button>`:'';
   return `<div class="trk ${on?'on':''} ${au?'':'semau'}" data-id="${esc(id)}" data-it="${esc(it.id)}"><span class="ix">${p2(i+1)}</span><button class="dplay ${pl?'pl':''}" ${au?'':'disabled'} title="${au?(pl?'Pause':'Play'):'No audio file yet'}" aria-label="${pl?'Pause':'Play'} ${esc(it.nome)}" onclick="tocarLista(this.closest('.trk').dataset.id)">${rdisc(id,on)}<i data-k="${pl?'p':'l'}">${ic(pl?'lpause':'lplay',14)}</i></button>
   <span class="nm" title="${esc(it.nome)}"><b>${esc(it.nome)}</b>${sub}${ttPar(it)}${tog}</span><span>${it.bpm?`<i class="tg">${it.bpm} BPM</i>`:'<span class="mu2">—</span>'}</span><span>${it.tom?`<i class="tg">${esc(it.tom)}</i>`:'<span class="mu2">—</span>'}</span>
-  <span class="locs">${selos(it)}</span><span class="mu sm">${fdata(it.data)||'—'}</span><span>${postadoEm(it)}</span><span class="tact"><button class="ib" title="Change cover" aria-label="Change cover of ${esc(it.nome)}" onclick="abreCapas(this.closest('.trk').dataset.id)">${ic('img',15)}</button>${lc?`<button class="btn s" onclick="criarDoBeat('${it.local}')">Create video</button>`:''}${it.local?`<button class="btn s" onclick="exDoBeat('${it.local}')" title="Export this beat with FL Studio (1CE Desktop app)">Export</button>`:''}</span></div>${ab?subMus(it):''}`}).join('')}
+  <span class="locs">${selos(it)}</span><span class="stcel">${stCel(it)}</span><span class="mu sm">${fdata(it.data)||'—'}</span><span>${postadoEm(it)}</span><span class="tact"><button class="ib" title="Change cover" aria-label="Change cover of ${esc(it.nome)}" onclick="abreCapas(this.closest('.trk').dataset.id)">${ic('img',15)}</button>${lc?`<button class="btn s" onclick="criarDoBeat('${it.local}')">Create video</button>`:''}${it.local?`<button class="btn s" onclick="exDoBeat('${it.local}')" title="Export this beat with FL Studio (1CE Desktop app)">Export</button>`:''}</span></div>${stFalta(it)}${ab?subMus(it):''}`}).join('')}
  ${l.length>BV.lim?`<div style="text-align:center;padding:12px"><button class="btn s" onclick="BV.lim+=60;rBeats()">Show more</button></div>`:''}`}
 function tocarLista(id){tocar(id,null,null,filaBeats())}
 // músicas com voz feitas no beat: linhas abaixo dele, tocam pelo mesmo player
@@ -1748,7 +1841,7 @@ const muSubId=(it,k)=>'m:'+it.id+':'+k;
 function bvMus(itId){if(BV.abre.has(itId))BV.abre.delete(itId);else BV.abre.add(itId);rBeats()}
 function subMus(it){return (it.musicas||[]).map((m,k)=>{const id=muSubId(it,k),au=!!m.ouvir&&REMOTOS.has(id),on=PL.id===id,pl=on&&!A.paused;
  return `<div class="trk sub ${on?'on':''} ${au?'':'semau'}" data-id="${esc(id)}"><span class="ix">${ic('mic',13)}</span><button class="dplay ${pl?'pl':''}" ${au?'':'disabled'} title="${au?(pl?'Pause':'Play'):'No audio file yet'}" aria-label="${pl?'Pause':'Play'} ${esc(m.nome)}" onclick="tocarLista(this.closest('.trk').dataset.id)">${rdisc(id,on)}<i data-k="${pl?'p':'l'}">${ic(pl?'lpause':'lplay',14)}</i></button>
- <span class="nm" title="${esc(m.nome)}"><b>${esc(m.nome)}</b><small class="msong">Song with vocals${m.artista?' · '+esc(m.artista):''}</small></span><span><span class="mu2">—</span></span><span><span class="mu2">—</span></span><span class="locs">${(m.lugares||[m.lugar]).filter(Boolean).map(g=>`<i class="loc ${g==='1CE'?'on':g==='PC'?'':'sv'}">${esc(g==='PC'?'PC folder':g)}</i>`).join('')}</span><span></span><span></span><span></span></div>`}).join('')}
+ <span class="nm" title="${esc(m.nome)}"><b>${esc(m.nome)}</b><small class="msong">Song with vocals${m.artista?' · '+esc(m.artista):''}</small></span><span><span class="mu2">—</span></span><span><span class="mu2">—</span></span><span class="locs">${(m.lugares||[m.lugar]).filter(Boolean).map(g=>`<i class="loc ${g==='1CE'?'on':g==='PC'?'':'sv'}">${esc(g==='PC'?'PC folder':g)}</i>`).join('')}</span><span></span><span></span><span></span><span></span></div>`}).join('')}
 // marca o que está tocando sem redesenhar as listas (evita piscar as capas)
 function marcaBeats(){const tocando=!A.paused;
  document.querySelectorAll('.trk[data-id]').forEach(r=>{const on=r.dataset.id===PL.id,pl=on&&tocando;r.classList.toggle('on',on);
@@ -1757,7 +1850,16 @@ function marcaBeats(){const tocando=!A.paused;
  document.querySelectorAll('.brow[data-id]').forEach(r=>{const on=r.dataset.id===PL.id,pl=on&&tocando;r.querySelector('.rdisc').classList.toggle('is-active',on);
   const b=r.querySelector('.pl'),k=pl?'p':'l';if(b.dataset.k!==k){b.dataset.k=k;b.innerHTML=ic(pl?'pause':'play',11);b.title=pl?'Pause':'Play'}});
  const cp=document.querySelector('.cv .capa');if(cp)cp.classList.toggle('is-active',!!(C&&C.beat&&PL.id===C.beat.id))}
-function rBeats(){if(view!=='beats')return;const i=$('#bq'),had=document.activeElement===i,pos=i&&i.selectionStart;const m=$('#main'),st=m.scrollTop;m.innerHTML=vBeats();m.scrollTop=st;if(had){const j=$('#bq');j.focus();j.setSelectionRange(pos,pos)}}
+// chegou=true: a lista mudou sem a pessoa pedir. A linha que estava no alto da tela continua no mesmo lugar, e o foco também
+function rBeats(chegou){if(view!=='beats')return;const m=$('#main'),st=m.scrollTop,at=document.activeElement,i=$('#bq'),had=!!i&&at===i,sel=had&&[i.selectionStart,i.selectionEnd];
+ const linhas=()=>[...m.querySelectorAll('#tlist .trk[data-it]')],y=e=>e.getBoundingClientRect().top,tl=$('#tlist');
+ const a=chegou&&tl&&y(tl)<y(m)?linhas().find(r=>r.getBoundingClientRect().bottom>y(m)):null,ak=a&&a.dataset.it,ay=a&&y(a);
+ const den=!had&&m.contains(at),lin=den&&at.closest('.trk'),fo=den&&at.getAttribute('onclick'),fk=lin&&(lin.dataset.it||lin.dataset.id);
+ m.innerHTML=vBeats();m.scrollTop=st;
+ if(ak){const r=linhas().find(x=>x.dataset.it===ak);if(r)m.scrollTop+=y(r)-ay}
+ if(had){const j=$('#bq');j.focus({preventScroll:true});j.setSelectionRange(...sel)}
+ else if(fo){const r=lin?[...m.querySelectorAll('.trk')].find(x=>(x.dataset.it||x.dataset.id)===fk):m,b=r&&[...r.querySelectorAll('[onclick]')].find(x=>x.getAttribute('onclick')===fo);if(b)b.focus({preventScroll:true})}}
+document.addEventListener('visibilitychange',stEspera);
 function criarDoBeat(id){C=novoC();view='editor';escolherBeat(id,true);C.nome=C.base.titulo;C.tool='formato';render(true);lerOnda(C.beat)}
 
 // ---------- estatísticas ----------
@@ -1937,7 +2039,7 @@ function confirma(o){const m=$('#modal');
 const aviso=(t,msg)=>confirma({titulo:t,html:`<p class="hint bad" style="font-size:13.5px;margin-top:12px">${esc(msg)}</p>`,sem:'Got it'});
 function poeBeats(j){BEATS=(j.beats||[]).sort((a,b)=>String(b.data).localeCompare(String(a.data)));if(j.musicas_pendentes!=null)MU.pend=j.musicas_pendentes}
 // sem o rescan, o servidor devolve a última leitura das pastas, sem o que foi salvo depois
-function recarregaBeats(rele){return api('/api/beats'+(rele?'?rescan=1':'')).then(j=>{poeBeats(j);ACV.itens=null}).catch(()=>{})}
+function recarregaBeats(rele){return api('/api/beats'+(rele?'?rescan=1':'')).then(j=>{poeBeats(j);pedeAcervo()}).catch(()=>{})}
 // um som por vez: referência, mixer de stems e o player do Studio se pausam entre si
 function pausaRefs(ex){document.querySelectorAll('audio.rva').forEach(a=>{if(a!==ex&&!a.paused)a.pause()})}
 document.addEventListener('play',e=>{const a=e.target;if(!a||!a.classList||!a.classList.contains('rva'))return;pausaRefs(a);if(!A.paused)A.pause();mxPara()},true);
@@ -2034,7 +2136,7 @@ async function rnResp(r){const f=rnF(RV.sel);if(!f||RV.ocupado)return;const q=f.
  const base=r&&r!=='nada'?(q?'pc:'+q.id:m&&m.base||null):null;
  RV.ocupado=true;const d=$('#ndet');if(d)d.innerHTML=rnDetHTML();
  try{await api('/api/musicas/decidir',{chave:'samply:'+fid,r,base,nome:f.nome,artista:r==='musica'?(f.artista||null):null});
-  MU.d=null;ACV.itens=null;toast(r?(MR[r]||MR.nada).t+': saved':'Answer undone');if(r)rnSegue(fid,nx)}
+  MU.d=null;pedeAcervo();toast(r?(MR[r]||MR.nada).t+': saved':'Answer undone');if(r)rnSegue(fid,nx)}
  catch(e){toast(e.message)}
  finally{RV.ocupado=false;rnCarrega()}}
 function rnDetHTML(){const f=rnF(RV.sel);if(!f)return '<p class="empty">Pick a track from the list.</p>';
@@ -2184,7 +2286,7 @@ function muDesfaz(){const f=muIt(MU.sel);if(!f||MU.ocupado||MU.filtro!=='feitas'
   fn:()=>muEnvia(body,true)});
  muEnvia(body,false)}
 // o que muda nas outras telas depois de uma resposta
-function muMudou(t){ACV.itens=null;AJ.mig.plano=null;if(t==='pcr'||t==='1ce')SM.fila=null;if(t==='pcr')recarregaBeats();if(t==='samply'){RV.d=null;RV.pidD=null}}
+function muMudou(t){pedeAcervo();AJ.mig.plano=null;if(t==='pcr'||t==='1ce')SM.fila=null;if(t==='pcr')recarregaBeats();if(t==='samply'){RV.d=null;RV.pidD=null}}
 async function muEnvia(body,conf,bn){const ch=body.chave,t=muTipo(ch);MU.ocupado=true;muDet();
  try{const j=await api('/api/musicas/decidir',{...body,confirmar:conf});if(j.pendentes!=null)MU.pend=j.pendentes;muMudou(t);
   if(!body.r){MU.ocupado=false;toast('Answer undone');await muCarrega();return}
@@ -2387,7 +2489,7 @@ function entPoll(){const meu=++ENT.poll,ate=Date.now()+10*60*1e3;
   setTimeout(t,1500)};
  setTimeout(t,1500)}
 // o login mudou: os arquivos do Google Drive pela conta e a lista de beats dependem dele
-function entTrocou(){Object.assign(GDC,{lido:false,st:null,arqs:[],erro:null,fluxo:null,msg:null});GDC.poll++;piLimpa();imLimpa();pcLimpa();peLimpa();waLimpa();ACV.itens=null;ACV.fontes={};if(view==='beats')carregaAcervo()}
+function entTrocou(){Object.assign(GDC,{lido:false,st:null,arqs:[],erro:null,fluxo:null,msg:null});GDC.poll++;piLimpa();imLimpa();pcLimpa();peLimpa();waLimpa();acvLimpa()}
 function ajArmHTML(){const c=AJ.cfg,np=c?c.pastas.filter(p=>p.existe).length:null,nb=BEATS.filter(b=>!b.nuvem).length;
  const t=`<div class="nh">${ic('folder',18)} Storage</div><p class="mu sm">Where your beats come from. Local is always here; others show up when you add them.</p>`;
  if(!CONTAS)return t+carrHTML('Checking…');
@@ -2450,7 +2552,7 @@ async function gdEsquece(id,b){if(b)b.disabled=true;
  catch(e){if(b)b.disabled=false;GDC.msg=e.message;GDC.ruim=true;gdRe();gdSessao()}}
 function gdDesconecta(){confirma({titulo:'Disconnect Google Drive files?',ok:'Disconnect',
   html:`<p class="mu" style="margin-top:12px">1CE stops opening your Google Drive and the app forgets the files you picked. Nothing in your Drive changes.${DRV.pastas.length?' Your Google Drive for desktop folders stay.':''} To bring the files back, pick them again.</p>`,
-  fn:async()=>{try{CONTAS=await api('/api/gdrive/desconectar',{});Object.assign(GDC,{st:null,arqs:[],lido:false,msg:null});ajTrocouConta('drive');toast('Google Drive files disconnected');rTudo()}catch(e){toast(e.message)}}})}
+  fn:async()=>{try{CONTAS=await api('/api/gdrive/desconectar',{});Object.assign(GDC,{st:null,arqs:[],lido:false,msg:null});ajTrocouConta('drive',true);toast('Google Drive files disconnected');rTudo()}catch(e){toast(e.message)}}})}
 // ---------- Google Drive (pelo app Google Drive para computador) ----------
 const DRV={carr:false,lido:false,locais:[],pastas:[],erro:null};
 function drvHTML(){
@@ -2468,7 +2570,7 @@ async function drvAcha(){if(DRV.carr)return;DRV.carr=true;DRV.erro=null;drvRe();
  catch(e){DRV.erro=e.message}
  finally{DRV.carr=false;DRV.lido=true;drvRe()}}
 function drvUsa(p){const i=$('#ajk-drive');if(i){i.value=p;i.focus()}}
-async function drvSalva(lista,msg){CONTAS=await api('/api/contas/drive',{pastas:lista});ajTrocouConta('drive');toast(msg);rTudo()}
+async function drvSalva(lista,msg){CONTAS=await api('/api/contas/drive',{pastas:lista});ajTrocouConta('drive',!lista.length);toast(msg);rTudo()}
 async function drvAdd(){const i=$('#ajk-drive'),b=$('#ajb-drive'),e=$('#aje-drive'),v=(i?i.value:'').trim();if(!b)return;
  if(!v){if(e){e.className='hint warn';e.textContent='Pick or type a folder first.'}return}
  b.disabled=true;b.textContent='Reading…';
@@ -2479,14 +2581,15 @@ async function drvTira(i){const ps=DRV.pastas.map(p=>p.caminho);ps.splice(i,1);
 async function drvBaixar(){try{await api('/api/drive/baixar',{});toast('Opening the Google Drive download page in your browser')}catch(e){toast(e.message)}}
 async function ajConecta(s){const i=$('#ajk-'+s),b=$('#ajb-'+s),e=$('#aje-'+s),k=(i?i.value:'').trim();if(!b)return;const rot=b.textContent;
  if(!k){if(e){e.className='hint warn';e.textContent='Paste the key first.'}return}
- b.disabled=true;b.textContent='Checking…';
- try{CONTAS=await api('/api/contas/'+s,{chave:k});ajTrocouConta(s);if(s==='onece'){ENT.chave=false;entTrocou()}const m=$('#modal');if(m.contains(b))m.classList.remove('on');
+ b.disabled=true;b.textContent='Checking…';const tinha=conectado(s);
+ try{CONTAS=await api('/api/contas/'+s,{chave:k});ajTrocouConta(s,tinha);if(s==='onece'){ENT.chave=false;entTrocou()}const m=$('#modal');if(m.contains(b))m.classList.remove('on');
   toast(s==='onece'?'1CE account connected':SVC[s].n+' added');rTudo()}
  catch(x){b.disabled=false;b.textContent=rot;if(e){e.className='hint bad';e.textContent=x.message}}}
-function ajTrocouConta(s){
- if(s==='traktrain'){Object.assign(ACV,{itens:null,fontes:{},carr:false,erro:null,g:ACV.g+1});if(BV.f===s||BV.f==='semtt')BV.f='all';if(view==='beats')carregaAcervo();return}
+// limpa: desconectou ou trocou a chave (a lista antiga some já). Sem isso, só entrou algo novo: a lista fica e é atualizada
+function ajTrocouConta(s,limpa){if(limpa)acvLimpa();else pedeAcervo();
+ if(s==='traktrain')return;
  if(s==='drive'){SM.fila=null;Object.assign(RV,{d:null,pidD:null});Object.assign(AJ.mig,{plano:null,perr:null});if(AJ.mig.fonte==='drive')AJ.mig.pids=null;
-  recarregaBeats().then(()=>{if(view==='beats')carregaAcervo()});api('/api/config').then(c=>{AJ.cfg=c;ajCfgRe();rMig()}).catch(()=>{});return}
+  recarregaBeats();api('/api/config').then(c=>{AJ.cfg=c;ajCfgRe();rMig()}).catch(()=>{});return}
  if(s==='onece')SM.fila=null;else Object.assign(RV,{projetos:null,perr:null,d:null,pidD:null,erro:null,carr:false});
  SM.refs={};Object.assign(AJ.mig,{plano:null,perr:null});if(AJ.mig.fonte===s)AJ.mig.pids=null}
 function ajSair(s){const d=SVC[s],pv=s!=='onece',ses=!pv&&sessao1ce(),nv=!!(CONTAS&&CONTAS.drive&&CONTAS.drive.nuvem&&CONTAS.drive.nuvem.conectado);
@@ -2496,7 +2599,7 @@ function ajSair(s){const d=SVC[s],pv=s!=='onece',ses=!pv&&sessao1ce(),nv=!!(CONT
   :'The key saved on this PC is deleted. Nothing changes in your 1CE account. To come back, sign in or paste the key again.';
  confirma({titulo:pv?`Remove ${d.o}?`:ses?'Sign out of 1CE?':'Disconnect the 1CE account?',ok:pv?'Remove':ses?'Sign out':'Disconnect',
   html:`<p class="mu" style="margin-top:12px">${txt}</p>`,
-  fn:async()=>{try{CONTAS=await api(`/api/contas/${s}/sair`,{});ajTrocouConta(s);if(s==='onece'||s==='drive')entTrocou();toast(pv?d.n+' removed':ses?'Signed out of 1CE':'1CE account disconnected');rTudo()}catch(e){toast(e.message)}}})}
+  fn:async()=>{try{CONTAS=await api(`/api/contas/${s}/sair`,{});ajTrocouConta(s,true);if(s==='onece'||s==='drive')entTrocou();toast(pv?d.n+' removed':ses?'Signed out of 1CE':'1CE account disconnected');rTudo()}catch(e){toast(e.message)}}})}
 function ajAssinHTML(){const c=AJ.cfg,t=`<div class="nh">${ic('type',18)} Signature</div><p class="mu sm">Goes into suggested names after the BPM and key, as in <b>TITLE 140 Am @you x partner</b>. The first one in the list is used.</p>`;
  if(!c)return `<div class="card">${t}${AJ.cerr?`<p class="hint bad">${esc(AJ.cerr)}</p>`:carrHTML('Reading…')}</div>`;
  return `<div class="card">${t}<div class="lin"><input id="ajtags" value="${esc(c.tags.join(' '))}" placeholder="@yourname" spellcheck="false" aria-label="Signature" onkeydown="if(event.key==='Enter')ajTags()"><button class="btn s" onclick="ajTags()">Save</button></div>${c.tags_auto&&c.tags.length?'<p class="hint">Found this signature in your beat names. Save it to keep it.</p>':''}</div>`}
@@ -2942,7 +3045,7 @@ async function exSobeJa(ks){if(exOcup())return;
  finally{EX.subindo=false;EX.upBusy=false;EX.upCancel=false;if(falhas.length)EX.erro=falhas.join('\n');if(n)EX.msg=[n===1?'1 beat in your 1CE library.':n+' beats in your 1CE library.',...avisos].join('\n');exPinta();rAjDesk()}}
 async function exCompacta(){try{await exInv('production_timer_set_queue_mode',{enabled:true});await exInv('production_timer_show');exAnuncia(true)}catch(e){EX.erro=exErr(e);exPinta()}}
 // depois de exportar, renomear ou entregar, a lista de beats do Studio lê as pastas de novo
-function exBeatsRe(){clearTimeout(exBeatsRe.t);exBeatsRe.t=setTimeout(()=>api('/api/beats?rescan=1').then(j=>{poeBeats(j);ACV.itens=null;if(view==='beats'||view==='cal'||view==='stats')render()}).catch(()=>{}),800)}
+function exBeatsRe(){clearTimeout(exBeatsRe.t);exBeatsRe.t=setTimeout(()=>api('/api/beats?rescan=1').then(j=>{poeBeats(j);if(!ACV.itens)rBeats(true);pedeAcervo();if(view==='cal'||view==='stats')render()}).catch(()=>{}),800)}
 async function exCaminho(kind){if(!TAURI||exOcup()||EX.ajOcup)return;EX.ajOcup=true;EX.ajErr=null;EX.ajMsg=null;rAjDesk();
  try{const nm={mp3Folder:'MP3',stemsFolder:'Stems and WAV master',projectsFolder:'Projects'}[kind];
   const r=await exAbre(kind==='executable'?{title:'Choose FL Studio’s FL64.exe',multiple:false,filters:[{name:'FL Studio',extensions:['exe']}]}:{title:`Choose the folder for ${nm}`,directory:true,multiple:false});
@@ -3698,10 +3801,10 @@ async function ptCopia(t){
 function ptLista(){if(!PT.d)return [];const q=nrm(PT.q);
  return PT.d.contatos.filter(c=>!!c.arquivado===PT.arq&&(PT.et==='all'||c.etapa===PT.et)&&(PT.tipo==='all'||c.tipo===PT.tipo)&&(!q||nrm(c.ig+' '+c.nome+' '+c.nota).includes(q)))
   .sort((a,b)=>(b.atualizado||0)-(a.atualizado||0))}
-// produtores com beats que usam os loops deles e que ainda não receberam esse beat
+// produtores com beats que usam os loops deles e que ainda não receberam esse beat (quem sabe é o motor: l.mandado)
 function ptSugs(){if(!PT.d)return [];const out=[];
  PT.d.contatos.forEach(c=>{if(c.arquivado||c.tipo!=='producer')return;
-  (c.loops||[]).forEach(l=>{if(!PT.d.envios.some(e=>e.contato===c.id&&e.item===l.item&&e.status==='sent'))out.push({c,l})})});
+  (c.loops||[]).forEach(l=>{if(!l.mandado)out.push({c,l})})});
  return out}
 function vPitch(){if(PE.aba)return vMail();if(WA.aba)return vWa();if(PI.on&&PI.aba)return vInbox();
  return `<div class="pad"><div class="wrap"><div class="thd"><div><span class="badge">Instagram DMs · only on this PC</span><h1 class="big chrome">Pitch</h1><p class="mu">Send private 1CE links to artists and producers you already talk to. The app writes the message and opens the chat; you paste it and press send.</p></div>
@@ -3726,9 +3829,14 @@ function rPitch(){if(view!=='pitch')return;if(PE.aba){rMail();return}if(WA.aba){
 function ptEtsHTML(){const cs=PT.d?PT.d.contatos.filter(c=>!!c.arquivado===PT.arq):[];
  const b=(k,l,n)=>`<button role="tab" aria-selected="${PT.et===k}" class="${PT.et===k?'on':''}" onclick="PT.et='${k}';rPitch()">${l}${n?` <small>${n}</small>`:''}</button>`;
  return b('all','All',cs.length)+Object.keys(PT_ET).map(k=>b(k,PT_ET[k][0],cs.filter(c=>c.etapa===k).length)).join('')}
+const ptJaFoi=(c,l)=>`<button class="btn s gh" title="You already sent it. This does not open Instagram." aria-label="Already sent: ${esc(l.titulo)} to @${esc(c.ig)}" onclick="ptLoopMandado('${esc(c.id)}','${esc(l.item)}')">Already sent</button>`;
+// só anota que a pessoa já recebeu: não abre o Instagram nem cria link
+async function ptLoopMandado(cid,item){const c=ptC(cid);
+ if(await ptPost('/api/pitch/loop',{contato:cid,item,acao:'mandado'}))toast('Marked as sent'+(c?' to @'+c.ig:''),'Undo',()=>ptLoopDesfaz(cid,item))}
+const ptLoopDesfaz=(cid,item)=>ptPost('/api/pitch/loop',{contato:cid,item,acao:'desfazer'},'Back to not sent');
 function ptSugHTML(){const s=ptSugs();if(!s.length)return '';
  return `<div class="card" style="margin-bottom:14px"><div class="nh">${ic('spark',18)} Loop owners to send <small class="tcount">${s.length}</small></div>
-  ${s.slice(0,5).map(({c,l})=>`<div class="tmrow">${ptAv(c)}<div class="tx"><b>@${esc(c.ig)}</b><span>Their loop is in ${esc(l.titulo)}</span></div><button class="btn s" onclick="ptNovoEnvio('${esc(c.id)}','beat','${esc(l.item)}')">${ic('send',13)} Send</button></div>`).join('')}
+  ${s.slice(0,5).map(({c,l})=>`<div class="tmrow">${ptAv(c)}<div class="tx"><b>@${esc(c.ig)}</b><span>Their loop is in ${esc(l.titulo)}</span></div>${ptJaFoi(c,l)}<button class="btn s" onclick="ptNovoEnvio('${esc(c.id)}','beat','${esc(l.item)}')">${ic('send',13)} Send</button></div>`).join('')}
   ${s.length>5?`<p class="hint">${s.length-5} more on the producers' pages.</p>`:''}</div>`}
 function ptListaHTML(){
  if(!PT.d)return PT.err?'<p class="empty">Could not read your list.</p>':carrHTML('Reading your contacts…');
@@ -3758,10 +3866,11 @@ function ptEnvHTML(e){const s=e.status==='sent';
   ${s?'<span class="pttag ok">Sent</span>':'<span class="pttag ac">Draft</span>'}
   <button class="ib" title="Copy link" aria-label="Copy link" onclick="ptCopiaLink('${esc(e.id)}')">${ic('copy',14)}</button>
   ${s?`<button class="btn s gh" onclick="ptMarca('${esc(e.id)}','desfazer')">Undo</button>`:`<button class="btn s" onclick="ptMarca('${esc(e.id)}','enviado')">Mark sent</button><button class="ib" title="Discard link" aria-label="Discard link" onclick="ptDescarta('${esc(e.id)}')">${ic('x',14)}</button>`}</div>`}
-function ptLoopsHTML(c,arq){const ls=c.loops||[],es=ptEnvs(c.id);
+const PT_POR={pack:'Sent in a pack',marcado:'Marked as sent'};
+function ptLoopsHTML(c,arq){const ls=c.loops||[];
  return `<div class="ptsec"><div class="ptsh"><h4>Beats with their loops</h4>${arq?'':`<button class="btn s" onclick="ptLoopsAdd()">${ic('plus',14)} Add beats</button>`}</div>
-  ${ls.length?ls.map(l=>{const ok=es.some(e=>e.item===l.item&&e.status==='sent');
-   return `<div class="tmrow">${ptK(l.item,'beats')}<div class="tx"><b>${esc(l.titulo)}</b><span>${ok?'Sent to them':'Not sent yet'}</span></div>${ok||arq?'':`<button class="btn s" onclick="ptNovoEnvio('${esc(c.id)}','beat','${esc(l.item)}')">${ic('send',13)} Send</button>`}${arq?'':`<button class="ib" title="Remove from this list" aria-label="Remove from this list" onclick="ptLoopTira('${esc(l.item)}')">${ic('x',14)}</button>`}</div>`}).join('')
+  ${ls.length?ls.map(l=>{const ok=!!l.mandado;
+   return `<div class="tmrow">${ptK(l.item,'beats')}<div class="tx"><b>${esc(l.titulo)}</b><span>${ok?PT_POR[l.mandado_por]||'Sent to them':'Not sent yet'}</span></div>${ok&&l.mandado_por==='marcado'&&!arq?`<button class="btn s gh" aria-label="Undo: ${esc(l.titulo)} was marked as sent" onclick="ptLoopDesfaz('${esc(c.id)}','${esc(l.item)}')">Undo</button>`:''}${ok||arq?'':`${ptJaFoi(c,l)}<button class="btn s" onclick="ptNovoEnvio('${esc(c.id)}','beat','${esc(l.item)}')">${ic('send',13)} Send</button>`}${arq?'':`<button class="ib" title="Remove from this list" aria-label="Remove from this list" onclick="ptLoopTira('${esc(l.item)}')">${ic('x',14)}</button>`}</div>`}).join('')
   :'<p class="empty">Mark the beats where you used their loops. Each one shows up as a suggestion until you send it to them.</p>'}</div>`}
 function ptDepois(){if(IM.visto){IM.visto=false;IM.novos=0}PF.ruim.clear();rPitch();if(!PT.carr)ptCarrega();ptFotos();piVe();if(WA.aba)waEntra();else if(PE.aba)peEntra();else if(PI.on&&PI.aba)piEntra()}
 async function ptCarrega(){PT.carr=true;
@@ -4646,7 +4755,7 @@ if(view==='editor'&&C&&C.beat)lerOnda(C.beat);
 setInterval(calVira,30000);addEventListener('focus',calVira);
 api('/api/config').then(c=>{if(!AJ.cfg)AJ.cfg=c}).catch(()=>{});
 // as capas dos posts vêm do beat ligado a eles, então redesenha quando os beats chegam
-fetch('/api/beats').then(r=>r.json()).then(j=>{poeBeats(j);if(view==='rev'&&!MU.d)rRev();else if(view==='beats'||view==='cal'||view==='stats')render();else if(view==='editor'&&C&&C.tool==='beat')rBList();else if(view==='conf')ajCfgRe()}).catch(()=>toast('Could not read the PC beats'));
+fetch('/api/beats').then(r=>r.json()).then(j=>{poeBeats(j);if(view==='rev'&&!MU.d)rRev();else if(view==='beats'){if(!ACV.itens)rBeats(true)}else if(view==='cal'||view==='stats')render();else if(view==='editor'&&C&&C.tool==='beat')rBList();else if(view==='conf')ajCfgRe()}).catch(()=>toast('Could not read the PC beats'));
 </script>
 </body>
 </html>

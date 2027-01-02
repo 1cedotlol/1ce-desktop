@@ -35,6 +35,8 @@ const MANIFEST: &str = "latest.json";
 const AFTER_OPENING: Duration = Duration::from_secs(10);
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const AFTER_FAILURE: Duration = Duration::from_secs(30 * 60);
+/// Opening the window again does not check before this. GitHub answers 60 requests per hour.
+const BETWEEN: Duration = Duration::from_secs(15 * 60);
 const LIMIT: Duration = Duration::from_secs(10);
 const MAX_ANSWER: usize = 2 * 1024 * 1024;
 const MAX_CHANGES: usize = 6;
@@ -166,6 +168,8 @@ struct Click {
 pub(crate) struct Updates {
     known: Mutex<Known>,
     one: tokio::sync::Mutex<()>,
+    /// The main window was closed and is open again.
+    opened: Notify,
 }
 
 fn installed() -> Version {
@@ -316,6 +320,35 @@ impl Updates {
             known.status()
         })
     }
+
+    /// The checks that nobody asks for.
+    async fn watch(&self, source: &Source<'_>, current: &Version, tell: impl Fn(&Status) + Copy) {
+        loop {
+            self.dismiss(tell);
+            self.check(source, current, tell).await;
+            self.wait().await;
+        }
+    }
+    /// Until the time of the next check, or until the window opens again after a while.
+    async fn wait(&self) {
+        let failed = self.known().failed;
+        let time = tokio::time::sleep(if failed { AFTER_FAILURE } else { EVERY });
+        tokio::pin!(time);
+        loop {
+            tokio::select! {
+                _ = &mut time => return,
+                _ = self.opened.notified() => if self.old() { return },
+            }
+        }
+    }
+    /// Goes by the clock of the PC: the wait above may stand still while the PC sleeps. An update
+    /// that is going on, or that has something to say, is left alone.
+    fn old(&self) -> bool {
+        let known = self.known();
+        // a last check in the future means that the clock was set back
+        let ago = known.checked_at.and_then(|at| now().checked_sub(at));
+        known.update.is_none() && ago.is_none_or(|ago| ago >= BETWEEN.as_secs())
+    }
 }
 
 async fn fetch(address: &str) -> Option<Vec<Published>> {
@@ -406,13 +439,14 @@ pub(crate) fn start(app: &AppHandle) {
         if let Some(result) = result {
             close::sweep(&app, &result.version);
         }
-        loop {
-            app.state::<Updates>().dismiss(tell(&app));
-            check(&app).await;
-            let failed = app.state::<Updates>().known().failed;
-            tokio::time::sleep(if failed { AFTER_FAILURE } else { EVERY }).await;
-        }
+        let updates = app.state::<Updates>();
+        updates.watch(&SOURCE, &installed(), tell(&app)).await;
     });
+}
+
+/// The main window was closed and is open again. It only leaves a note for `watch`.
+pub(crate) fn opened(app: &AppHandle) {
+    app.state::<Updates>().opened.notify_one();
 }
 
 #[tauri::command]
@@ -698,6 +732,109 @@ mod tests {
         assert!(updates.show(turn, Progress::failed(Trouble::Offline), |_| {}));
         updates.dismiss(|status| assert!(status.update.is_none()));
         assert_eq!(latest(check(&|_| {})), "99.0.0-alpha.2");
+    }
+
+    #[test]
+    fn opening_the_window_ends_the_wait_after_a_while() {
+        const MINUTE: u64 = 60;
+        const HOUR: u64 = 60 * MINUTE;
+        let updates = Updates::default();
+        let checked = |ago: u64| updates.known().checked_at = Some(now() - ago);
+        let opened = || updates.opened.notify_one();
+        // nobody waits for real: a paused clock jumps to the next thing that happens
+        let waited = |meanwhile: &dyn Fn()| {
+            run(async {
+                tokio::time::pause();
+                let begun = tokio::time::Instant::now();
+                let an_hour_later = async {
+                    tokio::time::sleep(Duration::from_secs(HOUR)).await;
+                    meanwhile();
+                    std::future::pending::<()>().await
+                };
+                tokio::select! {
+                    _ = updates.wait() => begun.elapsed().as_secs(),
+                    _ = an_hour_later => unreachable!(),
+                }
+            })
+        };
+        let nothing = || {};
+
+        // without the window it is every 6 hours, or 30 minutes after a failure
+        checked(20 * MINUTE);
+        assert_eq!(waited(&nothing), 6 * HOUR);
+        updates.known().failed = true;
+        assert_eq!(waited(&nothing), 30 * MINUTE);
+        updates.known().failed = false;
+
+        opened();
+        assert_eq!(waited(&nothing), 0);
+        // too soon: it goes on waiting, and a later opening still counts
+        checked(14 * MINUTE);
+        opened();
+        assert_eq!(waited(&nothing), 6 * HOUR);
+        opened();
+        let later = || {
+            checked(15 * MINUTE);
+            opened();
+        };
+        assert_eq!(waited(&later), HOUR);
+        // the PC slept, or its clock was set back
+        checked(10 * HOUR);
+        opened();
+        assert_eq!(waited(&nothing), 0);
+        updates.known().checked_at = Some(now() + HOUR);
+        opened();
+        assert_eq!(waited(&nothing), 0);
+
+        // an update that is going on, and the reason why one failed, stay as they are
+        checked(20 * MINUTE);
+        for progress in [Progress::at("downloading"), Progress::failed(Trouble::Offline)] {
+            updates.known().update = Some(progress);
+            opened();
+            assert_eq!(waited(&nothing), 6 * HOUR);
+        }
+    }
+
+    #[test]
+    fn a_version_published_with_the_window_closed_is_found() {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = asked.clone();
+        let origin = serve(move |_, _| match count.fetch_add(1, Ordering::SeqCst) {
+            0 => answer(200, "[]"),
+            1 => answer(403, "{\"message\":\"rate limit\"}"),
+            _ => answer(200, json!([release("99.0.0-alpha.1")]).to_string()),
+        });
+        let source = Source {
+            releases: &origin,
+            downloads: DOWNLOADS,
+        };
+        let (updates, current) = (Updates::default(), installed());
+        let moment = || tokio::time::sleep(Duration::from_millis(20));
+        let person = async {
+            for (check, state) in [(1, "current"), (2, "unavailable"), (3, "available")] {
+                while updates.known().checks < check {
+                    moment().await;
+                }
+                assert_eq!(updates.status().state, state);
+                // open, close and open again right after a check
+                for _ in 0..5 {
+                    updates.opened.notify_one();
+                    moment().await;
+                }
+                assert_eq!(asked.load(Ordering::SeqCst) as u64, check);
+                updates.known().checked_at = Some(now() - BETWEEN.as_secs());
+                if check < 3 {
+                    updates.opened.notify_one();
+                }
+            }
+        };
+        run(async {
+            tokio::select! {
+                _ = updates.watch(&source, &current, |_| {}) => unreachable!(),
+                done = tokio::time::timeout(Duration::from_secs(20), person) => done.unwrap(),
+            }
+        });
+        assert_eq!(updates.status().latest.as_deref(), Some("99.0.0-alpha.1"));
     }
 
     #[test]

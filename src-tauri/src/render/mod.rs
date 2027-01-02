@@ -1,6 +1,8 @@
 //! Windows audio export, scoped FL Studio 24 settings and output validation.
 //! Key detection, final organization and upload remain separate pending stages.
 pub mod finalize;
+#[cfg(windows)]
+mod history;
 mod integrity;
 pub mod jobs;
 pub(crate) mod missing;
@@ -562,6 +564,7 @@ fn render_audio_once(
         .write_all(serde_json::to_string_pretty(&record).unwrap().as_bytes())
         .map_err(|e| e.to_string())?;
     completion.sync_all().map_err(|e| e.to_string())?;
+    history::keep(&source_fingerprint, stems, missing.as_ref());
     // This is validated WAV only, not a completed export/upload. Retain the
     // manifest as unfinished until codec/stems/key/finalization are implemented.
     unfinished.finished = true;

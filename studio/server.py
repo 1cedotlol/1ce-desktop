@@ -30,7 +30,7 @@ MIDIA_RE = re.compile(r"^/midia/([0-9a-f]{16}\.[a-z0-9]{2,4})$")
 STEMS_RE = re.compile(r"^/api/stems/([0-9a-f]{10})/(faixas|refs|enviar|voto|a/(\d{1,3}))$")
 CONTA_RE = re.compile(r"^/api/contas/(samply|onece|traktrain|drive)(/sair)?$")
 TAG_RE = re.compile(r"^@?[\w.]{2,40}$")
-PITCH_RE = re.compile(r"^/api/pitch/(contato|arquivar|modelos|link|abrir|envio|ig/(?:importar|conectar|reabrir|cancelar)"
+PITCH_RE = re.compile(r"^/api/pitch/(contato|arquivar|modelos|link|abrir|envio|loop|ig/(?:importar|conectar|reabrir|cancelar)"
                       r"|email/(?:conectar|reabrir|cancelar|desconectar|revisar|enviar|repetir))$")
 
 
@@ -271,7 +271,10 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/musicas":
             return self.send(200, musica.fila())
         if path == "/api/acervo":
-            return self.send(200, acervo.lista())
+            # salvo=1: a última lista guardada no disco, na hora e sem rede; sem ele, lê tudo de novo
+            return self.send(200, acervo.salva() if q.get("salvo") == "1" else acervo.lista())
+        if path == "/api/acervo/stems":
+            return self.send(200, acervo.checagem())  # só da memória: a tela pergunta enquanto os projetos são conferidos
         if path == "/api/acervo/ouvir":
             rng = self.headers.get("Range")
             rng = rng if rng and re.fullmatch(r"bytes=\d*-\d*", rng) else None
@@ -429,6 +432,7 @@ class H(BaseHTTPRequestHandler):
                 if m.group(2):
                     gdrive_conta.desconectar()
                 gdrive.salvar([] if m.group(2) else body["pastas"])
+                acervo.esquecer("drive" if m.group(2) else None)
                 return self.send(200, _contas())
             if m.group(2):
                 if svc == "onece" and sessao.ativa():
@@ -457,9 +461,11 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, gdrive_conta.cancelar())
         if path == "/api/gdrive/esquecer":
             gdrive_conta.esquecer(body.get("id"))
+            acervo.esquecer("drive", str(body.get("id")))
             return self.send(200, {"ok": True})
         if path == "/api/gdrive/desconectar":
             gdrive_conta.desconectar()
+            acervo.esquecer("drive")
             return self.send(200, _contas())
         if path == "/api/drive/baixar":
             gdrive.abrir_download()
@@ -505,7 +511,7 @@ class H(BaseHTTPRequestHandler):
             # Pitch: contatos de DM e links da 1CE (pitch.py); o app não manda nada no Instagram sozinho.
             # Por e-mail (pitch_email.py), só sai o que a pessoa revisou e mandou enviar
             fn = {"contato": pitch.salvar_contato, "arquivar": pitch.arquivar, "modelos": pitch.modelos,
-                  "link": pitch.criar_link, "abrir": pitch.abrir, "envio": pitch.marcar,
+                  "link": pitch.criar_link, "abrir": pitch.abrir, "envio": pitch.marcar, "loop": pitch.marcar_loop,
                   "ig/importar": pitch.importar, "ig/conectar": lambda b: ig_conta.conectar(PORT),
                   "ig/reabrir": lambda b: ig_conta.reabrir(PORT), "ig/cancelar": lambda b: ig_conta.cancelar(),
                   "email/conectar": pitch_email.conectar, "email/reabrir": lambda b: pitch_email.reabrir(),
@@ -668,5 +674,6 @@ def _vigiar_app():
 
 if __name__ == "__main__":
     _vigiar_app()
+    threading.Thread(target=pitch.aquecer, daemon=True).start()
     print(f"Painel em http://localhost:{PORT}", flush=True)
     Servidor(("127.0.0.1", PORT), H).serve_forever()

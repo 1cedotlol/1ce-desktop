@@ -26,6 +26,9 @@ class Falsa1CE(BaseHTTPRequestHandler):
     ig_pedidos = []
     ig_conectar = (200, {})  # a resposta do começo da conexão do Instagram
     ig_inicios = []
+    packs = {}  # pack -> beats, ou um status de erro
+    packs_pedidos = []
+    pack_espera = None  # um Event: a 1CE só responde depois dele
     aberturas = None  # None: a 1CE ainda sem a rota (404); int: status de erro; dict: token -> resposta
 
     def do_POST_aberturas(self, body):
@@ -56,6 +59,15 @@ class Falsa1CE(BaseHTTPRequestHandler):
             Falsa1CE.ig_pedidos.append(self.path[len("/api/instagram/inbox/"):])
             r = Falsa1CE.ig
             return self.responde(*(r(Falsa1CE.ig_pedidos[-1]) if callable(r) else r))
+        if self.path.startswith("/api/library/files/pack-tracks/"):
+            p = self.path.rsplit("/", 1)[1]
+            Falsa1CE.packs_pedidos.append(p)
+            if Falsa1CE.pack_espera:
+                Falsa1CE.pack_espera.wait(10)
+            r = Falsa1CE.packs.get(p, 404)
+            if isinstance(r, int):
+                return self.responde(r, {"error": "Pack not found"})
+            return self.responde(200, {"beats": [{"id": b, "title": "x"} for b in r]})
         if self.path == "/api/library/files/cover/77":
             self.send_response(200)
             self.send_header("Content-Length", str(len(PNG)))
@@ -129,6 +141,20 @@ def apaga_lista():
             os.remove(p)
 
 
+def espera_packs():
+    th = pitch._packs["th"]
+    if th:
+        th.join(10)
+
+
+def esquece_packs(arquivo=True):
+    """Como ao abrir o app de novo; com arquivo=True, como um PC que nunca leu nenhum pack."""
+    espera_packs()
+    if arquivo and os.path.exists(pitch.ARQ_PACKS):
+        os.remove(pitch.ARQ_PACKS)
+    pitch._packs.update(v=None, t={}, fila=[], depois=0)
+
+
 def chama(path, body=None, origem=BASE):
     h = {"Host": "127.0.0.1:8899"}
     data = None
@@ -147,6 +173,7 @@ def chama(path, body=None, origem=BASE):
 class Pitch(unittest.TestCase):
     def setUp(self):
         apaga_lista()
+        esquece_packs()
         pitch.esquecer()
         ig_conta.cancelar()
         ig_conta.ULTIMO["r"] = None
@@ -154,6 +181,9 @@ class Pitch(unittest.TestCase):
         Falsa1CE.pedidos_link.clear()
         Falsa1CE.lotes.clear()
         Falsa1CE.aberturas = None
+        Falsa1CE.packs = {}
+        Falsa1CE.packs_pedidos.clear()
+        Falsa1CE.pack_espera = None
         ABERTOS.clear()
 
     def novo(self, ig="@Ana.Beats", **extra):
@@ -285,11 +315,167 @@ class Pitch(unittest.TestCase):
         c = self.novo("loopmaker", tipo="producer")
         st, r = chama("/api/pitch/contato", {"id": c["id"], "loops": [{"item": B1, "titulo": "Night Drive"}, {"item": B1, "titulo": "dup"}]})
         self.assertEqual(st, 200)
-        self.assertEqual(r["contato"]["loops"], [{"item": B1, "titulo": "Night Drive"}])
+        self.assertEqual(r["contato"]["loops"], [{"item": B1, "titulo": "Night Drive", "mandado": False, "mandado_por": None}])
         st, r = chama("/api/pitch/contato", {"id": c["id"], "loops": [{"item": "x"}]})
         self.assertEqual(st, 400)
         st, r = chama("/api/pitch/contato", {"id": c["id"], "tipo": "label"})
         self.assertEqual(st, 400)
+
+    def loops(self, r=None):
+        """{beat: mandado_por} do primeiro contato, conferindo que "mandado" diz a mesma coisa."""
+        ls = (r or chama("/api/pitch")[1])["contatos"][0]["loops"]
+        for x in ls:
+            self.assertEqual(x["mandado"], x["mandado_por"] is not None)
+        return {x["item"]: x["mandado_por"] for x in ls}
+
+    def dono(self, *itens):
+        return self.novo("lp", tipo="producer", loops=[{"item": i, "titulo": "T " + i[:2]} for i in itens])
+
+    def manda(self, c, kind, item, acao="enviado"):
+        st, r = chama("/api/pitch/link", {"contato": c["id"], "kind": kind, "item": item, "titulo": "x"})
+        self.assertEqual(st, 200, r)
+        st, r = chama("/api/pitch/envio", {"id": r["envio"]["id"], "acao": acao})
+        self.assertEqual(st, 200, r)
+        return r
+
+    def test_loop_mandado_com_o_beat(self):
+        c = self.dono(B1, B2)
+        st, r = chama("/api/pitch/link", {"contato": c["id"], "kind": "beat", "item": B1, "titulo": "x"})
+        self.assertEqual(self.loops(r), {B1: None, B2: None}, "um link ainda não mandado não dá baixa")
+        st, r = chama("/api/pitch/envio", {"id": r["envio"]["id"], "acao": "enviado"})
+        self.assertEqual(self.loops(r), {B1: "beat", B2: None})
+        st, r = chama("/api/pitch/envio", {"id": r["envios"][0]["id"], "acao": "desfazer"})
+        self.assertEqual(self.loops(r), {B1: None, B2: None})
+        self.assertEqual(Falsa1CE.packs_pedidos, [])
+
+    def test_loop_mandado_dentro_de_um_pack(self):
+        Falsa1CE.packs = {PACK: [SONG, B1]}
+        c = self.dono(B1, B2)
+        outro = self.novo("sem.loops")
+        self.manda(outro, "pack", SUMIU.replace("5", "8"))
+        self.assertEqual(Falsa1CE.packs_pedidos, [], "sem loop pendente não há o que ler")
+        r = self.manda(c, "pack", PACK)
+        self.assertEqual(self.loops(r), {B1: "pack", B2: None}, "a resposta do clique já traz a baixa")
+        for _ in range(3):
+            self.loops()
+        self.assertEqual(Falsa1CE.packs_pedidos, [PACK], "o mesmo pack não é lido a cada abertura")
+        # outro beat do mesmo pack entra na lista depois: já aparece como mandado, sem ler de novo
+        st, r = chama("/api/pitch/contato", {"id": c["id"], "loops": [{"item": SONG, "titulo": "x"}]})
+        self.assertEqual(self.loops(r), {SONG: "pack"})
+        st, r = chama("/api/pitch/envio", {"id": next(e["id"] for e in r["envios"] if e["contato"] == c["id"]), "acao": "desfazer"})
+        self.assertEqual(self.loops(r), {SONG: None}, "desfazer o envio do pack tira a baixa")
+
+    def test_pack_sem_resposta_da_1ce_fica_com_o_ultimo_conhecido(self):
+        Falsa1CE.packs = {PACK: [B1]}
+        c = self.dono(B1, B2)
+        self.manda(c, "pack", PACK)
+        for falha in (503, 404, 429):
+            esquece_packs(arquivo=False)  # o app abriu de novo
+            Falsa1CE.packs = {PACK: falha}
+            for _ in range(2):
+                st, r = chama("/api/pitch")
+                self.assertEqual((st, self.loops(r)), (200, {B1: "pack", B2: None}), falha)
+                self.assertNotIn("erro", r)
+                espera_packs()
+        self.assertEqual(len(Falsa1CE.packs_pedidos), 4, "depois de um erro espera antes de tentar de novo")
+        # quando a 1CE volta, o que mudou no pack aparece
+        esquece_packs(arquivo=False)
+        Falsa1CE.packs = {PACK: [B1, B2]}
+        pitch.aquecer()
+        espera_packs()
+        self.assertEqual(self.loops(), {B1: "pack", B2: "pack"})
+
+    def test_pack_apagado_nao_impede_os_outros(self):
+        Falsa1CE.packs = {PACK: [B1]}
+        outro = "88888888-8888-4888-8888-888888888888"
+        c = self.dono(B1, B2)
+        self.manda(c, "pack", outro)
+        self.assertEqual(self.loops(self.manda(c, "pack", PACK)), {B1: "pack", B2: None})
+        self.assertEqual(sorted(Falsa1CE.packs_pedidos), [PACK, outro])
+
+    def test_pack_lento_nao_atrasa_o_pitch(self):
+        Falsa1CE.packs = {PACK: [B1]}
+        c = self.dono(B1)
+        Falsa1CE.pack_espera = threading.Event()
+        antes, pitch.ESPERA_PACKS = pitch.ESPERA_PACKS, 0.3
+        try:
+            t = time.monotonic()
+            r = self.manda(c, "pack", PACK)
+            self.assertLess(time.monotonic() - t, pitch.ESPERA_PACKS + 2)
+            self.assertEqual(self.loops(r), {B1: None})
+            t = time.monotonic()
+            self.assertEqual(self.loops(), {B1: None})
+            self.assertLess(time.monotonic() - t, 1)
+        finally:
+            pitch.ESPERA_PACKS = antes
+            Falsa1CE.pack_espera.set()
+        espera_packs()
+        self.assertEqual(self.loops(), {B1: "pack"})
+
+    def test_loop_marcado_a_mao(self):
+        c = self.dono(B1, B2)
+        antes = chama("/api/pitch")[1]
+        st, r = chama("/api/pitch/loop", {"contato": c["id"], "item": B1.upper(), "acao": "mandado"})
+        self.assertEqual((st, self.loops(r)), (200, {B1: "marcado", B2: None}))
+        self.assertEqual({k: v for k, v in r.items() if k != "contatos"}, {k: v for k, v in antes.items() if k != "contatos"})
+        self.assertEqual({k: v for k, v in r["contatos"][0].items() if k != "loops"},
+                         {k: v for k, v in antes["contatos"][0].items() if k != "loops"}, "a etapa e as datas não mudam")
+        self.assertEqual((Falsa1CE.links, ABERTOS), ([], []))
+        # a marca sobrevive a Add beats, a tirar outro beat e a mexer no resto do contato
+        ls = r["contatos"][0]["loops"]
+        for body in ({"loops": [*ls, {"item": SONG, "titulo": "Nova"}]}, {"loops": [{"item": B1, "titulo": "Outro nome"}]}, {"nota": "oi"}):
+            st, r = chama("/api/pitch/contato", {"id": c["id"], **body})
+            self.assertEqual(self.loops(r)[B1], "marcado", body)
+        # um beat que saiu da lista e voltou começa sem marca, e a tela não consegue inventar uma
+        chama("/api/pitch/contato", {"id": c["id"], "loops": []})
+        st, r = chama("/api/pitch/contato", {"id": c["id"], "loops": [
+            {"item": B1, "titulo": "x", "marcado": 1, "mandado": True, "mandado_por": "marcado"}]})
+        self.assertEqual(self.loops(r), {B1: None})
+        # o envio de verdade vale mais que a marca; desfazer tira só a marca
+        chama("/api/pitch/loop", {"contato": c["id"], "item": B1, "acao": "mandado"})
+        self.assertEqual(self.loops(self.manda(c, "beat", B1)), {B1: "beat"})
+        st, r = chama("/api/pitch/loop", {"contato": c["id"], "item": B1, "acao": "desfazer"})
+        self.assertEqual((st, self.loops(r)), (200, {B1: "beat"}))
+        st, r = chama("/api/pitch/envio", {"id": r["envios"][0]["id"], "acao": "desfazer"})
+        self.assertEqual(self.loops(r), {B1: None})
+
+    def test_loop_marcado_recusas(self):
+        c = self.dono(B1)
+        for body, code in (({"item": B2, "acao": "mandado"}, 404), ({"item": "", "acao": "mandado"}, 404), ({"item": B1}, 400),
+                           ({"item": B1, "acao": "enviado"}, 400), ({"item": B1, "acao": "mandado", "contato": "0" * 12}, 404)):
+            st, r = chama("/api/pitch/loop", {"contato": c["id"], **body})
+            self.assertEqual(st, code, body)
+            self.assertTrue(r["erro"], body)
+        chama("/api/pitch/arquivar", {"id": c["id"], "arquivar": True})
+        st, r = chama("/api/pitch/loop", {"contato": c["id"], "item": B1, "acao": "mandado"})
+        self.assertEqual(st, 400)
+        self.assertIn("archived", r["erro"])
+        self.assertEqual(self.loops(), {B1: None})
+        self.assertEqual(chama("/api/pitch/loop", {"contato": c["id"], "item": B1, "acao": "mandado"}, origem=None)[0], 403)
+
+    def test_pitch_json_antigo_continua_abrindo(self):
+        velho = {"v": 1, "contatos": [
+            {"id": "a" * 12, "ig": "lp", "nome": "", "tipo": "producer", "etapa": "sent", "nota": "", "criado": 1, "conversa": 1,
+             "loops": [{"item": B1, "titulo": "Night Drive"}, {"item": B2, "titulo": "Glass"}], "arquivado": None, "igsid": None},
+            {"id": "b" * 12, "ig": "semloops", "nome": "", "tipo": "artist", "etapa": "new", "criado": 1, "conversa": 1}],
+            "envios": [{"id": "c" * 12, "contato": "a" * 12, "kind": "pack", "item": PACK, "titulo": "Winter Loops", "url": "u",
+                        "status": "sent", "canal": "inbox", "criado": 1},
+                       {"id": "d" * 12, "contato": "a" * 12, "kind": "beat", "item": None, "titulo": "1CE link", "url": "v",
+                        "status": "sent", "canal": "inbox", "criado": 2}]}
+        with open(pitch.ARQ, "w", encoding="utf-8") as f:
+            json.dump(velho, f)
+        Falsa1CE.packs = {PACK: [B2]}
+        self.assertEqual(self.loops(), {B1: None, B2: None}, "abre antes de a 1CE responder")
+        espera_packs()
+        self.assertEqual(self.loops(), {B1: None, B2: "pack"})
+        with open(pitch.ARQ, encoding="utf-8") as f:
+            self.assertEqual(json.load(f), velho, "abrir não muda o arquivo")
+        st, r = chama("/api/pitch/loop", {"contato": "a" * 12, "item": B1, "acao": "mandado"})
+        self.assertEqual(self.loops(r), {B1: "marcado", B2: "pack"})
+        with open(pitch.ARQ, encoding="utf-8") as f:
+            texto = f.read()
+        self.assertNotIn("mandado", texto, "só a marca da pessoa vai para o arquivo")
+        self.assertEqual(json.loads(texto)["contatos"][0]["loops"][1], {"item": B2, "titulo": "Glass"})
 
     def test_modelos(self):
         st, r = chama("/api/pitch/modelos", {"beat": "Oi {name}! {title} {link}", "pack": "   "})
@@ -479,6 +665,16 @@ class Pitch(unittest.TestCase):
         self.assertEqual(self.importa()["novos"], 0)
         self.assertEqual([p for p in Falsa1CE.ig_pedidos if "/" in p], [])
         self.assertEqual(chama("/api/pitch")[1], d)
+
+    def test_importar_um_pack_da_baixa_nos_loops(self):
+        self.com_login()
+        self.dono(B1, B2)
+        t1 = "A" * 43
+        Falsa1CE.packs = {PACK: [B1, B2]}
+        Falsa1CE.aberturas = {t1: {"token": t1, "found": True, "active": True, "item": {"kind": "pack", "id": PACK, "title": "Winter Loops"}}}
+        self.caixa({"c1": ("lp", "2026-12-09T10:00:00.000Z", [(True, f"https://1ce.lol/shared/{t1}", "2026-12-02T10:00:00.000Z")])})
+        self.assertEqual(self.importa()["st"], "ok")
+        self.assertEqual(self.loops(), {B1: "pack", B2: "pack"}, "a tela recarrega quando a leitura acaba: a baixa já está lá")
 
     def test_importar_respeita_o_que_a_pessoa_ja_tem(self):
         self.com_login()
