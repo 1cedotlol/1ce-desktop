@@ -2,7 +2,9 @@
 # Fixos: as pastas deste PC e a conta 1CE. Provedores (Samply, Google Drive e outros) entram quando o usuário adiciona.
 # O Google Drive entra por pastas (Google Drive para computador) e/ou por arquivos escolhidos pela conta 1CE.
 # Um mesmo beat em vários lugares vira uma linha só, com um selo por lugar. Tudo aqui só lê.
-import os, time
+# Com o Traktrain conectado, cada beat também diz se está lá ("tem", "possivel" ou "falta").
+import difflib, os, re, time, unicodedata
+from collections import Counter
 from urllib.parse import quote
 
 import biblioteca as bib
@@ -40,8 +42,147 @@ def _solta(m, data, ouvir, loc):
             "musica": True, "artista": m.get("artista")}
 
 
+# ---------- comparação com o Traktrain ----------
+# bib.norm() tira a assinatura do produtor, mas não o BPM nem o tom: "MILK 140 Am @tag" não é igual a "Milk".
+# Por isso, depois dela, compara também só o título. Na dúvida sai "possivel", nunca "falta".
+TT_COMUM = set("free type beat beats instrumental inst prod loop untitled new novo project projeto version versao bounce "
+               "the and of in on my de da do e o a".split())
+
+TT_BEMOL = {"db": "c#", "eb": "d#", "gb": "f#", "ab": "g#", "bb": "a#"}
+
+
+def _tom(v):
+    """Um tom escrito de qualquer jeito ("A minor", "Amin", "Am") em "am"; None se não der para entender."""
+    m = re.fullmatch(r"([a-g][#b]?)(m|min|maj)?", bib.notas(v or "").lower().replace(" ", ""))
+    return TT_BEMOL.get(m[1], m[1]) + ("m" if (m[2] or "maj") != "maj" else "") if m else None
+
+
+class _Nome:
+    """Um nome aberto em título, BPM e tom, pronto para comparar."""
+
+    def __init__(self, bruto, bpm=None, tom=None):
+        import nomes
+        titulo, b, k, _ = nomes._partes(bruto)
+        b = round(float(b)) if b else None
+        if b and bpm and b != bpm and not k:
+            titulo, b = f"{titulo} {b}", bpm  # o BPM é outro: o número faz parte do título ("Level 99")
+        s = unicodedata.normalize("NFKD", bib.norm(titulo)).lower()
+        self.toks = "".join(c for c in s if not unicodedata.combining(c)).split()
+        self.titulo = " ".join(self.toks)
+        self.bpm, self.tom = b or bpm, _tom(k or tom)
+        self.proprio = any(t not in TT_COMUM for t in self.toks)  # "untitled 140" não identifica um beat
+        self.fortes = [t for t in self.toks if t not in TT_COMUM] or self.toks
+        self.letras = "".join(t for t in self.fortes if not re.fullmatch(r"v?\d+", t) and t not in TT_COMUM)
+        self.pares = {self.letras[i:i + 2] for i in range(len(self.letras) - 1)}
+
+
+def _conflito(a, b):
+    return bool((a.bpm and b.bpm and a.bpm != b.bpm) or (a.tom and b.tom and a.tom != b.tom))
+
+
+def _parecido(a, b):
+    """0 (nada a ver) até 1 (mesmo título)."""
+    if a.titulo == b.titulo:
+        return 1.0
+    fa, fb = set(a.fortes), set(b.fortes)
+    if fa == fb or (a.letras and a.letras == b.letras):
+        return 0.95
+    menor, maior = (a, b) if len(fa) <= len(fb) else (b, a)
+    if set(menor.fortes) < set(maior.fortes) and (
+            len(menor.letras) > 1 or not menor.letras.isascii() or menor.fortes[0] == maior.fortes[0]):
+        return 0.9
+    if len(fa & fb) / len(fa | fb) >= 0.6:
+        return 0.85
+    if min(len(a.letras), len(b.letras)) < 3:
+        return 0
+    m = difflib.SequenceMatcher(None, a.letras, b.letras, autojunk=False)
+    if m.real_quick_ratio() < 0.82 or m.quick_ratio() < 0.82:  # limites de cima, bem mais rápidos que a conta inteira
+        return 0
+    r = m.ratio()
+    return r * 0.9 if r >= 0.82 else 0
+
+
+def _sem_resposta(it, dec):
+    """O nome sugere música com voz e a Review ainda não tem a resposta: fica fora da conta."""
+    for l in it["locais"]:
+        k = {"samply": "samply:%s" % l.get("fid"), "drive": "gd:%s" % l.get("gd"), "onece": "1ce:%s" % l.get("id")}.get(l["tipo"])
+        if (dec.get(k) or {}).get("r") == "mesmo":
+            return False
+    return bib.sinal(it["nome"]) == "musica" if it["local"] else bib.tem_voz(it["nome"])
+
+
+def _poe_traktrain(faixas, itens, brutos, acha, junta, musicas, dec):
+    """Põe o selo do Traktrain nos beats que estão lá e o resultado da comparação em todos. Volta (músicas, fora)."""
+    linhas = [(it, [_Nome(n, it["bpm"], it["tom"]) for n in dict.fromkeys(brutos[it["id"]])]) for it in itens]
+    por_titulo = {}
+    for it, ns in linhas:
+        for n in ns:
+            if n.proprio and n.bpm:
+                por_titulo.setdefault((n.titulo, n.bpm), []).append((it, n))
+    la, novas, musicas_la = [], [], []
+    for f in faixas:
+        n = _Nome(f["titulo"], f["bpm"], f["tom"])
+        la.append((f, n))
+        loc = {"tipo": "traktrain", "id": f["id"], "titulo": f["titulo"], "status": f["status"]}
+        k = bib.norm(f["titulo"])
+        it = acha([k])
+        if not it and k and k in musicas:
+            musicas_la.append((f, loc))
+            continue
+        if not it and n.proprio and n.bpm:
+            donos = {id(i): i for i, m in por_titulo.get((n.titulo, n.bpm), []) if not _conflito(n, m)}
+            it = next(iter(donos.values())) if len(donos) == 1 else None
+        if it:
+            it["locais"].append(loc)
+            it["traktrain"] = {"st": "tem"}
+        else:
+            novas.append((f, n, k, loc))
+
+    # os que sobraram: procura parecidos só entre os que dividem uma palavra ou parte das letras
+    por_tok, por_par = {}, {}
+    for i, (_, n) in enumerate(la):
+        for t in set(n.fortes):
+            por_tok.setdefault(t, set()).add(i)
+        for p in n.pares:
+            por_par.setdefault(p, []).append(i)
+    fora = 0
+    for it, ns in linhas:
+        if it.get("traktrain"):
+            continue
+        ns = [n for n in ns if n.titulo]
+        if not ns or _sem_resposta(it, dec):
+            fora += 1
+            continue
+        notas = {}
+        for n in ns:
+            comuns = Counter(i for p in n.pares for i in por_par.get(p, ()))
+            perto = {i for i, c in comuns.items() if 2 * c >= 0.35 * (len(n.pares) + len(la[i][1].pares))}
+            for i in perto.union(*(por_tok.get(t, ()) for t in n.fortes)):
+                s = _parecido(n, la[i][1])
+                if s:
+                    s += (0.05 if n.bpm and n.bpm == la[i][1].bpm else 0) - (0.05 if _conflito(n, la[i][1]) else 0)
+                    notas[i] = max(notas.get(i, 0), s)
+        melhores = sorted(notas, key=lambda i: (-notas[i], la[i][0]["titulo"]))
+        achados = list(dict.fromkeys(la[i][0]["titulo"] for i in melhores))[:3]
+        it["traktrain"] = {"st": "possivel", "nomes": achados} if achados else {"st": "falta"}
+
+    # os que só existem lá entram depois, para não servirem de par para eles mesmos
+    for f, n, k, loc in novas:
+        it = acha([k])
+        if it:
+            it["locais"].append(loc)
+            continue
+        it = {**_novo("t-" + f["id"], f["titulo"] or "(untitled)", ""), "audio": False, "stems": False, "locais": [loc],
+              "traktrain": {"st": "tem"}}
+        it.update(bpm=f["bpm"] or it["bpm"], tom=it["tom"] or bib.notas(f["tom"] or "") or None)
+        itens.append(it)
+        junta([k], it)
+    return musicas_la, fora
+
+
 def lista():
     itens, por_chave, por_local, por_onece = [], {}, {}, {}
+    brutos = {}  # id da linha -> todos os nomes do beat, como estão em cada lugar
     fontes = {}
     dec = bib.decisoes()
     soltas = []  # músicas com voz de outros lugares: entram embaixo do beat delas no fim
@@ -56,7 +197,8 @@ def lista():
         tipo, ident = base.split(":", 1)
         return por_local.get(ident) if tipo == "pc" else por_onece.get(ident)
 
-    def junta(chaves, it):
+    def junta(chaves, it, nomes_=()):
+        brutos.setdefault(it["id"], []).extend(n for n in nomes_ if n)
         for k in chaves:
             if k and k not in por_chave:
                 por_chave[k] = it
@@ -95,7 +237,7 @@ def lista():
             it = {**_novo(b["id"], b["nome"], b["data"]), "bpm": p["bpm"], "tom": p["tom"], "collab": p["collab"],
                   "local": b["id"], "audio": bool(p["audio"]), "stems": p["stems"], "locais": [loc]}
             itens.append(it)
-        junta(chaves, it)
+        junta(chaves, it, [b["nome"], *(b.get("renders") or [])])
         por_local[b["id"]] = it
         for m in p.get("musicas") or []:
             poe_musica(it, bib.sem_ext(m["nome"]), m.get("artista"), "PC", f"/audio?id={b['id']}&r={quote(m['nome'])}")
@@ -129,7 +271,7 @@ def lista():
                         it = {**_novo("g-" + a["id"], titulo, _data(a["mod"]), ouvir), "audio": True, "stems": False,
                               "locais": [loc]}
                         itens.append(it)
-                    junta(chaves, it)
+                    junta(chaves, it, [titulo])
                 fd = fontes.get("drive") or {"n": 0}
                 fontes["drive"] = {**fd, "n": (fd.get("n") or 0) + len(arqs), "arquivos": len(arqs)}
         except sv.ErroServico as e:
@@ -160,7 +302,7 @@ def lista():
                     it = {**_novo("o-" + str(x["id"]), titulo, _data(x.get("created_at")), ouvir), "audio": bool(ouvir),
                           "stems": bool(x.get("stems_file_id")), "locais": [loc]}
                     itens.append(it)
-                junta(chaves, it)
+                junta(chaves, it, [titulo, x.get("audio_name")])
                 por_onece.setdefault(str(x["id"]), it)
             fontes["onece"] = {"n": len(beats)}
         except sv.ErroServico as e:
@@ -191,10 +333,23 @@ def lista():
                     it = {**_novo("s-" + f["fid"], f["titulo"], _data(f.get("criado")), ouvir), "audio": True,
                           "stems": False, "locais": [loc]}
                     itens.append(it)
-                junta(chaves, it)
+                junta(chaves, it, [f["titulo"]])
             fontes["samply"] = {"n": len(faixas)}
         except sv.ErroServico as e:
             fontes["samply"] = {"erro": str(e)}
+
+    # 4. Traktrain: só a lista de nomes, e só quando ela vem inteira. Com erro, nenhum beat recebe resultado
+    if contas.ler("traktrain"):
+        try:
+            r = sv.traktrain_beats()
+            musicas = {bib.norm(m["nome"]) for m, *_ in soltas} | set(por_musica)
+            musicas_la, fora = _poe_traktrain(r["beats"], itens, brutos, acha, junta, musicas, dec)
+            for f, loc in musicas_la:
+                soltas.append(({"id": "t-" + f["id"], "nome": f["titulo"]}, None, "", None, loc, "Traktrain"))
+            fontes["traktrain"] = {"n": len(r["beats"]), "completo": True, "erro": None, "aviso": r["aviso"], "fora": fora,
+                                   "status": dict(Counter(f["status"] for f in r["beats"] if f["status"]))}
+        except sv.ErroServico as e:
+            fontes["traktrain"] = {"n": 0, "completo": False, "erro": str(e), "codigo": e.codigo}
 
     # músicas com voz: embaixo do beat em que foram feitas (ou onde a mesma música já está); sem ele, numa linha própria
     linhas_soltas = {}

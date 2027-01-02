@@ -28,7 +28,7 @@ HOSTS = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
 ORIGENS = {f"http://{h}" for h in HOSTS}
 MIDIA_RE = re.compile(r"^/midia/([0-9a-f]{16}\.[a-z0-9]{2,4})$")
 STEMS_RE = re.compile(r"^/api/stems/([0-9a-f]{10})/(faixas|refs|enviar|voto|a/(\d{1,3}))$")
-CONTA_RE = re.compile(r"^/api/contas/(samply|onece|drive)(/sair)?$")
+CONTA_RE = re.compile(r"^/api/contas/(samply|onece|traktrain|drive)(/sair)?$")
 TAG_RE = re.compile(r"^@?[\w.]{2,40}$")
 PITCH_RE = re.compile(r"^/api/pitch/(contato|arquivar|modelos|link|abrir|envio|ig/(?:importar|conectar|reabrir|cancelar)"
                       r"|email/(?:conectar|reabrir|cancelar|desconectar|revisar|enviar|repetir))$")
@@ -87,7 +87,7 @@ def _conectar(svc, body):
     if not chave or len(chave) > 4096 or any(ch.isspace() for ch in chave):
         raise ValueError("Paste the whole key, with no spaces.")
     try:
-        info = sv.samply_testar(chave) if svc == "samply" else sv.onece_testar(chave)
+        info = {"samply": sv.samply_testar, "onece": sv.onece_testar, "traktrain": sv.traktrain_testar}[svc](chave)
     except sv.ErroServico as e:
         if e.code == 401:
             raise ValueError(f"{contas.SERVICOS[svc]} rejected this key. Check that you copied it right.")
@@ -435,6 +435,8 @@ class H(BaseHTTPRequestHandler):
                     sessao.sair()
                 else:
                     contas.esquecer(svc)
+                if svc == "traktrain":
+                    sv.traktrain_esquecer()
                 if svc == "onece":
                     sv.onece_esquecer()
                     pitch.esquecer()

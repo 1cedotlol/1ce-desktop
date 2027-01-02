@@ -1,4 +1,4 @@
-# Chaves de API do usuário (Samply e 1CE) e a sessão do "Entrar com 1CE" (par de tokens do Desktop).
+# Chaves de API do usuário (Samply, Traktrain e 1CE) e a sessão do "Entrar com 1CE" (par de tokens do Desktop).
 # Ficam cifradas com a conta do Windows (DPAPI): o arquivo só abre neste PC, com este usuário.
 # O navegador nunca recebe chave nem token de volta.
 import base64, ctypes, os, sys, threading, time
@@ -8,7 +8,7 @@ import guarda
 from biblioteca import DADOS
 
 ARQ = os.path.join(DADOS, "contas.json")
-SERVICOS = {"samply": "Samply", "onece": "1CE"}
+SERVICOS = {"samply": "Samply", "onece": "1CE", "traktrain": "Traktrain"}
 _ENTROPIA = b"1ce-studio/contas/v1"
 _lock = threading.Lock()
 

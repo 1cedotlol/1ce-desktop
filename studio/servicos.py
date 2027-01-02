@@ -1,8 +1,10 @@
-# Conversa com o Samply e com a 1CE usando a chave que o próprio usuário conectou em Ajustes.
+# Conversa com o Samply, o Traktrain e a 1CE usando a chave que o próprio usuário conectou em Ajustes.
 import hashlib, json, os, re, threading, time
+from email.utils import parsedate_to_datetime
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 import contas
 from biblioteca import AUDIO_TODOS, sem_ext
@@ -248,6 +250,410 @@ def baixar(url, limite):
     if len(data) > limite:
         raise ErroServico(f"File too large (limit {limite // MB} MB).", 413)
     return data
+
+
+# ---------- Traktrain (só leitura) ----------
+# API oficial deles: MCP por HTTP (https://traktrain.com/mcp/docs). O app lê a lista de faixas e mais nada: a única
+# ferramenta chamada é a tracks_list, com o nome fixo em _TtSessao.pagina, e nenhuma função daqui aceita outro nome.
+# O formato da resposta não está na documentação. Por isso o código aceita variações, mas qualquer dúvida sobre a
+# lista estar inteira vira erro: uma lista pela metade faria o app dizer que falta um beat que está lá.
+TRAKTRAIN = "https://traktrain.com/mcp/v1"
+TT_CACHE = 600  # segundos que uma lista completa vale
+TT_PAGINAS = 200  # limite de páginas por leitura (20 mil faixas)
+TT_MAX = 16 * MB
+TT_ERROS = {
+    "UNAUTHORIZED": ("Traktrain rejected the key. Check it in Settings.", 401, "traktrain_key_rejected"),
+    "INSUFFICIENT_API_KEY_SCOPE": ("This Traktrain key cannot read your tracks. Make a new key with the read permission.", 403,
+                                   "traktrain_no_read"),
+    "TERMS_ACCEPTANCE_REQUIRED": ("Traktrain needs you to accept its API terms first. Open Studio Settings → API & MCP on Traktrain.",
+                                  409, "traktrain_terms"),
+    "PAID_PLAN_REQUIRED": ("Your Traktrain plan does not allow this right now.", 403, "traktrain_plan"),
+    "MONTHLY_QUOTA_EXCEEDED": ("Your Traktrain plan does not allow this right now.", 403, "traktrain_plan"),
+    "API_RATE_LIMIT_EXCEEDED": ("", 429, "traktrain_rate_limited"),
+}
+TT_HTTP = {401: "UNAUTHORIZED", 428: "TERMS_ACCEPTANCE_REQUIRED", 429: "API_RATE_LIMIT_EXCEEDED"}
+TT_STATUS = {"published": "publicado", "public": "publicado", "live": "publicado", "active": "publicado", "draft": "rascunho",
+             "private": "privado", "hidden": "privado", "unlisted": "nao_listado", "not_listed": "nao_listado"}
+TT_APAGADO = {"deleted", "trashed", "trash", "removed"}
+TT_KIT = re.compile(r"\b(?:drum|loop|sample|midi|one[ -]?shot)s?[ -]?(?:kit|pack)s?\b", re.I)
+_tt = {"dono": None, "t": 0, "v": None, "pausa": (None, 0), "g": 0}
+_tt_lock = threading.Lock()
+
+
+class _SemDesvio(HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None  # a chave só vai para o endereço oficial
+
+
+_tt_abre = build_opener(_SemDesvio)
+
+
+def _tt_formato():
+    return ErroServico("Traktrain sent the list in a format this app does not know yet.", 502, "traktrain_format")
+
+
+def _tt_incompleta():
+    return ErroServico("Traktrain did not send the full list.", 502, "traktrain_incomplete")
+
+
+def _tt_dono(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _tt_pausa(token):
+    """O Traktrain pediu uma pausa? Até ela acabar nenhuma chamada sai."""
+    dono, ate = _tt["pausa"]
+    falta = ate - time.time()
+    if dono == _tt_dono(token) and falta > 0:
+        m = max(1, -(-int(falta) // 60))
+        raise ErroServico(f"Traktrain asked for a pause (too many requests). Try again in {m} {'minute' if m == 1 else 'minutes'}.",
+                          429, "traktrain_rate_limited", 429)
+
+
+def _tt_espera(valor):
+    """Retry-After em segundos (número ou data). Sem ele, um minuto."""
+    try:
+        s = int(valor)
+    except (TypeError, ValueError):
+        try:
+            s = parsedate_to_datetime(valor).timestamp() - time.time()
+        except (TypeError, ValueError):
+            s = 60
+    return min(max(s, 1), 24 * 3600)
+
+
+def _tt_erro(token, corpo, http=None, espera=None):
+    """Erro do Traktrain (HTTP, JSON-RPC ou da ferramenta) no texto do app. O texto deles não vai para a tela."""
+    achados, fila = [], [corpo]
+    while fila:
+        x = fila.pop(0)
+        if isinstance(x, dict):
+            achados += [x[k] for k in ("error", "errorCode", "code", "message") if isinstance(x.get(k), str)]
+            fila += [x[k] for k in ("error", "data") if isinstance(x.get(k), dict)]
+    texto = " ".join(achados)
+    codigo = next((c for c in TT_ERROS if re.search(rf"\b{c}\b", texto)), TT_HTTP.get(http))
+    if codigo == "API_RATE_LIMIT_EXCEEDED":
+        _tt["pausa"] = (_tt_dono(token), time.time() + _tt_espera(espera))
+        _tt_pausa(token)  # já sai daqui com o erro da pausa
+    if codigo:
+        msg, code, nosso = TT_ERROS[codigo]
+        return ErroServico(msg, code, nosso, http or code)
+    return ErroServico("Traktrain is not answering right now. Try again in a minute.", 502, "traktrain_unavailable", http,
+                       {"fim": http in (400, 404) or bool(re.search(r"\b(?:VALIDATION_ERROR|NOT_FOUND)\b", texto))})
+
+
+def _tt_json(r, ident):
+    """A mensagem com este id, numa resposta JSON ou num fluxo de eventos (SSE)."""
+    def minha(texto):
+        m = json.loads(texto or "null")
+        return next((x for x in (m if isinstance(m, list) else [m])
+                     if isinstance(x, dict) and ("result" in x or "error" in x) and x.get("id") in (ident, None)), None)
+    if "text/event-stream" not in (r.headers.get("Content-Type") or "").lower():
+        corpo = r.read(TT_MAX + 1)
+        return minha(corpo.decode("utf-8")) if len(corpo) <= TT_MAX else None
+    dados, lidos = [], 0
+    while lidos <= TT_MAX:
+        linha = r.readline(TT_MAX + 1)
+        lidos += len(linha)
+        texto = linha.decode("utf-8").rstrip("\r\n")
+        if texto.startswith("data:"):
+            dados.append(texto[5:].removeprefix(" "))
+        elif not texto and dados:
+            m, dados = minha("\n".join(dados)), []
+            if m:
+                return m
+        if not linha:
+            return None
+    return None
+
+
+class _TtSessao:
+    """Uma conversa MCP: apresenta o app e depois só pergunta. Vive durante uma leitura da lista."""
+
+    def __init__(self, token):
+        self.token, self.sid, self.n = token, None, 0
+        self._pede("initialize", {"protocolVersion": "2025-03-26", "capabilities": {},
+                                  "clientInfo": {"name": "1ce-studio", "version": "1"}})
+        self._pede("notifications/initialized", aviso=True)
+
+    def _pede(self, metodo, params=None, aviso=False):
+        _tt_pausa(self.token)
+        msg = {"jsonrpc": "2.0", "method": metodo}
+        if params is not None:
+            msg["params"] = params
+        if not aviso:
+            self.n += 1
+            msg["id"] = self.n
+        req = Request(TRAKTRAIN, data=json.dumps(msg).encode(), method="POST", headers={
+            "User-Agent": "1ce-studio", "Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+        req.add_unredirected_header("Authorization", "Bearer " + self.token)
+        if self.sid:
+            req.add_header("Mcp-Session-Id", self.sid)
+        try:
+            with _tt_abre.open(req, timeout=45) as r:
+                self.sid = self.sid or r.headers.get("Mcp-Session-Id")
+                if aviso:
+                    return None
+                m = _tt_json(r, self.n)
+        except HTTPError as e:
+            try:
+                corpo = json.loads(e.read(4000) or b"{}")
+            except (ValueError, OSError, HTTPException):
+                corpo = {}
+            raise _tt_erro(self.token, corpo, e.code, e.headers.get("Retry-After")) from None
+        except ValueError:
+            raise _tt_formato() from None
+        except (OSError, HTTPException):
+            raise ErroServico("No connection to Traktrain.", 503, "traktrain_unavailable") from None
+        if not m:
+            raise _tt_formato()
+        if "error" in m:
+            raise _tt_erro(self.token, m)
+        return m["result"]
+
+    def opcoes(self):
+        """Os parâmetros que a tracks_list aceita hoje, ditos pelo próprio servidor."""
+        cursor = None
+        for _ in range(20):
+            r = self._pede("tools/list", {"cursor": cursor} if cursor else {})
+            for t in r.get("tools") or []:
+                if t.get("name") == "tracks_list":
+                    return (t.get("inputSchema") or {}).get("properties") or {}
+            cursor = r.get("nextCursor")
+            if not cursor:
+                break
+        raise _tt_formato()
+
+    def pagina(self, args):
+        r = self._pede("tools/call", {"name": "tracks_list", "arguments": args})
+        d = r.get("structuredContent")
+        texto = next((c["text"] for c in r.get("content") or [] if c.get("type") == "text"), None)
+        if not isinstance(d, (dict, list)):
+            try:
+                d = json.loads(texto or "null")
+            except ValueError:
+                d = None
+        if r.get("isError"):
+            raise _tt_erro(self.token, d if isinstance(d, dict) else {"error": texto})
+        if isinstance(d, dict) and isinstance(d.get("error") or d.get("errorCode"), (str, dict)):
+            raise _tt_erro(self.token, d)
+        return d
+
+
+def _tt_campo(d, *nomes):
+    return next((d[n] for n in nomes if d.get(n) is not None), None)
+
+
+def _tt_inteiro(v):
+    if isinstance(v, str) and v.isdigit():
+        v = int(v)
+    return v if type(v) is int and v >= 0 else None
+
+
+def _tt_le_pagina(d):
+    """(itens, total, acabou, número da página). total e acabou ficam None quando o Traktrain não diz."""
+    if isinstance(d, list):
+        return d, None, None, None
+    if not isinstance(d, dict):
+        raise _tt_formato()
+    nomes = ("tracks", "items", "results", "data")
+    chave_ = next((k for k in nomes if isinstance(d.get(k), list)), None)
+    dentro = None
+    if not chave_:  # {"data": {"tracks": [...], "total": 3}}
+        dentro = next((d[k] for k in ("data", "result", "tracks") if isinstance(d.get(k), dict)), None)
+        chave_ = next((k for k in nomes if isinstance((dentro or {}).get(k), list)), None)
+        if not chave_:
+            raise _tt_formato()
+    itens = (dentro or d)[chave_]
+    m = {}
+    for x in (d, dentro or {}):
+        m.update({k: v for k, v in x.items() if k != chave_})
+        for k in ("meta", "pagination", "pageInfo", "paging"):
+            if isinstance(x.get(k), dict):
+                m.update(x[k])
+    total = _tt_inteiro(_tt_campo(m, "total", "totalCount", "totalItems", "totalTracks", "totalResults", "total_count"))
+    pagina = _tt_inteiro(_tt_campo(m, "page", "currentPage", "pageNumber", "current_page"))
+    paginas = _tt_inteiro(_tt_campo(m, "totalPages", "pageCount", "lastPage", "total_pages"))
+    mais = _tt_campo(m, "hasMore", "hasNextPage", "hasNext", "has_more")
+    acabou = None
+    if isinstance(mais, bool):
+        acabou = not mais
+    elif "nextPage" in m:
+        acabou = not m["nextPage"]
+    elif paginas is not None and pagina:
+        acabou = pagina >= paginas
+    return itens, total, acabou, pagina
+
+
+def _tt_escolhas(p):
+    """Valores aceitos por um parâmetro: (lista, vai como lista?)."""
+    for x in [p, *(p.get("anyOf") or p.get("oneOf") or [])]:
+        if isinstance(x, dict):
+            if isinstance(x.get("enum"), list):
+                return [v for v in x["enum"] if isinstance(v, str)], False
+            if isinstance((x.get("items") or {}).get("enum"), list):
+                return [v for v in x["items"]["enum"] if isinstance(v, str)], True
+    return [], False
+
+
+def _tt_tipo(p):
+    return {t for x in [p, *(p.get("anyOf") or p.get("oneOf") or [])] if isinstance(x, dict)
+            for t in ([x.get("type")] if isinstance(x.get("type"), str) else x.get("type") or [])}
+
+
+def _tt_simples(v):
+    return re.sub(r"[\s-]+", "_", str(v).strip().lower())
+
+
+def _tt_status(x, filtro=None):
+    """'publicado', 'rascunho', 'privado', 'nao_listado', 'apagado' ou None (não informado). Vale o mais restrito."""
+    vistos = [_tt_simples(x[k]) for k in ("status", "state", "visibility") if isinstance(x.get(k), str)]
+    vistos += [w for w in ("draft", "private", "unlisted", "published", "deleted")
+               if x.get("is" + w.capitalize()) is True or x.get(w) is True]
+    if not vistos and filtro:
+        vistos = [_tt_simples(filtro)]
+    if x.get("deletedAt") or TT_APAGADO & set(vistos):
+        return "apagado"
+    ss = {TT_STATUS.get(v) for v in vistos}
+    return next((s for s in ("rascunho", "privado", "nao_listado", "publicado") if s in ss), None)
+
+
+def _tt_kit(x):
+    marcas = [x[k] for k in ("drumKit", "isDrumKit", "isKit", "drum_kit", "is_drum_kit") if k in x]
+    tipo = _tt_campo(x, "type", "trackType", "productType", "kind")
+    if isinstance(tipo, str) and re.search(r"kit|pack", tipo, re.I):
+        return True
+    return any(marcas) if marcas else bool(TT_KIT.search(str(_tt_campo(x, "title", "name") or "")))
+
+
+def _tt_varre(s, args, inicio, itens, filtro=None):
+    """Lê todas as páginas de um filtro. Só volta sem erro se a lista acabou e a conta fecha com o total informado."""
+    vistos, total, p = set(), None, None
+    for volta in range(TT_PAGINAS):
+        try:
+            lote, t, acabou, eco = _tt_le_pagina(s.pagina(args if p is None else {**args, "page": p}))
+        except ErroServico as e:
+            # pedir a página depois da última pode dar erro; só vale como fim se a conta já fechou
+            if p is not None and (e.dados or {}).get("fim") and total is not None and len(vistos) == total:
+                return
+            raise
+        total = max(total or 0, t) if t is not None else total  # uma página vazia pode vir com total 0
+        novos = 0
+        for x in lote:
+            ident = _tt_campo(x, "id", "_id", "trackId", "uuid", "slug") if isinstance(x, dict) else None
+            nome = next((k for k in ("title", "name", "trackTitle", "trackName") if k in x), None) if ident is not None else None
+            if not nome:
+                raise _tt_formato()
+            if str(ident) not in vistos:
+                vistos.add(str(ident))
+                novos += 1
+                itens.setdefault(str(ident), (x, str(x[nome] or "").strip(), filtro))
+        if acabou or not lote:
+            # uma primeira página vazia, sem total nem aviso de fim, não prova que a conta está vazia
+            if acabou is False or (total is not None and len(vistos) != total) or (not vistos and total is None and not acabou):
+                raise _tt_incompleta()
+            return
+        if p is None:
+            # sem saber se eles contam de 0 ou de 1, a próxima é a 1: se vier igual à primeira, eles contam de 1
+            inicio = eco if eco is not None else inicio
+            p = 1 if inicio is None else inicio + 1
+            sonda = inicio is None
+            continue
+        if not novos and not (sonda and volta == 1):
+            if total is not None and len(vistos) == total:
+                return  # depois do fim eles repetem a última página
+            raise _tt_incompleta()
+        p += 1
+    raise _tt_incompleta()
+
+
+def _tt_ler(token):
+    s = _TtSessao(token)
+    op = s.opcoes()
+    op = {k: v for k, v in op.items() if isinstance(v, dict)}
+    args = {}
+    if "perPage" in op or not op:
+        args["perPage"] = min(100, _tt_inteiro(op.get("perPage", {}).get("maximum")) or 100)
+    if "boolean" in _tt_tipo(op.get("drumKit", {})):
+        args["drumKit"] = False
+    pg = op.get("page", {})
+    inicio = next((v for v in (_tt_inteiro(pg.get("default")), _tt_inteiro(pg.get("minimum"))) if v is not None), None)
+    # todos os status: um valor "all" se existir; senão uma passada por status. Sem opções, vale o padrão deles
+    valores, em_lista = _tt_escolhas(op.get("status", {}))
+    valores = [v for v in valores if _tt_simples(v) not in TT_APAGADO]
+    todos = next((v for v in valores if _tt_simples(v) in ("all", "any")), None)
+    if todos or not valores:
+        passadas = [({"status": [todos] if em_lista else todos} if todos else {}, None)]
+    elif em_lista:
+        passadas = [({"status": valores}, None)]
+    else:
+        passadas = [({"status": v}, v) for v in valores]
+    for _ in range(2):
+        itens = {}
+        for extra, filtro in passadas:
+            _tt_varre(s, {**args, **extra}, inicio, itens, filtro)
+        faixas = [{"id": i, "titulo": nome, "status": _tt_status(x, filtro), "kit": _tt_kit(x), "bpm": _tt_bpm(x), "tom": _tt_tom(x)}
+                  for i, (x, nome, filtro) in itens.items()]
+        # a lista vem resumida por padrão; se ela não traz o status, pede a completa
+        if not faixas or any(f["status"] for f in faixas) or "boolean" not in _tt_tipo(op.get("compact", {})):
+            break
+        args["compact"] = False
+    beats = [f for f in faixas if not f.pop("kit") and f["status"] != "apagado"]
+    certo = bool(valores) or any(f["status"] not in (None, "publicado") for f in beats)
+    return {"beats": beats, "aviso": None if certo or not beats else
+            "Traktrain did not say if this list includes drafts and private tracks."}
+
+
+def _tt_bpm(x):
+    v = _tt_campo(x, "bpm", "tempo")
+    try:
+        v = round(float(v))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return v if 40 <= v <= 250 else None
+
+
+def _tt_tom(x):
+    v = _tt_campo(x, "key", "musicalKey", "keySignature")
+    return v.strip() if isinstance(v, str) else None
+
+
+def traktrain_beats(token=None):
+    """{'beats': [{id, titulo, status, bpm, tom}], 'aviso'} da lista inteira. Falhou ou veio pela metade: ErroServico."""
+    token = token or chave("traktrain")
+    with _tt_lock:
+        g = _tt["g"]
+        if _tt["v"] and _tt["dono"] == _tt_dono(token) and time.time() - _tt["t"] < TT_CACHE:
+            return _tt["v"]
+        for tentativa in (1, 2):
+            try:
+                v = _tt_ler(token)
+                break
+            except ErroServico as e:
+                # a lista pode ter mudado no meio da leitura: uma segunda tentativa, do começo
+                if e.codigo != "traktrain_incomplete" or tentativa == 2:
+                    raise
+            except (AttributeError, KeyError, TypeError, ValueError):
+                raise _tt_formato() from None
+        if g == _tt["g"]:
+            _tt.update(dono=_tt_dono(token), t=time.time(), v=v)
+        return v
+
+
+def traktrain_testar(token):
+    if not token.startswith("trk_"):
+        raise ValueError("This is not a Traktrain API key (they start with trk_). Copy it from Studio Settings → API & MCP on Traktrain.")
+    try:
+        return {"beats": len(traktrain_beats(token)["beats"])}
+    except ErroServico as e:
+        if e.codigo in ("traktrain_incomplete", "traktrain_format"):
+            return {}  # a chave serve; o problema da lista aparece na aba Beats
+        raise
+
+
+def traktrain_esquecer():
+    """Sem esperar uma leitura em andamento: o que ela trouxer depois disto não fica guardado."""
+    _tt.update(dono=None, t=0, v=None, g=_tt["g"] + 1)
 
 
 # ---------- 1CE ----------

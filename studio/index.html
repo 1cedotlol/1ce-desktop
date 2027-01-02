@@ -365,6 +365,8 @@ body.has-dock .cal{padding-bottom:100px}
 .trk .nm b{display:block;font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .trk.on .nm b{color:var(--ac2)}
 .trk .nm small{color:var(--mu);font-size:11px}
+.trk .nm small.ttp{display:block;overflow-wrap:anywhere}
+@media(max-width:1100px){.trh,.trk{grid-template-columns:30px 46px minmax(0,1fr) 74px 56px 130px 112px}.trh>:nth-child(7),.trh>:nth-child(8),.trk>:nth-child(7),.trk>:nth-child(8){display:none}.trk .tact{flex-wrap:wrap}}
 .locs{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
 .loc{font-style:normal;display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid #ffffff24;border-radius:999px;padding:3px 8px;font:700 10.5px/1.2 var(--cond);letter-spacing:.08em;text-transform:uppercase;color:#d6d2dc;cursor:default}
 .loc.on{border-color:#a78bfa66;color:var(--ac2);background:#a78bfa14}
@@ -1683,36 +1685,47 @@ function confirmar(){const q=C.q,now=Date.now();
 // Só beats reais: as pastas deste PC (Ajustes + pasta Projects do export), a biblioteca 1CE e os armazenamentos conectados.
 const BV={q:'',lim:60,f:'all',abre:new Set()};
 const MQ='1CE DESKTOP ✦ BEATS ✦ '.repeat(8);
-const ACV={itens:null,fontes:{},carr:false,erro:null};
+const ACV={itens:null,fontes:{},carr:false,erro:null,g:0};
 const REMOTOS=new Map();
-const LOCN={pc:'This PC',onece:'1CE',samply:'Samply',drive:'Google Drive',dropbox:'Dropbox',onedrive:'OneDrive'};
+const LOCN={pc:'This PC',onece:'1CE',samply:'Samply',drive:'Google Drive',dropbox:'Dropbox',onedrive:'OneDrive',traktrain:'Traktrain',semtt:'Not on Traktrain'}
 // id que o player usa: o áudio do PC quando existe; senão o da 1CE ou do provedor (passa pelo Studio)
 const tocId=it=>it.local&&it.audio?it.local:'r:'+it.id;
 const podeTocar=it=>!!((it.local&&it.audio)||it.ouvir||it.ouvir_remoto);
-function carregaAcervo(){if(ACV.carr)return;ACV.carr=true;ACV.erro=null;
- api('/api/acervo').then(j=>{ACV.itens=j.beats||[];ACV.fontes=j.fontes||{};REMOTOS.clear();
+function carregaAcervo(){if(ACV.carr)return;ACV.carr=true;ACV.erro=null;const g=++ACV.g;
+ api('/api/acervo').then(j=>{if(g!==ACV.g)return;ACV.itens=j.beats||[];ACV.fontes=j.fontes||{};REMOTOS.clear();
   ACV.itens.forEach(it=>{(it.musicas||[]).forEach((m,k)=>{if(m.ouvir){const id=muSubId(it,k);REMOTOS.set(id,{id,nome:m.nome,data:it.data,collab:m.artista?[m.artista]:[],audio:true,ouvir:m.ouvir,remoto:true})}});
    if(!podeTocar(it)||(it.local&&it.audio))return;const id=tocId(it);
    REMOTOS.set(id,{id,nome:it.nome,bpm:it.bpm,tom:it.tom,data:it.data,collab:it.collab||[],audio:true,ouvir:it.ouvir||it.ouvir_remoto,remoto:true})})})
- .catch(e=>{ACV.erro=e.message}).finally(()=>{ACV.carr=false;rBeats()})}
+ .catch(e=>{if(g===ACV.g)ACV.erro=e.message}).finally(()=>{if(g!==ACV.g)return;ACV.carr=false;rBeats()})}
 function baseBeats(){return ACV.itens||BEATS.map(b=>({id:b.id,nome:b.nome,bpm:b.bpm,tom:b.tom,data:b.data,collab:b.collab,local:b.id,audio:!!b.audio,stems:b.stems,locais:[{tipo:b.nuvem||'pc',lugar:b.lugar||b.origem||'',caminho:b.pasta}]}))}
-const temLoc=(it,k)=>it.locais.some(l=>l.tipo===k);
+// Traktrain: quem compara é o motor. A tela só lê o resultado, e só quando a lista de lá veio inteira e sem erro;
+// fora disso o chip 'Not on Traktrain' não aparece e nenhum beat conta como faltando.
+const ttOk=()=>{const t=(ACV.fontes||{}).traktrain;return !!(t&&!t.erro&&t.completo===true)};
+const ttSt=it=>ttOk()&&!it.musica&&it.traktrain?it.traktrain.st:null;
+const temLoc=(it,k)=>k==='semtt'?ttSt(it)==='falta':it.locais.some(l=>l.tipo===k);
+function ttNota(){const t=(ACV.fontes||{}).traktrain;if(!t)return '';
+ if(ttOk())return (t.aviso?`<span class="hint warn">${esc(t.aviso)}</span>`:'')+(t.fora>0?`<span class="hint">${t.fora} ${t.fora===1?'beat was':'beats were'} not compared (the name suggests vocals or has no title).</span>`:'');
+ return `<span class="hint ${t.erro?'bad':'warn'}">${t.erro?'Traktrain: '+esc(t.erro):'Traktrain: the list did not load completely.'} No beat is marked as missing until the full list loads. ${ACV.carr?'':'<button class="lnk" onclick="carregaAcervo();rBeats()">Try again</button>'}</span>`}
+const ttPar=it=>ttSt(it)==='possivel'?`<small class="ttp">Possible match on Traktrain: ${(it.traktrain.nomes||[]).map(n=>`“${esc(n)}”`).join(', ')}</small>`:'';
 function listaBeats(){const q=BV.q.trim().toLowerCase();
  return baseBeats().filter(it=>(BV.f==='all'||temLoc(it,BV.f))&&(!q||it.nome.toLowerCase().includes(q)||String(it.bpm||'').startsWith(q)))}
-function selos(it){return it.locais.map(l=>{
+const TTST={publicado:'Published',rascunho:'Draft',privado:'Private',nao_listado:'Unlisted'};
+function selos(it){const tt=it.locais.filter(l=>l.tipo==='traktrain'),sts=[...new Set(tt.map(l=>TTST[l.status]).filter(Boolean))].join(', ');
+ return it.locais.filter(l=>l.tipo!=='traktrain'||l===tt[0]).map(l=>{
+  if(l.tipo==='traktrain')return `<i class="loc sv" title="Traktrain${sts?' · '+sts:''}">Traktrain</i>`;
  if(l.tipo==='pc')return `<i class="loc" title="${esc(l.caminho||'On this PC')}">PC · ${esc(l.lugar||'')}</i>`;
  if(l.tipo==='onece')return `<i class="loc on" title="In your 1CE library${l.stems?' · with stems':''}">1CE${l.stems?' · stems':''}</i>`;
  const n=LOCN[l.tipo]||l.tipo;return `<i class="loc sv" title="${esc(n)}${l.projeto?' · '+esc(l.projeto):''}${l.caminho?' · '+esc(l.caminho):''}">${esc(n)}${l.tipo==='drive'&&l.lugar&&!l.gd?' · '+esc(l.lugar):''}</i>`}).join('')}
-function vBeats(){if(!ACV.itens&&!ACV.carr&&!ACV.erro)setTimeout(carregaAcervo);
+function vBeats(){if(BV.f==='semtt'&&ACV.itens&&!ttOk())BV.f='all';if(!ACV.itens&&!ACV.carr&&!ACV.erro)setTimeout(carregaAcervo);
  const base=baseBeats(),l=listaBeats(),F=ACV.fontes||{},n=k=>base.filter(it=>temLoc(it,k)).length;
- const ks=['pc',...(F.onece&&F.onece.conectado!==false?['onece']:[]),...Object.keys(F).filter(k=>!['pc','onece'].includes(k))];
+ const ks=['pc',...(F.onece&&F.onece.conectado!==false?['onece']:[]),...Object.keys(F).filter(k=>!['pc','onece'].includes(k)),...(ttOk()?['semtt']:[])];
  const chips=[['all','All',base.length],...ks.map(k=>[k,LOCN[k]||k,n(k)])].map(([k,t,c])=>`<button class="chip ${BV.f===k?'on':''}" onclick="BV.f='${k}';BV.lim=60;rBeats()">${esc(t)} <small>${c}</small></button>`).join('');
  const notas=[ACV.carr?`<span class="mu"><span class="spin" style="display:inline-block;vertical-align:-3px;margin-right:6px"></span>Checking 1CE and your connected storage…</span>`:'',
   ACV.erro?`<span class="hint bad">${esc(ACV.erro)}</span>`:'',
-  ...Object.entries(F).filter(([,v])=>v&&v.erro).map(([k,v])=>`<span class="hint bad">${esc(LOCN[k]||k)}: ${esc(v.erro)}</span>`),
+  ...Object.entries(F).filter(([k,v])=>v&&v.erro&&k!=='traktrain').map(([k,v])=>`<span class="hint bad">${esc(LOCN[k]||k)}: ${esc(v.erro)}</span>`),ttNota(),
   F.onece&&F.onece.conectado===false?`<span class="mu">1CE account not connected. <a href="#" onclick="go('conf');return false">Connect in Settings</a></span>`:''].filter(Boolean).join('');
- const comAu=base.filter(podeTocar).length,nb=base.filter(it=>!it.musica).length,ns=base.reduce((s,it)=>s+(it.musica?1:0)+(it.musicas||[]).length,0);
- return `<div class="pad"><div class="wrap"><div class="thd"><div><span class="badge">your beats · read only</span><h1 class="big chrome">Beats</h1><p class="mu">${nb} beats${ns?` · ${ns} ${ns===1?'song':'songs'} with vocals`:''} · ${comAu} with audio · ${ks.length} ${ks.length===1?'place':'places'}</p></div>
+ const np=ks.filter(k=>k!=='semtt').length,comAu=base.filter(podeTocar).length,nb=base.filter(it=>!it.musica).length,ns=base.reduce((s,it)=>s+(it.musica?1:0)+(it.musicas||[]).length,0);
+ return `<div class="pad"><div class="wrap"><div class="thd"><div><span class="badge">your beats · read only</span><h1 class="big chrome">Beats</h1><p class="mu">${nb} beats${ns?` · ${ns} ${ns===1?'song':'songs'} with vocals`:''} · ${comAu} with audio · ${np} ${np===1?'place':'places'}</p></div>
   <button class="btn s" onclick="ajProvModal()">${ic('plus',14)} Add storage</button></div>
   <div class="mq" aria-hidden="true"><div class="mqi"><span>${MQ}</span><span>${MQ}</span></div></div>
   <div class="tbar xbar"><div class="chips">${chips}</div><input class="srch" placeholder="Search beat or BPM" aria-label="Search beats" value="${esc(BV.q)}" oninput="BV.q=this.value;BV.lim=60;rBeats()" id="bq"></div>
@@ -1726,7 +1739,7 @@ function tabBeats(l,base){if(!base.length)return ACV.carr||!ACV.itens?carrHTML('
   const sub=it.musica?`<small class="msong">Song with vocals${it.artista?' · '+esc(it.artista):''}</small>`:co?`<small>${esc(co)}</small>`:'';
   const tog=ms.length?`<button class="lnk mtog" aria-expanded="${!!ab}" onclick="bvMus(this.closest('.trk').dataset.it)">${ic('mic',11)} ${ms.length} ${ms.length===1?'song':'songs'} ${ab?'▴':'▾'}</button>`:'';
   return `<div class="trk ${on?'on':''} ${au?'':'semau'}" data-id="${esc(id)}" data-it="${esc(it.id)}"><span class="ix">${p2(i+1)}</span><button class="dplay ${pl?'pl':''}" ${au?'':'disabled'} title="${au?(pl?'Pause':'Play'):'No audio file yet'}" aria-label="${pl?'Pause':'Play'} ${esc(it.nome)}" onclick="tocarLista(this.closest('.trk').dataset.id)">${rdisc(id,on)}<i data-k="${pl?'p':'l'}">${ic(pl?'lpause':'lplay',14)}</i></button>
-  <span class="nm" title="${esc(it.nome)}"><b>${esc(it.nome)}</b>${sub}${tog}</span><span>${it.bpm?`<i class="tg">${it.bpm} BPM</i>`:'<span class="mu2">—</span>'}</span><span>${it.tom?`<i class="tg">${esc(it.tom)}</i>`:'<span class="mu2">—</span>'}</span>
+  <span class="nm" title="${esc(it.nome)}"><b>${esc(it.nome)}</b>${sub}${ttPar(it)}${tog}</span><span>${it.bpm?`<i class="tg">${it.bpm} BPM</i>`:'<span class="mu2">—</span>'}</span><span>${it.tom?`<i class="tg">${esc(it.tom)}</i>`:'<span class="mu2">—</span>'}</span>
   <span class="locs">${selos(it)}</span><span class="mu sm">${fdata(it.data)||'—'}</span><span>${postadoEm(it)}</span><span class="tact"><button class="ib" title="Change cover" aria-label="Change cover of ${esc(it.nome)}" onclick="abreCapas(this.closest('.trk').dataset.id)">${ic('img',15)}</button>${lc?`<button class="btn s" onclick="criarDoBeat('${it.local}')">Create video</button>`:''}${it.local?`<button class="btn s" onclick="exDoBeat('${it.local}')" title="Export this beat with FL Studio (1CE Desktop app)">Export</button>`:''}</span></div>${ab?subMus(it):''}`}).join('')}
  ${l.length>BV.lim?`<div style="text-align:center;padding:12px"><button class="btn s" onclick="BV.lim+=60;rBeats()">Show more</button></div>`:''}`}
 function tocarLista(id){tocar(id,null,null,filaBeats())}
@@ -1906,8 +1919,10 @@ let CONTAS=null;
 const SVC={onece:{n:'1CE',o:'1CE',d:'from 1CE',qtd:c=>c.beats!=null?c.beats+(c.beats===1?' beat':' beats')+' in the library':'',uso:'Receives the stems and the beats you migrate, and is the reference in review.'},
  samply:{n:'Samply',o:'Samply',d:'from Samply',no:'in Samply',No:'In Samply',pronto:true,revisa:true,qtd:c=>c.projetos!=null?c.projetos+' projects':'',uso:'Checks names against your PC folders, is the master in stems review and migrates your projects to 1CE.'},
  drive:{n:'Google Drive',o:'Google Drive',d:'from Google Drive',no:'in Google Drive',No:'In Google Drive',pronto:true,pasta:true,qtd:c=>{const v=c.nuvem&&c.nuvem.conectado?c.nuvem.arquivos||0:null;return [v!=null?v+(v===1?' file':' files'):'',c.pastas?c.pastas+(c.pastas===1?' folder':' folders'):''].filter(Boolean).join(' · ')},uso:'Pick beat files in Google Drive with your 1CE sign-in (no app to install), or read whole folders through the Google Drive for desktop app. No key needed.'},
+ traktrain:{n:'Traktrain',o:'Traktrain',d:'from Traktrain',pronto:true,leitura:true,qtd:c=>c.beats!=null?c.beats+(c.beats===1?' beat':' beats'):'',uso:'Read only. Shows in Beats which of your beats are not on Traktrain yet. The app does not upload or change anything there.',
+  aviso:'On Traktrain, open Studio Settings → API & MCP and make a new key just for this app, with the read permission only. Leave out tracks:write, rexport:write and store:write.'},
  dropbox:{n:'Dropbox'},onedrive:{n:'OneDrive'}};
-const PROVS=['samply','drive','dropbox','onedrive'];
+const PROVS=['samply','drive','traktrain','dropbox','onedrive'];
 async function carregaContas(){try{CONTAS=await api('/api/contas')}catch(e){CONTAS={onece:{conectado:false}};toast(e.message)}}
 const conectado=s=>!!(CONTAS&&CONTAS[s]&&CONTAS[s].conectado);
 // provedores que o usuário adicionou (ligados) e o que faz a revisão de nomes
@@ -2385,8 +2400,8 @@ function ajArmHTML(){const c=AJ.cfg,np=c?c.pastas.filter(p=>p.existe).length:nul
 function ajProvModal(k){if(!CONTAS){carregaContas().then(()=>ajProvModal(k));return}
  const m=$('#modal'),ad=provAdd();AJ.prov=k||null;
  const tiles=PROVS.map(p=>{const d=SVC[p],on=ad.includes(p),pode=d.pronto&&(!on||d.pasta);
-  return `<button class="prov ${AJ.prov===p?'on':''}" ${pode?`onclick="ajProvModal('${p}')"`:'disabled'} aria-pressed="${AJ.prov===p}"><b>${esc(d.n)}</b><small>${on?(d.pasta?'Added · add files or a folder':'Added'):d.pronto?(d.pasta?'Pick files or a folder':'With your API key'):'Not available yet'}</small></button>`}).join('');
- const d=k&&SVC[k],form=d&&d.pasta?`<div class="provf"><p class="mu sm" style="margin:0 0 16px">${d.uso}</p><h4 class="subt">Pick files · with your 1CE sign-in</h4><div id="gdc">${gdcHTML()}</div><div class="provf"><h4 class="subt">Or whole folders · Google Drive for desktop</h4><div id="drvf">${drvHTML()}</div></div></div>`:d&&d.pronto&&!ad.includes(k)?`<div class="provf"><p class="mu sm" style="margin:0">${d.uso}</p><div class="lin"><input type="password" id="ajk-${k}" placeholder="Paste your API key ${d.d}" autocomplete="off" spellcheck="false" aria-label="API key ${d.d}" onkeydown="if(event.key==='Enter')ajConecta('${k}')"><button class="btn pri s" id="ajb-${k}" onclick="ajConecta('${k}')">Add</button></div><p class="hint" id="aje-${k}">Windows encrypts the key on this PC only and it is never shown again.</p></div>`:'';
+  return `<button class="prov ${AJ.prov===p?'on':''}" ${pode?`onclick="ajProvModal('${p}')"`:'disabled'} aria-pressed="${AJ.prov===p}"><b>${esc(d.n)}</b><small>${on?(d.pasta?'Added · add files or a folder':'Added'):d.pronto?(d.pasta?'Pick files or a folder':d.leitura?'Read only · with your API key':'With your API key'):'Not available yet'}</small></button>`}).join('');
+ const d=k&&SVC[k],form=d&&d.pasta?`<div class="provf"><p class="mu sm" style="margin:0 0 16px">${d.uso}</p><h4 class="subt">Pick files · with your 1CE sign-in</h4><div id="gdc">${gdcHTML()}</div><div class="provf"><h4 class="subt">Or whole folders · Google Drive for desktop</h4><div id="drvf">${drvHTML()}</div></div></div>`:d&&d.pronto&&!ad.includes(k)?`<div class="provf"><p class="mu sm" style="margin:0">${d.uso}</p>${d.aviso?`<p class="hint warn">${d.aviso}</p>`:''}<div class="lin"><input type="password" id="ajk-${k}" placeholder="Paste your API key ${d.d}" autocomplete="off" spellcheck="false" aria-label="API key ${d.d}" onkeydown="if(event.key==='Enter')ajConecta('${k}')"><button class="btn pri s" id="ajb-${k}" onclick="ajConecta('${k}')">Add</button></div><p class="hint" id="aje-${k}">Windows encrypts the key on this PC only and it is never shown again.</p></div>`:'';
  m.innerHTML=`<div class="mbox${d&&d.pasta?' alto':''}" role="dialog" aria-modal="true" aria-labelledby="pvt"><h3 id="pvt" style="font-size:26px">Add storage</h3><p class="mu" style="margin:10px 0 0">Choose where your beats are. The 1CE account and Local come with the app.</p><div class="provs">${tiles}</div>${form}<div class="acts" style="justify-content:flex-end;margin-top:20px"><button class="btn" id="cfn">Close</button></div></div>`;
  $('#cfn').onclick=()=>m.classList.remove('on');m.classList.add('on');
  (k&&$('#ajk-'+k)||$('#cfn')).focus();
@@ -2469,6 +2484,7 @@ async function ajConecta(s){const i=$('#ajk-'+s),b=$('#ajb-'+s),e=$('#aje-'+s),k
   toast(s==='onece'?'1CE account connected':SVC[s].n+' added');rTudo()}
  catch(x){b.disabled=false;b.textContent=rot;if(e){e.className='hint bad';e.textContent=x.message}}}
 function ajTrocouConta(s){
+ if(s==='traktrain'){Object.assign(ACV,{itens:null,fontes:{},carr:false,erro:null,g:ACV.g+1});if(BV.f===s||BV.f==='semtt')BV.f='all';if(view==='beats')carregaAcervo();return}
  if(s==='drive'){SM.fila=null;Object.assign(RV,{d:null,pidD:null});Object.assign(AJ.mig,{plano:null,perr:null});if(AJ.mig.fonte==='drive')AJ.mig.pids=null;
   recarregaBeats().then(()=>{if(view==='beats')carregaAcervo()});api('/api/config').then(c=>{AJ.cfg=c;ajCfgRe();rMig()}).catch(()=>{});return}
  if(s==='onece')SM.fila=null;else Object.assign(RV,{projetos:null,perr:null,d:null,pidD:null,erro:null,carr:false});
@@ -2506,7 +2522,7 @@ function ajMigHTML(){const M=AJ.mig,st=M.st;
  if(!CONTAS)return h+carrHTML('Checking…');
  if(!conectado('onece'))return h+'<p class="hint">Connect your 1CE account above to migrate.</p>';
  if(st&&st.total&&(st.ativo||(st.fim&&Date.now()/1e3-st.fim<3600&&!M.visto)))return h+ajMigProg(st);
- const fs=['local',...provAdd()];if(!fs.includes(M.fonte))Object.assign(M,{fonte:'local',pids:null,plano:null,perr:null});
+ const fs=['local',...provAdd().filter(k=>!SVC[k].leitura)];if(!fs.includes(M.fonte))Object.assign(M,{fonte:'local',pids:null,plano:null,perr:null});
  const seg=`<div class="mfon"><div class="seg" role="tablist" aria-label="Migrate from">${fs.map(f=>`<button role="tab" aria-selected="${M.fonte===f}" class="${M.fonte===f?'on':''}" onclick="ajMigFonte('${f}')">${esc(migNome(f))}</button>`).join('')}</div><button class="lnk" onclick="ajProvModal()">+ Add storage</button></div>`;
  return h+seg+(arqF(M.fonte)?ajMigLocal(M.fonte):ajMigProv())}
 function ajMigLocal(f){const M=AJ.mig,c=AJ.cfg,dr=f==='drive';
